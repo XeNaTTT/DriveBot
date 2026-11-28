@@ -1,4 +1,5 @@
 #include <Jolt/Jolt.h>
+#include "RallyTires.h"
 #import "DriveBotJolt.h"
 #import <os/log.h>
 #include <Jolt/RegisterTypes.h>
@@ -30,7 +31,24 @@ class ChassisImpacts final : public ContactListener {
  public:
   std::atomic<uint32_t> player{BodyID::cInvalidBodyID};
   std::atomic<bool> hit{false};
+  struct Support {
+    std::atomic<uint32_t> chassis{BodyID::cInvalidBodyID};
+    std::atomic<uint32_t> surface{BodyID::cInvalidBodyID};
+  } supports[5];
+  void recordSupport(const Body &a, const Body &b, const ContactManifold &m) {
+    const bool above = m.mWorldSpaceNormal.GetY() > .65f;
+    if (!above && m.mWorldSpaceNormal.GetY() >= -.65f) return;
+    const Body &base = above ? a : b, &top = above ? b : a;
+    if (!base.IsStatic()) return;
+    for (auto &slot : supports)
+      if (slot.chassis.load() == top.GetID().GetIndexAndSequenceNumber())
+        slot.surface.store(base.GetID().GetIndexAndSequenceNumber());
+  }
+  void OnContactPersisted(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &) override {
+    recordSupport(a,b,m);
+  }
   void OnContactAdded(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &) override {
+    recordSupport(a,b,m);
     const auto id = player.load();
     if (a.GetID().GetIndexAndSequenceNumber() != id && b.GetID().GetIndexAndSequenceNumber() != id) return;
     if (std::abs(m.mWorldSpaceNormal.GetY()) > .65f) return;
@@ -144,7 +162,7 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
   const float halfWidth = length * .23f, halfHeight = .0035f, halfLength = length * .46f;
   const float radius = length * .09f, axleOffset = length * .33f;
   auto shapeResult = OffsetCenterOfMassShapeSettings(
-    Vec3(0, -.0015f, 0), new BoxShape(Vec3(halfWidth, halfHeight, halfLength), .001f)).Create();
+    Vec3(0, [name isEqualToString:@"sport"] ? .0025f : [name isEqualToString:@"offroad"] ? -.0018f : -.0004f, 0), new BoxShape(Vec3(halfWidth, halfHeight, halfLength), .001f)).Create();
   if (shapeResult.HasError()) {
     SetError(error, 2, @"Die Kollisionsform des Fahrzeugs konnte nicht erstellt werden.");
     return NO;
@@ -165,7 +183,7 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
   bodies.AddBody(_car, EActivation::Activate);
 
   VehicleConstraintSettings settings;
-  settings.mMaxPitchRollAngle = DegreesToRadians(65.f);
+  settings.mMaxPitchRollAngle = JPH_PI;
   const Vec3 positions[] = {
     {halfWidth, -halfHeight, axleOffset}, {-halfWidth, -halfHeight, axleOffset},
     {halfWidth, -halfHeight, -axleOffset}, {-halfWidth, -halfHeight, -axleOffset}};
@@ -214,6 +232,17 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
     SetError(error, 4, @"Der Fahrzeugkörper oder das Constraint konnte nicht gesperrt und erstellt werden.");
     return NO;
   }
+  const float grip = [name isEqualToString:@"offroad"] ? 1.12f : 1.f;
+  static_cast<WheeledVehicleController *>(_vehicle->GetController())->SetTireMaxImpulseCallback(
+    [grip, constraint = _vehicle.GetPtr(), wheelbase = axleOffset * 2](uint wheel, float &forward, float &side, float load, float muForward, float muSide,
+           float longitudinalSlip, float sideSlip, float) {
+      forward = load * muForward;
+      // Contact velocity and steered wheel direction determine slip in Jolt.
+      const float speedSquared = constraint->GetVehicleBody()->GetLinearVelocity().LengthSq();
+      const float steer = constraint->GetWheels()[0]->GetSteerAngle();
+      side = load * muSide * grip * RallyTires::lateralFactor(speedSquared,steer,wheelbase,
+        longitudinalSlip,sideSlip,wheel >= 2);
+    });
   _vehicle->SetVehicleCollisionTester(
     new VehicleCollisionTesterCastSphere(Layers::MOVING, .002f));
   _physics->AddConstraint(_vehicle);
@@ -221,7 +250,7 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
   return YES;
 }
 
-struct RaceOpponent { BodyID body; Ref<VehicleConstraint> constraint; };
+struct RaceOpponent { BodyID body; Ref<VehicleConstraint> constraint; float mass, turn, drive; int slot; };
 static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   world->RemoveStepListener(racer.constraint);
   world->RemoveConstraint(racer.constraint);
@@ -351,6 +380,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
     return NO;
   }
   if (!CreateRallyVehicle(_physics, p, heading, name, _car, _vehicle, error)) return NO;
+  _impacts.supports[0].surface.store(BodyID::cInvalidBodyID);
+  _impacts.supports[0].chassis.store(_car.GetIndexAndSequenceNumber());
   _impacts.player.store(_car.GetIndexAndSequenceNumber());
   const Profile profile = ProfileNamed(name);
   auto *controller = static_cast<WheeledVehicleController *>(_vehicle->GetController());
@@ -409,6 +440,12 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
     uint32_t face[3];
     std::memcpy(face, indexBytes + index * sizeof(uint32_t), sizeof(face));
     if (face[0] >= vertexCount || face[1] >= vertexCount || face[2] >= vertexCount) return;
+    auto point = [&](uint32_t i) {
+      const auto &v = vertices[i];
+      return Vec3(v.x,v.y,v.z);
+    };
+    const Vec3 a = point(face[0]);
+    if ((point(face[1])-a).Cross(point(face[2])-a).LengthSq() <= 1.e-16f) continue;
     triangles.push_back(IndexedTriangle(face[0], face[1], face[2]));
   }
   if (triangles.empty()) return;
@@ -488,14 +525,22 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   auto it = _opponents.find(key);
   if (it == _opponents.end()) {
     if (_opponents.size() >= 4) return;
-    RaceOpponent racer;
+    RaceOpponent racer{};
+    racer.mass = ProfileNamed(profile).mass;
+    racer.slot = 1;
+    while (std::any_of(_opponents.begin(), _opponents.end(), [&](const auto &entry) {
+      return entry.second.slot == racer.slot;
+    })) ++racer.slot;
     if (!CreateRallyVehicle(_physics, spawn, heading, profile, racer.body, racer.constraint, nullptr)) return;
+    _impacts.supports[racer.slot].surface.store(BodyID::cInvalidBodyID);
+    _impacts.supports[racer.slot].chassis.store(racer.body.GetIndexAndSequenceNumber());
     it = _opponents.emplace(key, racer).first;
   }
   auto *controller = static_cast<WheeledVehicleController *>(it->second.constraint->GetController());
   const float drive = std::isfinite(throttle) ? std::clamp(throttle,-1.f,1.f) : 0.f;
   const float turn = std::isfinite(steering) ? std::clamp(steering,-1.f,1.f) : 0.f;
   const float stop = std::isfinite(brake) ? std::clamp(brake,0.f,1.f) : 1.f;
+  it->second.turn = turn; it->second.drive = drive;
   controller->SetDriverInput(drive,turn,stop,0);
   if (drive != 0) _physics->GetBodyInterface().ActivateBody(it->second.body);
 }
@@ -581,7 +626,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
         const auto &wheels = _vehicle->GetWheels();
         bool airborne = std::none_of(wheels.begin(), wheels.end(),
           [](const Wheel *wheel) { return wheel->HasContact(); });
-        if (airborne) {
+        if (airborne && (bodyInterface.GetRotation(_car) * Vec3::sAxisY()).GetY() > .38f) {
           auto &bodies = _physics->GetBodyInterface();
           const Vec3 velocity = bodies.GetLinearVelocity(_car);
           if (velocity.GetY() < 0)
@@ -591,6 +636,27 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
             spin.GetY() * .95f + _steering * .035f, spin.GetZ() * .92f));
         }
       }
+      auto recover = [&](BodyID body, int slot, float mass, float turn, float drive, bool npc) {
+        auto &bi = _physics->GetBodyInterface();
+        const Quat rotation = bi.GetRotation(body);
+        if ((rotation * Vec3::sAxisY()).GetY() > .38f || bi.GetLinearVelocity(body).LengthSq() > .0064f) return;
+        const BodyID floor(_impacts.supports[slot].surface.load());
+        if (floor.IsInvalid() || !_physics->WereBodiesInContact(body,floor)) return;
+        const Vec3 axis = rotation * Vec3::sAxisZ();
+        if (npc) {
+          turn = (rotation * Vec3::sAxisX()).GetY() > 0 ? -1.f : 1.f;
+          drive = .5f;
+        }
+        const float torque = RallyTires::recoveryTorque((rotation * Vec3::sAxisY()).GetY(),true,
+          bi.GetLinearVelocity(body).LengthSq(),turn,drive,bi.GetAngularVelocity(body).Dot(axis),mass);
+        if (torque != 0) bi.AddTorque(body,axis * torque);
+      };
+      recover(_car,0,_vehicleMass,_steering,_throttle,false);
+      for (const auto &entry : _opponents) {
+        const auto &r = entry.second;
+        recover(r.body,r.slot,r.mass,r.turn,r.drive,true);
+      }
+      for (auto &slot : _impacts.supports) slot.surface.store(BodyID::cInvalidBodyID);
       const EPhysicsUpdateError updateError = _physics->Update((float)timeStep, 1, _temp, _jobs);
       if (updateError != EPhysicsUpdateError::None)
         return failure(kUpdateFailed, [NSString stringWithFormat:
@@ -626,6 +692,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.appliedBrake = _brake;
   const float steeringLimit = std::max(.45f, 1.f - state.speedMetersPerSecond / 2.f);
   state.appliedSteering = _steering * steeringLimit;
+  state.bodyCount = _physics->GetNumBodies();
   state.collided = _impacts.hit.exchange(false);
   NSMutableArray<DBJoltTransform *> *wheelTransforms = [NSMutableArray arrayWithCapacity:4];
   if (wheelTransforms == nil)

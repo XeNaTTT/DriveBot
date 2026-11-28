@@ -48,11 +48,12 @@ struct RallyFloorMap {
     return true
   }
 
-  // Find a full-width corridor first, then round its turns and revalidate the swept strip.
-  func road(from start: SIMD3<Float>, to end: SIMD3<Float>, radius: Float = 0.047, clear: (SIMD3<Float>) -> Bool) -> [SIMD3<Float>]? {
-    let first = RallyCell(start), last = RallyCell(end)
+  // Search supported cells, then check the space between their centers.
+  func path(from start: SIMD3<Float>, to end: SIMD3<Float>, radius: Float = 0.047, clear: (SIMD3<Float>) -> Bool) -> [SIMD3<Float>]? {
     func valid(_ p: SIMD3<Float>) -> Bool { covers(p,radius: radius) && clear(p) }
-    guard valid(start),valid(end),first != last else { return nil }
+    guard valid(start),valid(end) else { return nil }
+    let first = RallyCell(start), last = RallyCell(end)
+    if first == last { return Self.validStrip([start,end],clear:valid) ? [start,end] : nil }
     var parent = [first:first], queue = [first], head = 0
     while head < queue.count && parent[last] == nil && head < 4096 {
       let c = queue[head]
@@ -73,42 +74,15 @@ struct RallyFloorMap {
       cursor = previous
     }
     let points = [start] + Array(reverse.reversed())
-    // Simplify straight runs before rounding with quadratic Bezier segments.
-    var corners = [start]
-    for i in 1..<(points.count-1) {
-      let a = points[i]-points[i-1], b = points[i+1]-points[i]
-      if abs(a.x*b.z-a.z*b.x) > 0.00001 { corners.append(points[i]) }
-    }
-    corners.append(end)
-    var curve = [start]
-    for i in 1..<(corners.count-1) {
-      let p = corners[i], before = corners[i-1]-p, after = corners[i+1]-p
-      let r = min(0.14,min(simd_length(before),simd_length(after))*0.45)
-      let a = p+simd_normalize(before)*r, b = p+simd_normalize(after)*r
-      for k in 0...8 {
-        let t = Float(k)/8
-        curve.append(a*(1-t)*(1-t)+p*(2*t*(1-t))+b*t*t)
-      }
-    }
-    curve.append(end)
-    if corners.count == 2 {
-      let span = end-start
-      let side = simd_normalize(SIMD3(span.z,0,-span.x))
-      let bend = (start+end)/2 + side*min(0.14,simd_length(span)*0.18)
-      let steps = max(4,Int(ceil(simd_length(span)/0.035)))
-      let arc = (0...steps).map { i -> SIMD3<Float> in
-        let t = Float(i)/Float(steps)
-        return start*(1-t)*(1-t)+bend*(2*t*(1-t))+end*t*t
-      }
-      if arc.allSatisfy(valid) { curve = arc }
-    }
-    return Self.validStrip(curve,clear:valid) ? curve : nil
+    return Self.validStrip(points,clear:valid) ? points : nil
   }
 
   static func validStrip(_ points: [SIMD3<Float>], clear: (SIMD3<Float>)->Bool) -> Bool {
     guard points.count >= 2, let last = points.last, clear(last) else { return false }
     for (a,b) in zip(points,points.dropFirst()) {
-      let steps = max(1,Int(ceil(simd_distance(a,b)/0.012)))
+      let length = simd_distance(a,b)
+      guard length.isFinite, length < 100 else { return false }
+      let steps = max(1,Int(ceil(length/0.012)))
       for i in 0...steps where !clear(a+(b-a)*(Float(i)/Float(steps))) { return false }
     }
     return true
@@ -137,33 +111,5 @@ struct RallyNeighborhood {
     }
     lots = positions
     angles = headings
-  }
-}
-
-struct RallyRoadNetwork {
-  private(set) var links: [Int:[Int:[SIMD3<Float>]]] = [:]
-  mutating func connect(_ a: Int,_ b: Int,points: [SIMD3<Float>]) {
-    links[a,default: [:]][b] = points
-    links[b,default: [:]][a] = Array(points.reversed())
-  }
-  func path(_ from: Int,_ to: Int) -> [SIMD3<Float>]? {
-    if from == to { return [] }
-    var parents = [from:from], queue = [from], head = 0
-    while head < queue.count && parents[to] == nil {
-      let n = queue[head]
-      head += 1
-      for next in (links[n] ?? [:]).keys.sorted() where parents[next] == nil {
-        parents[next] = n
-        queue.append(next)
-      }
-    }
-    guard parents[to] != nil else { return nil }
-    var sections: [[SIMD3<Float>]] = [], current = to
-    while let prev = parents[current], prev != current {
-      guard let section = links[prev]?[current] else { return nil }
-      sections.append(section)
-      current = prev
-    }
-    return sections.reversed().flatMap { $0 }
   }
 }

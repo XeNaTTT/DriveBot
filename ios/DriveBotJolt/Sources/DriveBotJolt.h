@@ -33,6 +33,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL collided;
 @property(nonatomic, copy) NSString *operation;
 @property(nonatomic) NSInteger simulationStep;
+@property(nonatomic) NSUInteger bodyCount;
 @property(nonatomic) double timeStep;
 @property(nonatomic) NSInteger expectedWheelCount;
 @property(nonatomic) NSInteger outputWheelCount;

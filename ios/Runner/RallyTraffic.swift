@@ -28,11 +28,12 @@ final class StreetCar {
   var speed: Float = 0
   var cooldown: Float = 0
   var goal = 0
-  var roadRoute: [SIMD3<Float>] = []
+  var waypoints: [SIMD3<Float>] = []
   var nextProbe: TimeInterval = 0
   var desiredYaw: Float = 0
   var clear = false
   var route: [SIMD3<Float>] = []
+  var nextFloorRoute: TimeInterval = 0
   var nextRoute: TimeInterval = 0
   var departed: RallyWalker?
   var walkingAway: Float = 0
@@ -66,9 +67,6 @@ final class StreetCar {
 @preconcurrency @MainActor
 final class RallyTraffic {
   var cars: [StreetCar] = []
-  var network = RallyRoadNetwork()
-  private var bayDistricts: [Int] = []
-  private var bayApproaches: [SIMD3<Float>] = []
   private var bays: [SIMD3<Float>] = []
   private var prototypes: [StreetModel: Entity] = [:]
   private let probe = ShapeResource.generateBox(size: [0.021,0.011,0.035])
@@ -78,9 +76,6 @@ final class RallyTraffic {
     for car in cars { car.departed?.root.removeFromParent() }
     cars.removeAll()
     bays.removeAll()
-    bayDistricts.removeAll()
-    bayApproaches.removeAll()
-    network = RallyRoadNetwork()
 
   }
 
@@ -94,8 +89,6 @@ final class RallyTraffic {
       let spot = SIMD3<Float>(slot == 0 ? -0.048 : 0.048,0,0)
       let bay = world(spot)
       bays.append(bay)
-      bayDistricts.append(block)
-      bayApproaches.append(world(spot+[0,0,0.074]))
       guard slot < count else { continue }
       let model = StreetModel.allCases[cars.count % StreetModel.allCases.count]
       let pose = Entity()
@@ -136,8 +129,8 @@ final class RallyTraffic {
   }
 
   func tick(view: ARView, dt: Float, time: TimeInterval, camera: SIMD3<Float>, obstacles: [SIMD3<Float>],
-            buildings: [BoundingBox], mappedFloor: (SIMD3<Float>,Float)->Bool, publish: (UUID,SIMD3<Float>,SIMD3<Float>,Float) -> Void) {
-    advance(dt: dt,time: time,camera: camera,obstacles: obstacles,buildings: buildings,publish: publish) { car,look,heading in
+            buildings: [BoundingBox], mappedFloor: (SIMD3<Float>,Float)->Bool, floorRoute: (SIMD3<Float>, SIMD3<Float>) -> [SIMD3<Float>]?, publish: (UUID,SIMD3<Float>,SIMD3<Float>,Float) -> Void) {
+    advance(dt: dt,time: time,camera: camera,obstacles: obstacles,buildings: buildings,floorRoute: floorRoute,publish: publish) { car,look,heading in
       if simd_distance(camera,look) > 2.6 {
         return mappedFloor([look.x,car.floorY,look.z],car.half.z)
       }
@@ -172,7 +165,7 @@ final class RallyTraffic {
   }
 
   func advance(dt: Float, time: TimeInterval, camera: SIMD3<Float>, obstacles: [SIMD3<Float>],
-               buildings: [BoundingBox], publish: (UUID,SIMD3<Float>,SIMD3<Float>,Float) -> Void,
+               buildings: [BoundingBox], floorRoute: (SIMD3<Float>, SIMD3<Float>) -> [SIMD3<Float>]? = { _, goal in [goal] }, publish: (UUID,SIMD3<Float>,SIMD3<Float>,Float) -> Void,
                navigable: (StreetCar,SIMD3<Float>,Float) -> Bool) {
     for car in cars where car.control != .player {
       defer { if car.control != .reserved { publish(car.id,car.position,car.half,car.yaw) } }
@@ -182,33 +175,34 @@ final class RallyTraffic {
         car.cooldown -= dt
         guard car.cooldown <= 0 else { continue }
         let available = bays.indices.filter { i in
-          i != car.goal && network.path(bayDistricts[car.goal],bayDistricts[i]) != nil && !cars.contains { $0 !== car && $0.control != .player && $0.goal == i }
+          i != car.goal && !cars.contains { $0 !== car && $0.control != .player && $0.goal == i }
         }
         guard let target = available.randomElement() else { continue }
         car.route.removeAll()
         car.nextRoute = 0
-        if let road = network.path(bayDistricts[car.goal],bayDistricts[target]), !road.isEmpty {
-          var waypoints = [bayApproaches[car.goal]]
-          for point in road + [bayApproaches[target]] {
-            let start = waypoints[waypoints.count-1]
-            let steps = max(1,Int(ceil(simd_distance(start,point)/0.07)))
-            for step in 1...steps { waypoints.append(start+(point-start)*(Float(step)/Float(steps))) }
-          }
-          car.roadRoute = waypoints
-        }
+        car.cooldown = 1
+        guard let path = floorRoute(bays[car.goal], bays[target]) else { continue }
+        car.waypoints = path
         car.goal = target
         car.control = .driving
       }
       let p = car.position
-      while let next = car.roadRoute.first, hypot(next.x-p.x,next.z-p.z) < 0.016 {
-        car.roadRoute.removeFirst()
+      if car.control == .waiting, time >= car.nextFloorRoute {
+        car.nextFloorRoute = time + 2
+        if let detour = floorRoute([p.x,car.floorY,p.z],bays[car.goal]) {
+          car.waypoints = detour
+          car.nextRoute = 0
+        }
+      }
+      while let next = car.waypoints.first, hypot(next.x-p.x,next.z-p.z) < 0.016 {
+        car.waypoints.removeFirst()
         car.nextRoute = 0
       }
-      let destination = car.roadRoute.first ?? bays[car.goal]
+      let destination = car.waypoints.first ?? bays[car.goal]
       var delta = destination - p
       delta.y = 0
       let distance = simd_length(delta)
-      if car.roadRoute.isEmpty && distance < 0.004 && car.speed < 0.009 {
+      if car.waypoints.isEmpty && distance < 0.004 && car.speed < 0.009 {
         car.speed = 0
         car.control = .parked
         car.cooldown = .random(in: 3...8)

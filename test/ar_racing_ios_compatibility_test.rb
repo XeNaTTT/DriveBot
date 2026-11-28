@@ -9,7 +9,8 @@ class ArRacingIosCompatibilityTest < Minitest::Test
     assert_includes SOURCE, 'let canUseShop = mode == .onFoot && shop != nil'
     assert_includes SOURCE, 'canUseShop ? "Betreten"'
     assert_includes SOURCE, 'mode = .visiting'
-    assert_includes SOURCE, 'if mode == .onFoot { walkInput = input; return }'
+    assert_includes SOURCE, 'if mode == .onFoot { walkInput = input }'
+    assert_includes SOURCE, 'steeringPad.isHidden = !playing || mode != .onFoot'
     completion = SOURCE.split('if step.done {', 2).last.split('guard settingsPanel.isHidden', 2).first
     assert_includes completion, 'mode = .onFoot'
     assert_includes completion, 'inventory.pick(item)'
@@ -35,6 +36,15 @@ class ArRacingIosCompatibilityTest < Minitest::Test
       binary = File.join(directory, 'indicator_test' + RbConfig::CONFIG.fetch('EXEEXT', ''))
       source = File.join(__dir__, 'rally_indicator_math_test.c')
       assert system(ENV.fetch('CC', 'clang'), '-std=c11', '-Wall', '-Werror', source, '-o', binary)
+      assert system(binary)
+    end
+  end
+
+  def test_tire_grip_and_recovery_inputs
+    Dir.mktmpdir do |directory|
+      binary = File.join(directory, 'tires' + RbConfig::CONFIG.fetch('EXEEXT', ''))
+      source = File.join(__dir__, 'rally_tires_test.cpp')
+      assert system(ENV.fetch('CXX', 'clang++'), '-std=c++17', '-Wall', '-Werror', source, '-o', binary)
       assert system(binary)
     end
   end
@@ -74,7 +84,7 @@ class ArRacingIosCompatibilityTest < Minitest::Test
   def test_mesh_indices_validate_width_and_every_corner
     assert_includes SOURCE, '[2,4].contains(triangles.bytesPerIndex)'
     assert_includes SOURCE, 'triangles.count <= triangles.buffer.length / (3 * triangles.bytesPerIndex)'
-    assert_includes SOURCE, 'guard a < vertexCount, b < vertexCount, c < vertexCount'
+    assert_includes SOURCE, 'guard a < points.count, b < points.count, c < points.count'
   end
 
   def test_mesh_snapshot_checks_last_element_and_owns_its_bytes
@@ -97,10 +107,24 @@ class ArRacingIosCompatibilityTest < Minitest::Test
   end
 
   def test_jolt_calls_are_serialized_away_from_realitykit
-    assert_includes SOURCE, 'private final class SerializedJoltWorld'
+    assert_includes SOURCE, 'final class SerializedJoltWorld'
     assert_includes SOURCE, 'DispatchQueue(label: "de.drivebot.physics"'
     assert_includes SOURCE, 'DispatchQueue.main.async { completion(result) }'
     assert_includes SOURCE, 'guard placementPhysicsMode == .fullJolt, !physicsStepPending'
+  end
+
+  def test_cancelled_or_superseded_mesh_cannot_install_a_collider
+    assert_match(/self.meshRevisions\[id\] == revision.*?!self.dirtyMeshes.contains\(id\).*?self.replaceCollider/m, SOURCE)
+    assert_includes SOURCE, 'meshRevisions.removeValue(forKey: anchor.identifier)'
+    assert_includes SOURCE, 'self.physics.afterPendingOperations'
+  end
+
+  def test_short_tracking_loss_cancels_pending_pause_and_sustained_loss_pauses_race
+    tracking = SOURCE.split('switch camera.trackingState').last.split('func sessionWasInterrupted').first
+    assert_match(/case .normal:.*?trackingGrace\?\.cancel\(\).*?resumeIfTracked/m, tracking)
+    assert_match(/case .limited:.*?trackingGrace == nil.*?self.interrupted\(\).*?0\.35/m, tracking)
+    assert_includes tracking, 'default: interrupted()'
+    assert_includes SOURCE, 'checkpointRace.pause()'
   end
 
   def test_scan_and_driving_hud_follow_real_state

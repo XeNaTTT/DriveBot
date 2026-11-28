@@ -497,34 +497,13 @@ final class ArKitView: NSObject, FlutterPlatformView, ARSCNViewDelegate, ARSessi
   }
 
   @available(iOS 13.4, *)
-  private func roomMeshGeometry(from mesh: ARMeshGeometry) -> SCNGeometry {
-    let vertices = SCNGeometrySource(
-      buffer: mesh.vertices.buffer,
-      vertexFormat: mesh.vertices.format,
-      semantic: .vertex,
-      vertexCount: mesh.vertices.count,
-      dataOffset: mesh.vertices.offset,
-      dataStride: mesh.vertices.stride
-    )
-    let normals = SCNGeometrySource(
-      buffer: mesh.normals.buffer,
-      vertexFormat: mesh.normals.format,
-      semantic: .normal,
-      vertexCount: mesh.normals.count,
-      dataOffset: mesh.normals.offset,
-      dataStride: mesh.normals.stride
-    )
-    let faceData = Data(
-      bytes: mesh.faces.buffer.contents(),
-      count: mesh.faces.count * mesh.faces.indexCountPerPrimitive * mesh.faces.bytesPerIndex
-    )
-    let faces = SCNGeometryElement(
-      data: faceData,
-      primitiveType: .triangles,
-      primitiveCount: mesh.faces.count,
-      bytesPerIndex: mesh.faces.bytesPerIndex
-    )
-    let geometry = SCNGeometry(sources: [vertices, normals], elements: [faces])
+  private func roomMeshGeometry(from mesh: ARMeshGeometry) -> SCNGeometry? {
+    guard let snapshot = RallyMeshSnapshot(mesh),
+          let (points,indices) = snapshot.decode(transform: matrix_identity_float4x4, includeFloor: true),
+          !indices.isEmpty else { return nil }
+    let vertices = SCNGeometrySource(vertices: points.map { SCNVector3($0.x,$0.y,$0.z) })
+    let faces = SCNGeometryElement(indices: indices, primitiveType: .triangles)
+    let geometry = SCNGeometry(sources: [vertices], elements: [faces])
     let material = SCNMaterial()
     material.diffuse.contents = UIColor.systemTeal.withAlphaComponent(0.35)
     material.fillMode = .lines

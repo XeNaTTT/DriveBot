@@ -128,6 +128,14 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testMeshFacesRejectInvalidIndicesAndDegenerateGeometry() {
+    let points: [SIMD3<Float>] = [.zero,[1,0,0],[0,1,0],[2,0,0],[.infinity,0,0]]
+    XCTAssertTrue(RallyMeshSnapshot.validFace(0,1,2,points:points))
+    for index: UInt32 in [0,1,3,4,.max] {
+      XCTAssertFalse(RallyMeshSnapshot.validFace(0,1,index,points:points))
+    }
+  }
+
   func testPackedMeshLastVertexEndsAtBufferBoundary() {
     let coordinates = (0..<192).map { Float($0) }
     coordinates.withUnsafeBytes { bytes in
@@ -155,22 +163,22 @@ class RunnerTests: XCTestCase {
     map.observe(cell,floor:0,time:0.5)
     XCTAssertEqual(map.floor(cell),0)
     let a = cell.point(0), b = RallyCell(3,0).point(0)
-    XCTAssertNil(map.road(from:a,to:b,clear:{ _ in true }))
+    XCTAssertNil(map.path(from:a,to:b,clear:{ _ in true }))
     for z in -4...4 {
       for x in -5...5 {
         map.observe(RallyCell(x,z),floor:0,time:1)
         map.observe(RallyCell(x,z),floor:0,time:2)
       }
     }
-    let road = try XCTUnwrap(map.road(from:a,to:b,clear:{ _ in true }))
+    let road = try XCTUnwrap(map.path(from:a,to:b,clear:{ _ in true }))
     XCTAssertEqual(road.first,a)
     XCTAssertEqual(road.last,b)
     XCTAssertGreaterThan(road.count,2)
     for z in -4...4 { map.observe(RallyCell(0,z),floor:nil,time:3) }
-    XCTAssertNil(map.road(from:a,to:b,clear:{ _ in true }))
+    XCTAssertNil(map.path(from:a,to:b,clear:{ _ in true }))
   }
 
-  func testSeededLotsAndNetworkSurviveAdditionalConnections() throws {
+  func testSeededLotsRemainStableWithoutRoadConnections() throws {
     let cell = RallyCell(-7,12)
     let original = RallyNeighborhood(cell:cell,floor:0,ordinal:1)
     let same = RallyNeighborhood(cell:cell,floor:0,ordinal:1)
@@ -178,13 +186,6 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(original.angles,same.angles)
     XCTAssertEqual(original.kind,1)
     XCTAssertEqual(original.lots.count,3)
-    var network = RallyRoadNetwork()
-    let a = cell.point(0), b = cell.offset(10,0).point(0), c = cell.offset(10,12).point(0)
-    network.connect(0,1,points:[a,b])
-    XCTAssertNil(network.path(0,2))
-    network.connect(1,2,points:[b,c])
-    XCTAssertEqual(network.path(1,0),[b,a])
-    XCTAssertEqual(network.path(0,2)?.last,c)
   }
 
   @MainActor func testPedestrianCircuit() {
@@ -585,7 +586,8 @@ class RunnerTests: XCTestCase {
     defer { defaults.removePersistentDomain(forName: suite) }
     let preferences = RallySteeringPreferences(defaults: defaults)
     var closed = false
-    let panel = RallySteeringPanel(controls: preferences) { closed = true }
+    var exported = false
+    let panel = RallySteeringPanel(controls: preferences, export: { _ in exported = true }) { closed = true }
     let row = try XCTUnwrap(panel.arrangedSubviews.compactMap { $0 as? UIStackView }.first)
     let toggle = try XCTUnwrap(row.arrangedSubviews.compactMap { $0 as? UISwitch }.first)
     let slider = try XCTUnwrap(panel.arrangedSubviews.compactMap { $0 as? UISlider }.first)
@@ -596,7 +598,10 @@ class RunnerTests: XCTestCase {
     let restored = RallySteeringPreferences(defaults: defaults)
     XCTAssertTrue(restored.inverted)
     XCTAssertEqual(restored.sensitivity, 2)
-    let done = try XCTUnwrap(panel.arrangedSubviews.compactMap { $0 as? UIButton }.first)
+    let buttons = panel.arrangedSubviews.compactMap { $0 as? UIButton }
+    try XCTUnwrap(buttons.first { $0.currentTitle == "Diagnosebericht exportieren" }).sendActions(for: .touchUpInside)
+    XCTAssertTrue(exported)
+    let done = try XCTUnwrap(buttons.first { $0.currentTitle == "Fertig" })
     done.sendActions(for: .touchUpInside)
     XCTAssertTrue(closed)
   }
@@ -688,6 +693,32 @@ class RunnerTests: XCTestCase {
       for id in ids { world.removeStaticMesh(id) }
       XCTAssertTrue(world.step(0).opponents.isEmpty)
     }
+  }
+
+  func testConcurrentGeometryAndPhysicsUseOneQueue() {
+    let world = SerializedJoltWorld()
+    let ready = expectation(description: "settled car")
+    world.replaceFloor(at:.zero,extent:[2,2],heading:0,identifier:UUID())
+    world.prepareVehicle(at:.zero,heading:0,profile:"compact") { result in
+      if case .failure(let error) = result { XCTFail(error.localizedDescription) }
+      ready.fulfill()
+    }
+    wait(for:[ready],timeout:10)
+    world.setPaused(false)
+    let steps = expectation(description:"finite states during collider churn")
+    steps.expectedFulfillmentCount = 24
+    let vertices = [SIMD3<Float>(0.3,0,0.3),[0.4,0,0.3],[0.3,0.1,0.3]].withUnsafeBytes { Data($0) }
+    let faces = [UInt32(0),1,2].withUnsafeBytes { Data($0) }
+    DispatchQueue.concurrentPerform(iterations:24) { _ in
+      let id = UUID()
+      world.replaceStaticMesh(id,vertices:vertices,indices:faces)
+      world.step(1.0/60,opponents:[]) { result in
+        if case .failure(let error) = result { XCTFail(error.localizedDescription) }
+        steps.fulfill()
+      }
+      world.removeStaticMesh(id)
+    }
+    wait(for:[steps],timeout:10)
   }
 
   func testNonFiniteControlsStayOutsideJoltSolver() throws {

@@ -22,7 +22,7 @@ final class RallySteeringPanel: UIStackView {
   private let sensitivityLabel = UILabel()
   private let onClose: () -> Void
 
-  init(controls: RallySteeringPreferences, onClose: @escaping () -> Void) {
+  init(controls: RallySteeringPreferences, export: @escaping (UIButton) -> Void, onClose: @escaping () -> Void) {
     self.controls = controls
     self.onClose = onClose
     super.init(frame: .zero)
@@ -43,11 +43,14 @@ final class RallySteeringPanel: UIStackView {
     slider.accessibilityLabel = "Lenkempfindlichkeit"
     slider.addTarget(self, action: #selector(changeSensitivity(_:)), for: .valueChanged)
     sensitivityLabel.text = String(format: "Lenkempfindlichkeit %.1f", slider.value)
+    let share = UIButton(type: .system)
+    share.setTitle("Diagnosebericht exportieren", for: .normal)
+    share.addAction(UIAction { [weak share] _ in if let share { export(share) } }, for: .touchUpInside)
     let close = UIButton(type: .system)
     close.setTitle("Fertig", for: .normal)
     close.addTarget(self, action: #selector(closePanel), for: .touchUpInside)
     for label in [title, inversionLabel, sensitivityLabel] { label.textColor = .white }
-    for item in [title, row, sensitivityLabel, slider, close] as [UIView] {
+    for item in [title, row, sensitivityLabel, slider, share, close] as [UIView] {
       addArrangedSubview(item)
     }
     axis = .vertical
@@ -70,4 +73,25 @@ final class RallySteeringPanel: UIStackView {
 
   required init(coder: NSCoder) { fatalError("Use init(controls:onClose:)") }
   @objc private func closePanel() { onClose() }
+}
+
+// Gameplay and AR session callbacks write on the main queue. Persist only bounded event text.
+enum RallyLog {
+  private static let key = "rally.diagnostics.v1"
+  static var report: String { (UserDefaults.standard.stringArray(forKey:key) ?? []).joined(separator:"\n") }
+  static func record(_ message: String) {
+    var events = UserDefaults.standard.stringArray(forKey:key) ?? []
+    events.append("\(Int(Date().timeIntervalSince1970)) " + message.prefix(256))
+    UserDefaults.standard.set(Array(events.suffix(96)), forKey:key)
+  }
+  static var memoryMB: UInt64 {
+    var info = mach_task_basic_info()
+    var size = mach_msg_type_number_t(MemoryLayout.size(ofValue:info) / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to:&info) { pointer in
+      pointer.withMemoryRebound(to:integer_t.self,capacity:Int(size)) {
+        task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &size)
+      }
+    }
+    return result == KERN_SUCCESS ? UInt64(info.resident_size)/1048576 : 0
+  }
 }

@@ -87,7 +87,7 @@ struct RaceDriverInput {
 final class RallyRace: NSObject {
   typealias Point = SIMD3<Float>
   private enum Phase { case waiting, countdown, running, results }
-  private var phase = Phase.waiting
+  private var phase = Phase.waiting { didSet { if phase != oldValue { RallyLog.record("Rennen " + String(describing:phase)) } } }
   private var course: RallyCourse?
   private var anchor: AnchorEntity?
   private var lamps: [ModelEntity] = []
@@ -312,7 +312,7 @@ final class RallyRace: NSObject {
         if RallyFloorMap.validStrip([start,goal],clear:{ map.covers($0,radius:0.02) && clear($0) }) {
           return (index,simd_distance(start,goal))
         }
-        guard let path = map.road(from:start,to:goal,radius:0.02,clear:clear) else { return (index,.infinity) }
+        guard let path = map.path(from:start,to:goal,radius:0.02,clear:clear) else { return (index,.infinity) }
         return (index,zip(path,path.dropFirst()).reduce(Float.zero) { $0+simd_distance($1.0,$1.1) })
       }
       DispatchQueue.main.async { [weak self] in
