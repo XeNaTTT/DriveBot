@@ -471,7 +471,7 @@ final class RallyRace: NSObject {
       }
     }
   }
-  func tick(view: ARView,district: RallyDistrict,car: SIMD3<Float>,playerForward: Point,speed: Float,playerHalfWidth: Float = 0.013,time: Double) {
+  func tick(view: ARView,district: RallyDistrict,car: SIMD3<Float>,playerForward: Point,speed: Float,playerHalfWidth: Float = 0.013,time: Double,decisionDelta: Double?) {
     let delta = max(0,time-(previousTime ?? time)); previousTime = time
     guard let track = course else {
       guard time >= nextPlan else { return }
@@ -540,8 +540,10 @@ final class RallyRace: NSObject {
       guard count == 0 else { return }
       phase = .running; clock = 0; previousPhysicsClock = 0; previous = car; nextHUD = 0.5; showGate(track)
     }
-    driveRivals(track:track,view:view,district:district,car:car,playerForward:playerForward,
-      playerSpeed:speed,playerHalfWidth:playerHalfWidth,delta:delta)
+    if let decisionDelta {
+      driveRivals(track:track,view:view,district:district,car:car,playerForward:playerForward,
+        playerSpeed:speed,playerHalfWidth:playerHalfWidth,delta:decisionDelta)
+    }
     if phase == .running {
       var lastFraction: Float = -1
       while let previous, phase == .running {

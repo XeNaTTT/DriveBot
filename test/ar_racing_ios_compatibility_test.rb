@@ -2,7 +2,7 @@ require 'minitest/autorun'
 require 'tmpdir'
 
 class ArRacingIosCompatibilityTest < Minitest::Test
-  SOURCE = %w[ArRacingView RallyMeshSnapshot].map { |name| File.read(File.expand_path("../ios/Runner/#{name}.swift", __dir__)) }.join("\n")
+  SOURCE = %w[ArRacingView RallyMeshSnapshot SerializedJoltWorld].map { |name| File.read(File.expand_path("../ios/Runner/#{name}.swift", __dir__)) }.join("\n")
   VEHICLE = File.read(File.expand_path('../ios/Runner/RallyVehicleVisual.swift', __dir__))
 
   def test_building_visit_hud_and_walking_control_contract
@@ -37,6 +37,14 @@ class ArRacingIosCompatibilityTest < Minitest::Test
       source = File.join(__dir__, 'rally_indicator_math_test.c')
       assert system(ENV.fetch('CC', 'clang'), '-std=c11', '-Wall', '-Werror', source, '-o', binary)
       assert system(binary)
+    end
+  end
+
+  def test_native_game_loop_without_camera
+    Dir.mktmpdir do |dir|
+      bin = File.join(dir, 'loop' + RbConfig::CONFIG.fetch('EXEEXT', ''))
+      assert system(ENV.fetch('CC', 'clang'), '-std=c11', '-Wall', '-Werror', File.join(__dir__, 'rally_game_loop_test.c'), '-o', bin)
+      assert system(bin)
     end
   end
 
@@ -148,7 +156,7 @@ class ArRacingIosCompatibilityTest < Minitest::Test
     assert_match(/throttleButton\.addTarget.*touchDown.*touchDragEnter/m, SOURCE)
     assert_match(/throttleButton\.addTarget.*touchUpInside.*touchUpOutside.*touchCancel/m, SOURCE)
     assert_match(/brakeButton\.addTarget.*touchUpInside.*touchUpOutside.*touchCancel/m, SOURCE)
-    assert_includes SOURCE, 'physics.setThrottle(pedals.throttle, brake: pedals.brake'
+    assert_includes SOURCE, 'drivingInput = [pedals.throttle,pedals.brake,requestedAngle]'
     assert_includes SOURCE, 'case .landscapeLeft: return -gravity.y'
     assert_includes SOURCE, 'case .landscapeRight: return gravity.y'
     assert_includes SOURCE, 'Gas %+.1f | Bremse %.1f | Lenkung %+.2f'
