@@ -208,6 +208,15 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testSparseColliderRetainsTriangleWindingAndCoordinates() {
+    var points = (0..<12).map { SIMD3<Float>(Float($0),0,0) }
+    var indices: [UInt32] = [8,1,5,5,1,8]
+    let original = indices.map { points[Int($0)] }
+    RallyMeshSnapshot.compactReferenced(points:&points,indices:&indices)
+    XCTAssertEqual(points.count,3)
+    XCTAssertEqual(indices.map { points[Int($0)] },original)
+  }
+
   func testMeshFacesRejectInvalidIndicesAndDegenerateGeometry() {
     let points: [SIMD3<Float>] = [.zero,[1,0,0],[0,1,0],[2,0,0],[.infinity,0,0]]
     XCTAssertTrue(RallyMeshSnapshot.validFace(0,1,2,points:points))

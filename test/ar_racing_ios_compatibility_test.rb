@@ -2,7 +2,7 @@ require 'minitest/autorun'
 require 'tmpdir'
 
 class ArRacingIosCompatibilityTest < Minitest::Test
-  SOURCE = File.read(File.expand_path('../ios/Runner/ArRacingView.swift', __dir__))
+  SOURCE = %w[ArRacingView RallyMeshSnapshot].map { |name| File.read(File.expand_path("../ios/Runner/#{name}.swift", __dir__)) }.join("\n")
   VEHICLE = File.read(File.expand_path('../ios/Runner/RallyVehicleVisual.swift', __dir__))
 
   def test_building_visit_hud_and_walking_control_contract
