@@ -156,8 +156,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       arView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
     ])
     RallyLog.record("Room Rallye gestartet")
-    NotificationCenter.default.addObserver(self, selector: #selector(memoryWarning),
-      name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+    RallyPressureMonitor.shared.register(self)
     configureHUD()
     arView.session.delegateQueue = .main
     arView.session.delegate = self
@@ -505,6 +504,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     Self.logger.notice("[Placement] 05 visual model loaded")
 
     let anchor = AnchorEntity(world: p)
+    anchor.name = "diag.player"
     let pose = Entity()
     pose.position.y = 0.011
     pose.addChild(visualRoot)
@@ -634,16 +634,27 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     setScanVisible(true)
     phase = hasFloor ? .aiming : .scanning
   }
-  @objc private func memoryWarning() {
-    RallyLog.record("Speicherwarnung")
-    MainActor.assumeIsolated { district.hideSamples() }
-    meshWork.values.forEach { $0.cancel() }
-    dirtyMeshes.formUnion(meshWork.keys)
-    meshWork.removeAll()
-    meshRevisions.removeAll()
+  private var pressureUntil: TimeInterval = 0
+
+  func memoryWarning() {
+    let now = CACurrentMediaTime()
+    let first = now >= pressureUntil
+    pressureUntil = now + 30
+    district.pressureUntil = pressureUntil
+    guard first else { return }
+    previousTime = 0
+    setScanVisible(false)
+    district.releaseUnusedResources()
+    let protected = [currentCar,targetCar,nearbyCar].compactMap { $0 }
+    for id in district.fleet.trimDistant(from:arView.cameraTransform.translation,keeping:protected) {
+      physics.removeStaticMesh(id)
+    }
+    smoke.forEach { $0.entity.removeFromParent() }
+    smoke.removeAll()
   }
 
   @objc private func shareDiagnosis(_ sender: UIButton) {
+    RallyPressureMonitor.shared.flush()
     let report = [RallyLog.report, previousPlacement.map { "Letzter unvollständiger Platzierungsvorgang: " + $0 },PhysicsDiagnostics.load()]
       .compactMap { $0 }.joined(separator:"\n\n")
     guard !report.isEmpty else { return }
@@ -1187,7 +1198,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         physics.updateActors(actors) { [weak self] in self?.actorBatchPending = false }
       }
       district.fleet.walkAway(dt: Float(link.duration), surface: walkingSurface, reconstruction: hasSceneReconstruction, allowed: district.permits)
-      updateSmoke(pose, time: link.timestamp)
+      if link.timestamp >= pressureUntil { updateSmoke(pose, time: link.timestamp) }
       let show = simd_distance(camera, pose.position(relativeTo: nil)) < (trimVisible ? 0.9 : 0.75)
       if show != trimVisible {
         for trim in vehicleTrim { trim.isEnabled = show }
@@ -1249,9 +1260,17 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       }
       if CACurrentMediaTime() >= self.nextMetrics {
         self.nextMetrics = CACurrentMediaTime()+10
-        func count(_ e: Entity) -> Int { 1 + e.children.reduce(0) { $0 + count($1) } }
-        let entities = self.arView.scene.anchors.reduce(0) { $0 + count($1) }
-        RallyLog.record("Bodies=\(state.bodyCount) Entities=\(entities) Meshupdates=\(self.meshUpdates) RAM_MB=\(RallyLog.memoryMB)")
+        var groups: [String:Int] = [:]
+        func count(_ e: Entity, group: String) {
+          let category = e.name.hasPrefix("diag.") ? e.name : group
+          groups[category,default:0] += 1
+          for child in e.children { count(child,group:category) }
+        }
+        for anchor in self.arView.scene.anchors { count(anchor,group:"other") }
+        let monitor = RallyPressureMonitor.shared
+        RallyLog.record("Entities=\(groups) NPC=\(self.district.fleet.cars.count) footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
+        RallyLog.record("Bodies=\(state.bodyCount) constraints=\(state.vehicleCount) floors=\(state.floorCount) actors=\(state.actorCount) staticMeshes=\(state.bodyCount-state.vehicleCount-state.floorCount-state.actorCount)")
+        RallyLog.record("Mesh installs/interval=\(self.meshUpdates) inFlight=\(self.meshWork.count) dirty=\(self.dirtyMeshes.count) local=\(self.localMeshes.count) views=\(monitor.subscribers) memoryObservers=\(monitor.observerCount) lifecycleObservers=\(2*monitor.subscribers) displayLink=\(self.displayLink != nil) warnings=\(monitor.received)")
         self.meshUpdates = 0
       }
       self.checkpointRace.apply(state.opponents)
@@ -1457,8 +1476,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       installedPlanes[anchor.identifier] = nil
       localMeshes.remove(anchor.identifier)
       dirtyMeshes.remove(anchor.identifier)
-      meshWork[anchor.identifier]?.cancel()
-      meshWork.removeValue(forKey: anchor.identifier)
       meshRevisions.removeValue(forKey: anchor.identifier)
       physics.removeStaticMesh(anchor.identifier)
       debugEntities.removeValue(forKey: anchor.identifier)?.removeFromParent()
@@ -1522,7 +1539,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private func refreshLocalMeshes(around car: SIMD3<Float>,time: TimeInterval) {
     guard hasSceneReconstruction,time >= nextMeshSelection,let frame = arView.session.currentFrame,
           case .normal = frame.camera.trackingState else { return }
-    nextMeshSelection = time+0.20
+    let pressured = time < pressureUntil
+    nextMeshSelection = time + (pressured ? 1.0 : 0.30)
     let nearest = frame.anchors.compactMap { anchor -> (ARMeshAnchor,Float)? in
       guard let mesh = anchor as? ARMeshAnchor else { return nil }
       let p = mesh.transform.columns.3
@@ -1531,7 +1549,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }.sorted { $0.1 < $1.1 }.prefix(48)
     let selected = Set(nearest.map { $0.0.identifier })
     for id in localMeshes.subtracting(selected) {
-      meshWork.removeValue(forKey:id)?.cancel()
       meshLastAttempt[id] = nil
       meshSignatures[id] = nil
       meshRevisions.removeValue(forKey:id)
@@ -1546,7 +1563,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       let right = meshLastAttempt[rhs.0.identifier] ?? -.infinity
       return left == right ? lhs.1 < rhs.1 : left < right
     }) {
-      guard meshWork.count < 2 else { break }
+      guard meshWork.count < (pressured ? 1 : 2) else { break }
       meshLastAttempt[mesh.identifier] = time
       dirtyMeshes.remove(mesh.identifier)
       schedule(mesh)
@@ -1574,7 +1591,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       let signature = hash.finalize()
       let decoded = signature == previous ? nil : snapshot.decode(transform: transform)
       DispatchQueue.main.async { [weak self] in
-        guard let self, self.meshRevisions[id] == revision else { return }
+        guard let self else { return }
+        guard self.meshRevisions[id] == revision else { self.meshWork[id] = nil; return }
         guard !self.dirtyMeshes.contains(id), let (vertices,indices) = decoded else {
           self.meshWork.removeValue(forKey:id)
           return
@@ -1585,8 +1603,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         else { self.replaceCollider(id:id,vertices:vertices,indices:indices) }
         // Hold the slot until Jolt consumes the bytes, even with a slow physics step.
         self.physics.afterPendingOperations { [weak self] in
-          guard let self, self.meshRevisions[id] == revision else { return }
-          self.meshWork.removeValue(forKey:id)
+          self?.meshWork.removeValue(forKey:id)
         }
       }
     }

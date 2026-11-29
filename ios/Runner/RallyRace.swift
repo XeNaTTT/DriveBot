@@ -468,6 +468,7 @@ final class RallyRace: NSObject {
                 }
             }) else { return }
           let root = AnchorEntity(world:SIMD3<Float>.zero)
+          root.name = "diag.race"
           view.scene.addAnchor(root); self.anchor = root; self.course = plan; self.stage(plan)
         }
       }

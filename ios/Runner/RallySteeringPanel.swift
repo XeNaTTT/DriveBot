@@ -84,14 +84,55 @@ enum RallyLog {
     events.append("\(Int(Date().timeIntervalSince1970)) " + message.prefix(256))
     UserDefaults.standard.set(Array(events.suffix(96)), forKey:key)
   }
+  private(set) static var peakMB: UInt64 = 0
   static var memoryMB: UInt64 {
-    var info = mach_task_basic_info()
+    var info = task_vm_info_data_t()
     var size = mach_msg_type_number_t(MemoryLayout.size(ofValue:info) / MemoryLayout<integer_t>.size)
     let result = withUnsafeMutablePointer(to:&info) { pointer in
       pointer.withMemoryRebound(to:integer_t.self,capacity:Int(size)) {
-        task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &size)
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &size)
       }
     }
-    return result == KERN_SUCCESS ? UInt64(info.resident_size)/1048576 : 0
+    let mb = result == KERN_SUCCESS ? UInt64(info.phys_footprint)/1048576 : 0
+    peakMB = max(peakMB,mb)
+    return mb
+  }
+}
+
+// UIKit posts memory warnings on main. Keep one native registration per process
+// and weak subscribers so a second platform view cannot multiply the event count.
+final class RallyPressureMonitor {
+  static let shared = RallyPressureMonitor()
+  private let views = NSHashTable<ArRacingView>.weakObjects()
+  private let center: NotificationCenter
+  private var token: NSObjectProtocol?
+  private(set) var received = 0
+  private var pending = 0
+  private var scheduled = false
+  var observerCount: Int { token == nil ? 0 : 1 }
+  var subscribers: Int { views.allObjects.count }
+
+  init(center: NotificationCenter = .default) { self.center = center }
+  deinit { if let token { center.removeObserver(token) } }
+  func register(_ view: ArRacingView? = nil) {
+    if let view { views.add(view) }
+    guard token == nil else { return }
+    token = center.addObserver(forName:UIApplication.didReceiveMemoryWarningNotification,
+                               object:nil,queue:.main) { [weak self] _ in self?.receive() }
+  }
+  private func receive() {
+    received += 1; pending += 1
+    for view in views.allObjects { view.memoryWarning() }
+    if received == 1 { flush() }
+    guard !scheduled else { return }
+    scheduled = true
+    DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in
+      self?.scheduled = false; self?.flush()
+    }
+  }
+  func flush() {
+    guard pending > 0 else { return }
+    RallyLog.record("Native Speicherwarnungen +\(pending) gesamt=\(received) Observer=\(observerCount) Views=\(subscribers) footprintMiB=\(RallyLog.memoryMB)")
+    pending = 0
   }
 }

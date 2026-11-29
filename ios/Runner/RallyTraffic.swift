@@ -77,6 +77,18 @@ final class RallyTraffic {
   private let probe = ShapeResource.generateBox(size: [0.021,0.011,0.035])
 
 
+  func trimDistant(from camera: SIMD3<Float>, keeping protected: [StreetCar]) -> [UUID] {
+    prototypes.removeAll()
+    let unused = cars.filter { car in
+      car.model != nil && car.departed == nil && car.control != .player && car.control != .reserved &&
+        car.control != .vacant && simd_distance(car.position,camera)>1.8 && !protected.contains { $0 === car }
+    }
+    let ids = Set(unused.map { $0.id })
+    for car in unused { car.pose.removeFromParent() }
+    cars.removeAll { ids.contains($0.id) }
+    return Array(ids)
+  }
+
   func reset() {
     for car in cars {
       car.departed?.root.removeFromParent()
@@ -124,6 +136,7 @@ final class RallyTraffic {
     guard population < Self.carLimit else { return }
     let model = StreetModel.allCases[population % StreetModel.allCases.count]
     let pose = Entity()
+    pose.name = "diag.traffic"
     parent.addChild(pose)
     pose.position = local + [0,0.009,0]
     pose.orientation = simd_quatf(angle:yaw,axis:[0,1,0])

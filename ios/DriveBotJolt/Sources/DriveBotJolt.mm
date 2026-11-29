@@ -295,6 +295,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   BOOL _boostEnabled;
   BOOL _wingsInstalled;
   ChassisImpacts _impacts;
+  NSUInteger _floorCount, _actorCount;
   NSInteger _simulationStep;
 }
 @end
@@ -487,6 +488,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   if (!created) return;
   bodies.AddBody(created->GetID(), EActivation::DontActivate);
   _meshes[key] = created->GetID();
+  ++_floorCount;
 }
 - (void)updateActor:(NSUUID *)identifier center:(simd_float3)center halfSize:(simd_float3)halfSize heading:(float)heading {
   if (!IsFinite(center) || !IsFinite(halfSize) || !std::isfinite(heading) ||
@@ -510,7 +512,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   RefConst<Shape> shape = new BoxShape(Vec3(halfSize.x, halfSize.y, halfSize.z), .0001f);
   BodyCreationSettings settings(shape, position, rotation, EMotionType::Kinematic, Layers::STATIC);
   BodyID id = bodies.CreateAndAddBody(settings, EActivation::DontActivate);
-  if (!id.IsInvalid()) _meshes[key] = id;
+  if (!id.IsInvalid()) { _meshes[key] = id; ++_actorCount; }
 }
 
 - (DBJoltTransform *)actorPose:(NSUUID *)identifier {
@@ -554,6 +556,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   auto iterator = _meshes.find(identifier.UUIDString.UTF8String);
   if (iterator == _meshes.end()) return;
   BodyInterface &bodies = _physics->GetBodyInterface();
+  if (bodies.GetMotionType(iterator->second) == EMotionType::Kinematic) --_actorCount;
+  else if (bodies.GetShape(iterator->second)->GetSubType() == EShapeSubType::Box) --_floorCount;
   bodies.RemoveBody(iterator->second); bodies.DestroyBody(iterator->second);
   _movingActors.erase(iterator->first);
   _meshes.erase(iterator);
@@ -692,6 +696,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.appliedBrake = _brake;
   const float steeringLimit = std::max(.45f, 1.f - state.speedMetersPerSecond / 2.f);
   state.appliedSteering = _steering * steeringLimit;
+  state.vehicleCount = 1 + _opponents.size();
+  state.floorCount = _floorCount; state.actorCount = _actorCount;
   state.bodyCount = _physics->GetNumBodies();
   state.collided = _impacts.hit.exchange(false);
   NSMutableArray<DBJoltTransform *> *wheelTransforms = [NSMutableArray arrayWithCapacity:4];

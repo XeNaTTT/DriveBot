@@ -7,6 +7,15 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  @MainActor func testPressureMonitorRegistersOnceAndCountsEveryDelivery() {
+    let center = NotificationCenter()
+    let monitor = RallyPressureMonitor(center:center)
+    monitor.register(); monitor.register()
+    XCTAssertEqual(monitor.observerCount,1)
+    for _ in 0..<9 { center.post(name:UIApplication.didReceiveMemoryWarningNotification,object:nil) }
+    XCTAssertEqual(monitor.received,9)
+  }
+
   @MainActor func testOpenFloorTrafficDepartsWithoutBuildingsAndObservesLimits() throws {
     let fleet = RallyTraffic(), parent = Entity()
     for i in 0..<3 {
