@@ -3,10 +3,26 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var lifecycleObservers: [NSObjectProtocol] = []
+  deinit { for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) } }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    RallyDiagnostics.shared.launch()
+    let center = NotificationCenter.default
+    for (name,state) in [(UIApplication.didBecomeActiveNotification,"active"),
+                         (UIApplication.willResignActiveNotification,"inactive"),
+                         (UIApplication.didEnterBackgroundNotification,"background"),
+                         (UIApplication.willTerminateNotification,"terminating")] {
+      lifecycleObservers.append(center.addObserver(forName:name,object:nil,queue:.main) { _ in
+        MainActor.assumeIsolated {
+          RallyDiagnostics.shared.lifecycle(state)
+          if state == "active" { RallyDiagnosticUI.showPending() }
+        }
+      })
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -30,6 +46,7 @@ import UIKit
     guard let registrar = registry.registrar(forPlugin: "DriveBotArKitView") else {
       return
     }
+    RallyDiagnostics.shared.connect(registrar.messenger())
     registrar.register(
       ArKitViewFactory(messenger: registrar.messenger()),
       withId: "drivebot/arkit_view"

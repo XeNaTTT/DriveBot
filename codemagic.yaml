@@ -140,7 +140,7 @@ workflows:
 
           # Persist the exact source revision in the archived app so an
           # on-device physics diagnostic identifies its code unambiguously.
-          /usr/libexec/PlistBuddy -c "Set :DriveBotCommit ${CM_COMMIT:-unknown}" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :DriveBotCommit $(git rev-parse HEAD)" ios/Runner/Info.plist
 
           export FLUTTER_XCODE_COMPILATION_CACHE_ENABLE_CACHING=YES
           set -o pipefail
@@ -150,11 +150,16 @@ workflows:
             --build-number="$NEXT_BUILD_NUMBER" \
             --export-options-plist=/Users/builder/export_options.plist 2>&1 | tee build/native-logs/archive.log
 
+      - name: Archive UUID-matched release symbols
+        script: |
+          export FLUTTER_ROOT="$(cd "$(dirname "$(command -v flutter)")/.." && pwd)"
+          python3 ios/scripts/archive_symbols.py
+
     artifacts:
+      - build/native-symbols/*.zip
       - build/ios/ipa/*.ipa
       - build/native-logs/*.log
       - /tmp/xcodebuild_logs/*.log
-      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
 
     publishing:
       app_store_connect:

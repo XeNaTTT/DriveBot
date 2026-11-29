@@ -56,6 +56,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let brakeButton = UIButton(type: .system)
   private lazy var checkpointRace = RallyRace(root: root, telemetry: speed)
   private var trackingGrace: DispatchWorkItem?
+  private let diagnosticSession: UUID
+  private var diagnosticFrameStart = 0.0
+  private var diagnosticFrames = 0
+  private var physicsRequest = 0
   private var nextMetrics = 0.0
   private var nextScanReport = 0.0
   @MainActor private lazy var directionHUD = RallyDirectionHUD(root: root)
@@ -105,7 +109,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var lastSpeed = Float.infinity
   private let controls = RallySteeringPreferences()
   private lazy var settingsPanel = MainActor.assumeIsolated {
-    RallySteeringPanel(controls: controls, export: { [weak self] button in self?.shareDiagnosis(button) }) { [weak self] in self?.toggleDebug() }
+    RallySteeringPanel(controls: controls, export: { _ in RallyDiagnosticUI.settings() }) { [weak self] in self?.toggleDebug() }
   }
   private var actorBatchPending = false
   private var lastActorBatch: TimeInterval = 0
@@ -137,11 +141,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var awaitingFirstStep = false
   private func placementStage(_ stage: String) {
     let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "?"
+    RallyDiagnostics.shared.event("Platzierung "+stage,critical:true)
     UserDefaults.standard.set("Build " + build + " · " + vehicleID + " · " + stage, forKey:"DriveBot.placementStage")
   }
   private var lastSuccessfulOperation = "initialization"
 
-  init(frame: CGRect, viewIdentifier: Int64, messenger: FlutterBinaryMessenger, vehicleID: String) {
+  init(frame: CGRect, viewIdentifier: Int64, messenger: FlutterBinaryMessenger, vehicleID: String, diagnosticSession: UUID) {
+    self.diagnosticSession = diagnosticSession
     raceEvents = FlutterMethodChannel(name: "drivebot/race/\(viewIdentifier)", binaryMessenger: messenger)
     self.vehicleID = vehicleID
     arView = ARView(frame: frame, cameraMode: .ar, automaticallyConfigureSession: false)
@@ -156,6 +162,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       arView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
     ])
     RallyLog.record("Room Rallye gestartet")
+    if let previousPlacement { RallyLog.record("Vorherige Platzierung: "+previousPlacement) }
     RallyPressureMonitor.shared.register(self)
     configureHUD()
     arView.session.delegateQueue = .main
@@ -171,6 +178,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   deinit {
+    RallyDiagnostics.shared.end(diagnosticSession)
     displayLink?.invalidate()
     NotificationCenter.default.removeObserver(self)
     arView.session.pause()
@@ -662,17 +670,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @objc private func shareDiagnosis(_ sender: UIButton) {
     RallyPressureMonitor.shared.flush()
-    let report = [RallyLog.report, previousPlacement.map { "Letzter unvollständiger Platzierungsvorgang: " + $0 },PhysicsDiagnostics.load()]
-      .compactMap { $0 }.joined(separator:"\n\n")
-    guard !report.isEmpty else { return }
-    let controller = UIActivityViewController(activityItems: [report], applicationActivities: nil)
-    controller.popoverPresentationController?.sourceView = sender
-    controller.popoverPresentationController?.sourceRect = sender.bounds
-    root.window?.rootViewController?.present(controller, animated: true)
+    RallyDiagnosticUI.export(nil)
   }
   @objc private func toggleDebug() {
     releaseInputs()
     settingsPanel.isHidden.toggle()
+    RallyLog.record(settingsPanel.isHidden ? "Spiel fortgesetzt" : "Pause Einstellungen")
     root.bringSubviewToFront(settingsPanel)
     updateMessage()
     calibrateSteering()
@@ -1154,6 +1157,21 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     displayLink = link
   }
   @MainActor private func frame(_ link: CADisplayLink) {
+    diagnosticFrames += 1
+    if diagnosticFrameStart == 0 { diagnosticFrameStart = link.timestamp }
+    let interval = link.timestamp-diagnosticFrameStart
+    if interval >= 1 {
+      let running = phase == .ready && !trackingInterrupted && settingsPanel.isHidden
+      var jobs = checkpointRace.diagnosticJobs
+      if physicsStepPending { jobs.insert("Jolt-\(physicsRequest)") }
+      for id in meshWork.keys { if let revision = meshRevisions[id] { jobs.insert("Mesh-\(revision)") } }
+      let tracking = arView.session.currentFrame.map { String(describing:$0.camera.trackingState) } ?? "kein Frame"
+      let fps = Int(Double(diagnosticFrames)/interval)
+      RallyDiagnostics.shared.sample("fps=\(fps) phase=\(phase) mode=\(mode) vehicle=\(currentCar?.profile ?? vehicleID) tracking=\(tracking) \(checkpointRace.diagnosticProgress) jobs=\(jobs.count)",
+                                    session:diagnosticSession,playing:running,jobs:jobs)
+      diagnosticFrames = 0
+      diagnosticFrameStart = link.timestamp
+    }
     guard !recovering else { return }
     if debugVisible, link.timestamp >= nextScanReport {
       nextScanReport = link.timestamp+0.75
@@ -1237,6 +1255,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     previousTime = link.timestamp
     physicsStepPending = true
     let generation = placementGeneration
+    physicsRequest &+= 1
     physics.step(dt,opponents:checkpointRace.commands) { [weak self, weak pose] result in
       guard let self else { return }
       guard generation == self.placementGeneration else { return }
@@ -1661,6 +1680,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     // One immutable snapshot per anchor in flight. A busy mesh must still reach Jolt.
     guard meshWork[id] == nil, meshWork.count < 2 else { return }
     let revision = UUID()
+    RallyDiagnostics.shared.markMainOperation("AR-Mesh-Snapshot")
+    defer { RallyDiagnostics.shared.markMainOperation(nil) }
     guard let snapshot = RallyMeshSnapshot(anchor.geometry) else { return }
     meshRevisions[id] = revision
     let transform = anchor.transform
@@ -1741,7 +1762,7 @@ struct PhysicsFailure: LocalizedError {
   }
 }
 
-private enum PhysicsDiagnostics {
+enum PhysicsDiagnostics {
   private static let key = "DriveBot.lastPhysicsDiagnostic"
   static func make(vehicleID: String, error: Error, failure: PhysicsFailure?, lastSuccessfulOperation: String) -> String {
     let bundle = Bundle.main
@@ -1773,7 +1794,10 @@ private enum PhysicsDiagnostics {
       "Transformationen endlich: " + transformsFiniteDescription,
     ].joined(separator: "\n")
   }
-  static func save(_ report: String) { UserDefaults.standard.set(report, forKey: key) }
+  static func save(_ report: String) {
+    RallyDiagnostics.shared.event(report,critical:true)
+    UserDefaults.standard.set(report, forKey:key)
+  }
   static func load() -> String? { UserDefaults.standard.string(forKey: key) }
 }
 

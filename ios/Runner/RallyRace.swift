@@ -128,6 +128,14 @@ final class RallyRace: NSObject {
   private var anchor: AnchorEntity?
   private var lamps: [ModelEntity] = []
   private let planner = DispatchQueue(label:"de.drivebot.rally.race-planning",qos:.utility)
+  private var planSerial = 0, rankSerial = 0
+  var diagnosticProgress: String { "race=\(phase) checkpoint=\(progress[0])/\(course?.gates.count ?? 0)" }
+  var diagnosticJobs: Set<String> {
+    var jobs = Set<String>()
+    if planning { jobs.insert("NPC-course-\(planSerial)") }
+    if rankingPending { jobs.insert("NPC-ranking-\(rankSerial)") }
+    return jobs
+  }
   private var planning = false
   private var generation = UUID()
   private lazy var gate = RallyGateVisual()
@@ -334,6 +342,8 @@ final class RallyRace: NSObject {
   }
   private func driveRivals(track: RallyCourse,view: ARView,district: RallyDistrict,car: Point,
                            playerForward: Point,playerSpeed: Float,playerHalfWidth: Float,delta: Double) {
+    RallyDiagnostics.shared.markMainOperation("NPC-Rennnavigation")
+    defer { RallyDiagnostics.shared.markMainOperation(nil) }
     let dt = Float(min(0.08,delta))
     let player = RallyRaceNeighbor(position:car,forward:playerForward,speed:playerSpeed,
                                   radius:max(0.023,playerHalfWidth),priority:-1)
@@ -435,6 +445,7 @@ final class RallyRace: NSObject {
   }
   private func updateDistances(positions: [Point],track: RallyCourse,district: RallyDistrict) {
     guard !rankingPending, clock >= nextRanking else { return }
+    rankSerial &+= 1
     rankingPending = true
     nextRanking = clock + (CACurrentMediaTime() < pressureUntil ? 1.5 : 0.5)
     let map = district.map, boxes = district.buildings, token = generation, indices = progress
@@ -467,6 +478,7 @@ final class RallyRace: NSObject {
       nextPlan = time+2
       if let dismissed, simd_distance(dismissed,car)<0.8 { return }
       guard !planning else { return }
+      planSerial &+= 1
       planning = true
       let map = district.map, boxes = district.buildings, token = generation
       planner.async { [weak self] in

@@ -44,7 +44,7 @@ final class RallySteeringPanel: UIStackView {
     slider.addTarget(self, action: #selector(changeSensitivity(_:)), for: .valueChanged)
     sensitivityLabel.text = String(format: "Lenkempfindlichkeit %.1f", slider.value)
     let share = UIButton(type: .system)
-    share.setTitle("Diagnosebericht exportieren", for: .normal)
+    share.setTitle("Diagnose & Stabilität", for: .normal)
     share.addAction(UIAction { [weak share] _ in if let share { export(share) } }, for: .touchUpInside)
     let close = UIButton(type: .system)
     close.setTitle("Fertig", for: .normal)
@@ -77,12 +77,8 @@ final class RallySteeringPanel: UIStackView {
 
 // Gameplay and AR session callbacks write on the main queue. Persist only bounded event text.
 enum RallyLog {
-  private static let key = "rally.diagnostics.v1"
-  static var report: String { (UserDefaults.standard.stringArray(forKey:key) ?? []).joined(separator:"\n") }
   static func record(_ message: String) {
-    var events = UserDefaults.standard.stringArray(forKey:key) ?? []
-    events.append("\(Int(Date().timeIntervalSince1970)) " + message.prefix(256))
-    UserDefaults.standard.set(Array(events.suffix(96)), forKey:key)
+    RallyDiagnostics.shared.event(message,critical:message.hasPrefix("Native Speicherwarnungen"))
   }
   private(set) static var peakMB: UInt64 = 0
   static var memoryMB: UInt64 {

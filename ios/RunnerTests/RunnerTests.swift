@@ -7,6 +7,53 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  func testSessionJournalRecoversOnlyForegroundSessionsAndCountsOnce() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:dir) }
+    for (state,expected) in [("active","suspected"),("background","lifecycle"),("inactive","lifecycle")] {
+      let store = RallySessionJournal(directory:dir), id = UUID()
+      try store.prepare()
+      try store.begin(id:id,metadata:["build":"1"],active:true,now:1000)
+      store.live?.status = state
+      try store.flush()
+      let next = RallySessionJournal(directory:dir)
+      try next.finishInterruptedSessions()
+      try next.countIncidents()
+      try next.countIncidents()
+      XCTAssertEqual(next.read(id)?.outcome,expected)
+      XCTAssertEqual(next.read(id)?.needsNotice,state == "active")
+    }
+    let store = RallySessionJournal(directory:dir)
+    XCTAssertEqual(store.incidentCount,1)
+    try store.begin(id:UUID(),metadata:[:],active:true,now:2000)
+    for i in 0..<1500 { store.live?.append("e",at:Double(i)+2000) }
+    XCTAssertEqual(store.live?.events.count,121)
+    let id = try XCTUnwrap(store.live?.id)
+    try store.close(at:3500)
+    try store.finishInterruptedSessions()
+    XCTAssertEqual(store.read(id)?.outcome,"normal")
+    try store.clear()
+    XCTAssertTrue(store.records().isEmpty)
+    XCTAssertEqual(store.incidentCount,0)
+  }
+
+  func testDiagnosticBurstIsBoundedAndDeletionKeepsLiveMonitoring() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:dir) }
+    let store = RallySessionJournal(directory:dir), id = UUID()
+    try store.prepare()
+    try store.begin(id:id,metadata:["build":"42"],active:true,now:100)
+    for i in 0..<600 { store.live?.append("Burst \(i)",at:101) }
+    try store.flush()
+    XCTAssertEqual(store.read(id)?.events.count,512)
+    XCTAssertEqual(store.read(id)?.events.last?.message,"Burst 599")
+    try store.clear()
+    XCTAssertEqual(store.read(id)?.events.count,0)
+    store.live?.append("Neue Ereignisse",at:102)
+    try store.flush()
+    XCTAssertEqual(store.read(id)?.events.first?.message,"Neue Ereignisse")
+  }
+
   @MainActor func testPressureMonitorRegistersOnceAndCountsEveryDelivery() {
     let center = NotificationCenter()
     let monitor = RallyPressureMonitor(center:center)

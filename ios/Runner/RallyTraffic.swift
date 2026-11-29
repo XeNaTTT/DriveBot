@@ -175,6 +175,8 @@ final class RallyTraffic {
 
   func tick(view: ARView, dt: Float, time: TimeInterval, camera: SIMD3<Float>, obstacles: [SIMD3<Float>],
             buildings: [BoundingBox], mappedFloor: (SIMD3<Float>,Float)->Bool, floorRoute: (SIMD3<Float>, SIMD3<Float>) -> [SIMD3<Float>]?, publish: (UUID,SIMD3<Float>,SIMD3<Float>,Float) -> Void) {
+    RallyDiagnostics.shared.markMainOperation("NPC-Verkehr")
+    defer { RallyDiagnostics.shared.markMainOperation(nil) }
     advance(dt: dt,time: time,camera: camera,obstacles: obstacles,buildings: buildings,floorRoute: floorRoute,publish: publish) { car,look,heading in
       if simd_distance(camera,look) > 2.6 {
         return mappedFloor([look.x,car.floorY,look.z],car.half.z)

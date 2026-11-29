@@ -17,10 +17,13 @@ final class ArRacingViewFactory: NSObject, FlutterPlatformViewFactory {
     arguments args: Any?
   ) -> FlutterPlatformView {
     let parameters = args as? [String: Any]
+    let session = UUID()
+    let vehicle = parameters?["vehicleID"] as? String ?? "compact"
+    RallyDiagnostics.shared.begin(session,vehicle:vehicle)
     return ArRacingView(
       frame: frame,
       viewIdentifier: viewId, messenger: messenger,
-      vehicleID: parameters?["vehicleID"] as? String ?? "compact")
+      vehicleID:vehicle, diagnosticSession:session)
   }
 }
 
