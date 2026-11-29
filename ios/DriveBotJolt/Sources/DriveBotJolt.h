@@ -41,6 +41,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) NSInteger expectedWheelCount;
 @property(nonatomic) NSInteger outputWheelCount;
 @property(nonatomic) NSInteger groundedWheelCount;
+@property(nonatomic) float supportHeight;
 @property(nonatomic) BOOL transformsFinite;
 @end
 

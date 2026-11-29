@@ -553,6 +553,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           return
         }
         self.placementStage("Erste Radtransformationen und Fahransicht")
+        self.rememberSupport(state,transform:transform)
         self.awaitingFirstStep = true
         self.applyVehicleTransforms(state, chassisTransform: transform, pose: pose,
                                     visualRoot: visualRoot)
@@ -570,6 +571,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private func showPlacementFailure(_ text: String) {
     if let currentCar { district.fleet.cars.removeAll { $0 === currentCar } }
     currentCar = nil
+    safeSupport = nil; lastValidState = nil; recoveryBudget = RallyRecoveryBudget(); recovering = false
     awaitingFirstStep = false
     UserDefaults.standard.removeObject(forKey:"DriveBot.placementStage")
     Self.logger.error("Placement rejected: \(text, privacy: .public)")
@@ -588,6 +590,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    safeSupport = nil; lastValidState = nil; recoveryBudget = RallyRecoveryBudget(); recovering = false
     awaitingFirstStep = false
     UserDefaults.standard.removeObject(forKey:"DriveBot.placementStage")
     pulseEffects.reset()
@@ -877,7 +880,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @MainActor @objc private func interact() {
-    guard phase == .ready, settingsPanel.isHidden, let pose = vehiclePose else { return }
+    guard !recovering, phase == .ready, settingsPanel.isHidden, let pose = vehiclePose else { return }
     switch mode {
     case .driving:
       guard lastSpeed <= 0.01, pedals.throttle == 0, let door,
@@ -991,6 +994,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       target.floorY = ground.y
       target.control = .player
       self.currentCar = target
+      self.rememberSupport(state,transform:transform)
       self.vehiclePose = target.pose
       self.vehicleVisualRoot = target.visual.root
       self.wheels = target.visual.wheels
@@ -1146,6 +1150,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     displayLink = link
   }
   @MainActor private func frame(_ link: CADisplayLink) {
+    guard !recovering else { return }
     if debugVisible, link.timestamp >= nextScanReport {
       nextScanReport = link.timestamp+0.75
       let tracking = arView.session.currentFrame.map { String(describing:$0.camera.trackingState) } ?? "unbekannt"
@@ -1234,7 +1239,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.physicsStepPending = false
       guard let pose, let visualRoot = self.vehicleVisualRoot, self.phase == .ready, self.mode == .driving else { return }
       guard case .success(let state) = result else {
-        if case .failure(let error) = result { self.stopAfterPhysicsFailure(error) }
+        if case .failure(let error) = result { self.recoverVehicle(after:error) }
         return
       }
       guard let chassisTransform = state.chassis?.matrix,
@@ -1242,18 +1247,23 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         state.wheels.count == 4,
         state.wheels.enumerated().allSatisfy({ $0.offset == $0.element.wheelIndex && $0.element.matrix != nil })
       else {
-        self.stopAfterPhysicsFailure(PhysicsFailure.invalidDecodedState(state))
+        self.recoverVehicle(after:PhysicsFailure.invalidDecodedState(state))
         return
       }
-      if let floorY = self.placementFloorY,
-        state.groundedWheelCount == 0, chassisTransform.columns.3.y < floorY - 0.025
-      {
-        Self.logger.error("Lost floor contact at physics step \(state.simulationStep)")
-        self.stopAfterPhysicsFailure(NSError(domain: "de.drivebot.jolt", code: 16, userInfo: [
-          NSLocalizedDescriptionKey: "Bodenkontakt verloren. Fahrzeug bitte zurücksetzen."
-        ]))
+      // A 5 cm thick Jolt floor is solid throughout its interior. Only a
+      // swept crossing of its underside is evidence of tunnelling.
+      if state.groundedWheelCount == 0, let old = self.lastValidState?.chassis, let support = self.safeSupport,
+         self.installedPlanes.values.contains(where: { plane in
+           abs(plane.0.y-support.point.y) < 0.008 && RallyFloorBreach.crossed(from:[old.positionX,old.positionY,old.positionZ],
+             to:[chassisTransform.columns.3.x,chassisTransform.columns.3.y,chassisTransform.columns.3.z],
+             center:plane.0,extent:plane.1,yaw:plane.2)
+         }) {
+        self.recoverVehicle(after:PhysicsFailure(code:16,description:"Fahrzeug hat den Boden-Collider durchquert.",
+          operation:"step.floor-penetration",simulationStep:state.simulationStep,timeStep:state.timeStep,
+          expectedWheels:4,outputWheels:state.wheels.count,transformsFinite:true))
         return
       }
+      self.rememberSupport(state, transform:chassisTransform)
       if self.awaitingFirstStep {
         self.awaitingFirstStep = false
         UserDefaults.standard.removeObject(forKey:"DriveBot.placementStage")
@@ -1271,6 +1281,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         RallyLog.record("Entities=\(groups) NPC=\(self.district.fleet.cars.count) footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
         RallyLog.record("Bodies=\(state.bodyCount) constraints=\(state.vehicleCount) floors=\(state.floorCount) actors=\(state.actorCount) staticMeshes=\(state.bodyCount-state.vehicleCount-state.floorCount-state.actorCount)")
         RallyLog.record("Mesh installs/interval=\(self.meshUpdates) inFlight=\(self.meshWork.count) dirty=\(self.dirtyMeshes.count) local=\(self.localMeshes.count) views=\(monitor.subscribers) memoryObservers=\(monitor.observerCount) lifecycleObservers=\(2*monitor.subscribers) displayLink=\(self.displayLink != nil) warnings=\(monitor.received)")
+        let p = chassisTransform.columns.3
+        RallyLog.record("Profil=\(self.currentCar?.profile ?? self.vehicleID) step=\(state.simulationStep) dt=\(state.timeStep) Räder=\(state.wheels.count) Kontakt=\(state.groundedWheelCount) xyz=\(p.x),\(p.y),\(p.z) m/s=\(state.speedMetersPerSecond) Rotation=gültig op=\(state.operation) Wiederherstellungen=\(self.recoveryCount)")
         self.meshUpdates = 0
       }
       self.checkpointRace.apply(state.opponents)
@@ -1355,6 +1367,61 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
   }
 
+  private var safeSupport: (car: UUID, point: SIMD3<Float>, yaw: Float)?
+  private var lastValidState: DBJoltVehicleState?
+  private var recoveryBudget = RallyRecoveryBudget()
+  private var recoveryCount: Int { recoveryBudget.attempts }
+  private var recovering = false
+
+  private func rememberSupport(_ state: DBJoltVehicleState, transform: simd_float4x4) {
+    lastValidState = state
+    guard let car = currentCar, state.groundedWheelCount >= 3, transform.columns.1.y > 0.75,
+          state.supportHeight.isFinite else { return }
+    let p = transform.columns.3, forward = transform.columns.2
+    safeSupport = (car.id,[p.x,state.supportHeight,p.z],atan2(forward.x,forward.z))
+  }
+
+  @MainActor private func recoverVehicle(after error: Error) {
+    let now = CACurrentMediaTime()
+    guard let failure = error as? PhysicsFailure, [11,13,14,15,16].contains(failure.code),
+          failure.operation != "step.encode-opponent", !recovering,
+          let support = safeSupport, let car = currentCar, support.car == car.id,
+          recoveryBudget.take(at:now) else {
+      stopAfterPhysicsFailure(error); return
+    }
+    let report = physicsReport(error, failure:failure)
+    PhysicsDiagnostics.save(report)
+    RallyLog.record("Wiederherstellung \(recoveryCount) Fehler=\(failure.operation) step=\(failure.simulationStep) dt=\(failure.timeStep)")
+    recovering = true
+    checkpointRace.pause()
+    releaseInputs()
+    previousTime = 0
+    let generation = placementGeneration
+    physics.prepareVehicle(at:support.point,heading:support.yaw,profile:car.profile) { [weak self] result in
+      guard let self, self.placementGeneration == generation else { return }
+      self.recovering = false
+      guard case .success(let state) = result, let transform = state.chassis?.matrix,
+            let pose = self.vehiclePose, let visual = self.vehicleVisualRoot else {
+        self.stopAfterPhysicsFailure(error); return
+      }
+      self.applyVehicleTransforms(state,chassisTransform:transform,pose:pose,visualRoot:visual)
+      self.physics.wings(self.inventory.wings)
+      self.physics.boost(self.inventory.boosting)
+      self.previousTime = 0
+      self.physics.setPaused(self.trackingInterrupted || self.mode != .driving)
+      self.sendInput()
+    }
+  }
+
+  private func physicsReport(_ error: Error, failure: PhysicsFailure?) -> String {
+    var report = PhysicsDiagnostics.make(vehicleID:currentCar?.profile ?? vehicleID,error:error,
+                                          failure:failure,lastSuccessfulOperation:lastSuccessfulOperation)
+    if let state = lastValidState, let pose = state.chassis {
+      report += "\nLetzter gültiger Zustand: step=\(state.simulationStep) dt=\(state.timeStep) Räder=\(state.wheels.count) Kontakt=\(state.groundedWheelCount) Rotation=gültig xyz=\(pose.positionX),\(pose.positionY),\(pose.positionZ) m/s=\(state.speedMetersPerSecond)"
+    }
+    return report + "\nAutomatische Wiederherstellungsversuche: \(recoveryCount)"
+  }
+
   private func stopAfterPhysicsFailure(_ error: Error) {
     guard !physicsFailed else { return }
     physicsFailed = true
@@ -1364,10 +1431,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     displayLink?.isPaused = true
     phase = .interrupted
     let failure = error as? PhysicsFailure
-    let report = PhysicsDiagnostics.make(
-      vehicleID: vehicleID, error: error, failure: failure,
-      lastSuccessfulOperation: lastSuccessfulOperation)
-    RallyLog.record("Physikfehler " + String((error as NSError).code))
+    let report = physicsReport(error,failure:failure)
+    RallyLog.record("Physikfehler " + String(failure?.code ?? (error as NSError).code))
     PhysicsDiagnostics.save(report)
     message.text = "Physikfehler \(failure?.code ?? (error as NSError).code): \(error.localizedDescription)"
     message.isHidden = false
@@ -1625,7 +1690,7 @@ private func isFiniteTransform(_ transform: simd_float4x4) -> Bool {
   }
 }
 
-private extension DBJoltTransform {
+extension DBJoltTransform {
   var matrix: simd_float4x4? {
     let values = [positionX, positionY, positionZ, rotationX, rotationY, rotationZ, rotationW]
     guard values.allSatisfy(\.isFinite) else { return nil }
@@ -1637,7 +1702,7 @@ private extension DBJoltTransform {
   }
 }
 
-private struct PhysicsFailure: LocalizedError {
+struct PhysicsFailure: LocalizedError {
   let code: Int
   let description: String
   let operation: String
@@ -1670,8 +1735,7 @@ private enum PhysicsDiagnostics {
     ) as? String ?? "unbekannt"
     let nsError = error as NSError
     let operation = failure?.operation ?? "unbekannt"
-    let transformsFinite = failure?.transformsFinite ?? false
-    let transformsFiniteDescription = transformsFinite ? "ja" : "nein"
+    let transformsFiniteDescription = failure.map { $0.transformsFinite ? "ja" : "nein" } ?? "nicht erfasst"
     return [
       "DriveBot Physikdiagnose",
       "App-Version: " + appVersion,
@@ -1682,14 +1746,39 @@ private enum PhysicsDiagnostics {
       "Fehlerbeschreibung: \(error.localizedDescription)",
       "Operation: " + operation,
       "Letzte erfolgreiche Operation: \(lastSuccessfulOperation)",
-      "Simulationsschritt: \(failure?.simulationStep ?? -1)",
-      "Zeitschritt: \(failure?.timeStep ?? 0)",
-      "Räder erwartet/ausgegeben: \(failure?.expectedWheels ?? 4)/\(failure?.outputWheels ?? 0)",
+      "Simulationsschritt: \(failure.map { String($0.simulationStep) } ?? "nicht erfasst")",
+      "Zeitschritt: \(failure.map { String($0.timeStep) } ?? "nicht erfasst")",
+      "Räder erwartet/ausgegeben: \(failure.map { "\($0.expectedWheels)/\($0.outputWheels)" } ?? "nicht erfasst")",
       "Transformationen endlich: " + transformsFiniteDescription,
     ].joined(separator: "\n")
   }
   static func save(_ report: String) { UserDefaults.standard.set(report, forKey: key) }
   static func load() -> String? { UserDefaults.standard.string(forKey: key) }
+}
+
+enum RallyFloorBreach {
+  static func crossed(from a: SIMD3<Float>, to b: SIMD3<Float>, center: SIMD3<Float>,
+                      extent: SIMD2<Float>, yaw: Float) -> Bool {
+    let underside = center.y - 0.05
+    guard a.y >= underside, b.y < underside else { return false }
+    func inside(_ p: SIMD3<Float>) -> Bool {
+      let x = p.x-center.x, z = p.z-center.z
+      return abs(cos(yaw)*x-sin(yaw)*z) < extent.x/2-0.03 &&
+             abs(sin(yaw)*x+cos(yaw)*z) < extent.y/2-0.03
+    }
+    return inside(a) && inside(b)
+  }
+}
+
+struct RallyRecoveryBudget {
+  private(set) var attempts = 0
+  private var lastAttempt: TimeInterval?
+  mutating func take(at now: TimeInterval) -> Bool {
+    guard attempts < 3, now.isFinite, now-(lastAttempt ?? -.infinity) >= 15 else { return false }
+    attempts += 1
+    lastAttempt = now
+    return true
+  }
 }
 
 struct RacingPedals {
@@ -1801,17 +1890,19 @@ final class SerializedJoltWorld {
         world.driveOpponent(cmd.id,from:cmd.spawn,heading:cmd.heading,profile:cmd.profile,throttle:cmd.throttle,steering:cmd.steer,brake:cmd.brake)
       }
       let state = world.step(elapsed)
-      let result: Result<DBJoltVehicleState, Error>
-      if state.success, state.wheels.count == 4, state.chassis != nil {
-        result = .success(state)
-      } else {
-        result = Self.decode(state)
-      }
+      let result = Self.decode(state)
       DispatchQueue.main.async { completion(result) }
     }
   }
-  private static func decode(_ state: DBJoltVehicleState) -> Result<DBJoltVehicleState, Error> {
-    if state.success, state.wheels.count == 4, state.chassis != nil { return .success(state) }
+  static func decode(_ state: DBJoltVehicleState) -> Result<DBJoltVehicleState, Error> {
+    if state.success {
+      guard state.chassis?.matrix != nil, state.speedMetersPerSecond.isFinite,
+            state.wheels.count == 4, state.wheels.enumerated().allSatisfy({ $0.offset == $0.element.wheelIndex && $0.element.matrix != nil }),
+            state.opponents.values.allSatisfy({ $0.matrix != nil && $0.speed.isFinite }) else {
+        return .failure(PhysicsFailure.invalidDecodedState(state))
+      }
+      return .success(state)
+    }
     return .failure(PhysicsFailure(
       code: state.errorCode, description: state.errorMessage ?? "Jolt lieferte keine Fehlerbeschreibung.",
       operation: state.operation, simulationStep: state.simulationStep, timeStep: state.timeStep,

@@ -832,6 +832,74 @@ class RunnerTests: XCTestCase {
     XCTAssertFalse(course.crossed(0,from:[0.2,0.012,-0.25],to:[0.2,0.012,0.25]))
   }
 
+  func testFloorBreachRequiresCrossingASolidSlabInsideItsFootprint() {
+    func crossed(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Bool {
+      RallyFloorBreach.crossed(from:a,to:b,center:.zero,extent:[1,1],yaw:0)
+    }
+    XCTAssertFalse(crossed([0,0.2,0],[0,0.012,0]))
+    XCTAssertFalse(crossed([0,0.01,0],[0,-0.026,0]))
+    XCTAssertFalse(crossed([0.55,0.01,0],[0.49,-0.08,0]))
+    XCTAssertTrue(crossed([0,-0.04,0],[0,-0.06,0]))
+  }
+
+  func testOffroadWithoutFloorKeepsAllWheelsAndSkipsZeroStep() throws {
+    let world = DBJoltWorld()
+    try world.prepareVehicle(at:[0,0.5,0],heading:0,profile:"offroad")
+    world.setPaused(false)
+    let initial = world.step(0)
+    XCTAssertEqual(initial.simulationStep,0)
+    XCTAssertEqual(initial.timeStep,0)
+    for _ in 0..<20 {
+      let airborne = world.step(1.0/60)
+      XCTAssertTrue(airborne.success)
+      XCTAssertEqual(airborne.wheels.count,4)
+      XCTAssertEqual(airborne.groundedWheelCount,0)
+      XCTAssertNotNil(airborne.chassis?.matrix)
+      XCTAssertTrue(airborne.wheels.allSatisfy { $0.matrix != nil })
+    }
+    let before = world.step(0)
+    let delayed = world.step(5)
+    XCTAssertEqual(delayed.simulationStep-before.simulationStep,4)
+    XCTAssertEqual(world.step(0).simulationStep,delayed.simulationStep)
+  }
+
+  func testRejectedWheelSnapshotCanBeRebuiltAtLastGroundContact() throws {
+    let world = DBJoltWorld()
+    installGround(in:world)
+    try world.prepareVehicle(at:.zero,heading:0,profile:"offroad")
+    world.setPaused(false)
+    var valid = world.step(1.0/60)
+    for _ in 0..<60 { valid = world.step(1.0/60) }
+    let chassis = try XCTUnwrap(valid.chassis)
+    XCTAssertEqual(valid.groundedWheelCount,4)
+    let restart = SIMD3<Float>(chassis.positionX,valid.supportHeight,chassis.positionZ)
+    valid.wheels[2].rotationW = .nan
+    XCTAssertThrowsError(try SerializedJoltWorld.decode(valid).get())
+    try world.prepareVehicle(at:restart,heading:0,profile:"offroad")
+    world.setPaused(false)
+    let repaired = try SerializedJoltWorld.decode(world.step(1.0/60)).get()
+    XCTAssertEqual(repaired.vehicleCount,1)
+    XCTAssertEqual(repaired.bodyCount,valid.bodyCount)
+    XCTAssertEqual(repaired.wheels.count,4)
+  }
+
+  func testRecoveryIsBoundedAndInvalidRotationsStayOutOfRealityKit() {
+    var budget = RallyRecoveryBudget()
+    XCTAssertTrue(budget.take(at:0))
+    XCTAssertFalse(budget.take(at:2))
+    XCTAssertTrue(budget.take(at:15))
+    XCTAssertTrue(budget.take(at:30))
+    XCTAssertFalse(budget.take(at:100))
+    let t = DBJoltTransform()
+    t.rotationW = 0
+    XCTAssertNil(t.matrix)
+    t.rotationW = .nan
+    XCTAssertNil(t.matrix)
+    t.rotationW = 1
+    t.positionY = .infinity
+    XCTAssertNil(t.matrix)
+  }
+
   func testInvalidScalarBridgeDataIsDetectableBySwift() {
     let value = DBJoltTransform()
     value.rotationW = .nan

@@ -236,6 +236,9 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
   static_cast<WheeledVehicleController *>(_vehicle->GetController())->SetTireMaxImpulseCallback(
     [grip, constraint = _vehicle.GetPtr(), wheelbase = axleOffset * 2](uint wheel, float &forward, float &side, float load, float muForward, float muSide,
            float longitudinalSlip, float sideSlip, float) {
+      if (!(std::isfinite(load) && load >= 0 && std::isfinite(muForward) && std::isfinite(muSide))) {
+        forward = side = 0; return;
+      }
       forward = load * muForward;
       // Contact velocity and steered wheel direction determine slip in Jolt.
       const float speedSquared = constraint->GetVehicleBody()->GetLinearVelocity().LengthSq();
@@ -420,7 +423,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
 }
 - (void)setPaused:(BOOL)paused {
   _paused = paused;
-  if (paused) [self setThrottle:0 brake:0 steering:0];
+  if (paused) { _accumulator = 0; [self setThrottle:0 brake:0 steering:0]; }
 }
 - (void)replaceStaticMesh:(NSUUID *)identifier vertices:(NSData *)vertexData
                   indices:(NSData *)indexData {
@@ -569,6 +572,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   static constexpr NSInteger kInvalidTransform = 13;
   static constexpr NSInteger kBridgeFailed = 14;
   __block NSString *operation = @"step.validate-world";
+  __block double integratedStep = 0;
   __block NSInteger outputWheelCount = 0;
   __block BOOL transformsFinite = YES;
   DBJoltVehicleState *(^failure)(NSInteger, NSString *) =
@@ -580,7 +584,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       state.errorMessage = message;
       state.operation = operation;
       state.simulationStep = _simulationStep;
-      state.timeStep = elapsed;
+      state.timeStep = integratedStep;
       state.outputWheelCount = outputWheelCount;
       state.transformsFinite = transformsFinite;
       NSLog(@"DriveBot Jolt step failed (%ld): %@", (long)code, message);
@@ -601,19 +605,23 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   }
   if (!_paused && std::isfinite(elapsed) && elapsed > 0) {
     operation = @"step.jolt-update";
-    _accumulator += std::min(elapsed, .1);
     constexpr double timeStep = 1.0 / 60.0;
+    _accumulator = std::min(4*timeStep, _accumulator + elapsed);
     int count = 0;
     while (_accumulator >= timeStep && count++ < 4) {
       auto *controller = static_cast<WheeledVehicleController *>(_vehicle->GetController());
       const auto &bodyInterface = _physics->GetBodyInterface();
       const Vec3 linear = bodyInterface.GetLinearVelocity(_car);
-      if (!IsFinite(linear) || !IsFinite(bodyInterface.GetAngularVelocity(_car)) ||
+      operation = @"step.validate-kinematics";
+      const auto pose = Matrix(bodyInterface.GetWorldTransform(_car));
+      transformsFinite = IsFiniteMatrix(pose);
+      if (!IsValidRigidTransform(pose) || !IsFinite(linear) || !IsFinite(bodyInterface.GetAngularVelocity(_car)) ||
           !IsFinite(bodyInterface.GetPosition(_car)) ||
           !std::isfinite(controller->GetEngine().GetCurrentRPM()))
         return failure(kInvalidTransform, @"Ungültiger Zustand vor der Bewegungsintegration.");
+      operation = @"step.validate-suspension";
       for (const Wheel *wheel : _vehicle->GetWheels())
-        if (!std::isfinite(wheel->GetAngularVelocity()))
+        if (!wheel || !std::isfinite(wheel->GetSuspensionLength()) || !std::isfinite(wheel->GetAngularVelocity()))
           return failure(kInvalidTransform, @"Ungültige Raddrehzahl vor der Bewegungsintegration.");
       const float speed = linear.Length();
       const float steeringLimit = std::max(.45f, 1.f - speed / 2.f);
@@ -661,6 +669,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
         recover(r.body,r.slot,r.mass,r.turn,r.drive,true);
       }
       for (auto &slot : _impacts.supports) slot.surface.store(BodyID::cInvalidBodyID);
+      operation = @"step.jolt-update";
+      integratedStep = timeStep;
       const EPhysicsUpdateError updateError = _physics->Update((float)timeStep, 1, _temp, _jobs);
       if (updateError != EPhysicsUpdateError::None)
         return failure(kUpdateFailed, [NSString stringWithFormat:
@@ -685,7 +695,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   DBJoltVehicleState *state = [DBJoltVehicleState new];
   state.operation = @"step.encode-state";
   state.simulationStep = _simulationStep;
-  state.timeStep = elapsed;
+  state.timeStep = integratedStep;
   state.transformsFinite = YES;
   state.chassis = TransformValue(transform, -1);
   if (state.chassis == nil)
@@ -719,15 +729,21 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
         [NSString stringWithFormat:@"Transformation von Jolt-Rad %u ist ungültig.", index]);
     }
     [wheelTransforms addObject:value];
-    if (wheels[index]->HasContact() && wheels[index]->GetContactNormal().GetY() > .5f)
+    if (wheels[index]->HasContact() && wheels[index]->GetContactNormal().GetY() > .5f) {
+      state.supportHeight += wheels[index]->GetContactPosition().GetY();
       state.groundedWheelCount += 1;
+    }
     outputWheelCount = wheelTransforms.count;
   }
+  if (state.groundedWheelCount) state.supportHeight /= state.groundedWheelCount;
   NSMutableDictionary *opponents = [NSMutableDictionary dictionaryWithCapacity:_opponents.size()];
   for (const auto &entry : _opponents) {
     DBJoltTransform *pose = TransformValue(bodies.GetWorldTransform(entry.second.body), -1);
-    if (pose == nil) return failure(kInvalidTransform, @"Ungültiger Zustand eines Renngegners.");
     const Vec3 velocity = bodies.GetLinearVelocity(entry.second.body);
+    if (!pose || !IsFinite(velocity)) {
+      operation = @"step.encode-opponent";
+      return failure(kInvalidTransform, @"Ungültiger Zustand eines Renngegners.");
+    }
     pose.speed = std::hypot(velocity.GetX(),velocity.GetZ());
     opponents[[NSString stringWithUTF8String:entry.first.c_str()]] = pose;
   }
