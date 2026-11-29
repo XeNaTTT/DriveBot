@@ -59,6 +59,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let diagnosticSession: UUID
   private var diagnosticFrameStart = 0.0
   private var diagnosticFrames = 0
+  private var previousFrameStamp = 0.0
+  private var longestFrame = 0.0
+  private var previousCPU = clock()
+  private static let frameLog = OSLog(subsystem:"de.drivebot",category:.pointsOfInterest)
   private var physicsRequest = 0
   private var nextMetrics = 0.0
   private var nextScanReport = 0.0
@@ -1157,6 +1161,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     displayLink = link
   }
   @MainActor private func frame(_ link: CADisplayLink) {
+    os_signpost(.begin,log:Self.frameLog,name:"Room Rallye frame")
+    defer { os_signpost(.end,log:Self.frameLog,name:"Room Rallye frame") }
+    if previousFrameStamp > 0 { longestFrame = max(longestFrame,link.timestamp-previousFrameStamp) }
+    previousFrameStamp = link.timestamp
     diagnosticFrames += 1
     if diagnosticFrameStart == 0 { diagnosticFrameStart = link.timestamp }
     let interval = link.timestamp-diagnosticFrameStart
@@ -1167,7 +1175,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       for id in meshWork.keys { if let revision = meshRevisions[id] { jobs.insert("Mesh-\(revision)") } }
       let tracking = arView.session.currentFrame.map { String(describing:$0.camera.trackingState) } ?? "kein Frame"
       let fps = Int(Double(diagnosticFrames)/interval)
-      RallyDiagnostics.shared.sample("fps=\(fps) phase=\(phase) mode=\(mode) vehicle=\(currentCar?.profile ?? vehicleID) tracking=\(tracking) \(checkpointRace.diagnosticProgress) jobs=\(jobs.count)",
+      let cpu = clock()
+      let load = 100 * Double(cpu-previousCPU) / Double(CLOCKS_PER_SEC) / interval
+      previousCPU = cpu
+      let timing = String(format:"frameMeanMs=%.2f frameMaxMs=%.2f processCPUPercent=%.1f",
+                          interval*1000/Double(diagnosticFrames),longestFrame*1000,load)
+      longestFrame = 0
+      RallyDiagnostics.shared.sample("\(timing) fps=\(fps) phase=\(phase) mode=\(mode) vehicle=\(currentCar?.profile ?? vehicleID) tracking=\(tracking) \(checkpointRace.diagnosticProgress) jobs=\(jobs.count)",
                                     session:diagnosticSession,playing:running,jobs:jobs)
       diagnosticFrames = 0
       diagnosticFrameStart = link.timestamp
