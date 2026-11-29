@@ -66,21 +66,32 @@ final class StreetCar {
 
 @preconcurrency @MainActor
 final class RallyTraffic {
+  static let carLimit = 12
   var cars: [StreetCar] = []
   private var bays: [SIMD3<Float>] = []
+  private var floorStopCount = 0
+  var hasFloorStopCapacity: Bool { floorStopCount < 48 }
+  private var nextFloorPlan: TimeInterval = 0
+  private var updateCursor = 0
   private var prototypes: [StreetModel: Entity] = [:]
   private let probe = ShapeResource.generateBox(size: [0.021,0.011,0.035])
 
 
   func reset() {
-    for car in cars { car.departed?.root.removeFromParent() }
+    for car in cars {
+      car.departed?.root.removeFromParent()
+      if car.model != nil { car.pose.removeFromParent() }
+    }
     cars.removeAll()
     bays.removeAll()
-
+    floorStopCount = 0
+    nextFloorPlan = 0
+    updateCursor = 0
   }
 
   func spawn(tile: Entity, block: Int, count: Int, center: SIMD3<Float>? = nil,
-             orientation: simd_quatf = simd_quatf(angle:0,axis:[0,1,0])) {
+             orientation: simd_quatf = simd_quatf(angle:0,axis:[0,1,0]),
+             clear: (SIMD3<Float>) -> Bool = { _ in true }) {
     func world(_ local: SIMD3<Float>) -> SIMD3<Float> {
       if let center { return center + orientation.act(local) }
       return tile.convert(position:local,to:nil)
@@ -88,20 +99,41 @@ final class RallyTraffic {
     for slot in 0..<2 {
       let spot = SIMD3<Float>(slot == 0 ? -0.048 : 0.048,0,0)
       let bay = world(spot)
+      guard clear(bay) else { continue }
       bays.append(bay)
       guard slot < count else { continue }
-      let model = StreetModel.allCases[cars.count % StreetModel.allCases.count]
-      let pose = Entity()
-      tile.addChild(pose)
-      pose.position = spot + [0,0.009,0]
-      let visual = RallyVehicleVisual.street(model, cache: &prototypes)
-      pose.addChild(visual.root)
-      let car = StreetCar(pose: pose, visual: visual, model: model, profile: model.rawValue, floorY: bay.y)
-      car.driver = visual.root.findEntity(named: "driver")
-      car.cooldown = 1 + Float(cars.count) * 0.7
-      car.goal = bays.count - 1
-      cars.append(car)
+      addCar(in:tile, local:spot, floorY:bay.y, yaw:0)
     }
+  }
+
+  /// Leave two spare destinations for each car introduced on the open floor.
+  /// Stops have no render entity or physics body.
+  @discardableResult func addFloorStop(_ point: SIMD3<Float>, in parent: Entity, yaw: Float) -> Bool {
+    guard hasFloorStopCapacity, !bays.contains(where: { simd_distance($0,point) < 0.15 }) else { return false }
+    bays.append(point)
+    floorStopCount += 1
+    if floorStopCount.isMultiple(of: 3),
+       cars.filter({ $0.model != nil && simd_distance($0.position,point) < 0.45 }).count < 5 {
+      addCar(in:parent, local:parent.convert(position:point,from:nil), floorY:point.y, yaw:yaw)
+    }
+    return true
+  }
+
+  private func addCar(in parent: Entity, local: SIMD3<Float>, floorY: Float, yaw: Float) {
+    let population = cars.filter { $0.model != nil }.count
+    guard population < Self.carLimit else { return }
+    let model = StreetModel.allCases[population % StreetModel.allCases.count]
+    let pose = Entity()
+    parent.addChild(pose)
+    pose.position = local + [0,0.009,0]
+    pose.orientation = simd_quatf(angle:yaw,axis:[0,1,0])
+    let visual = RallyVehicleVisual.street(model, cache: &prototypes)
+    pose.addChild(visual.root)
+    let car = StreetCar(pose:pose, visual:visual, model:model, profile:model.rawValue, floorY:floorY)
+    car.driver = visual.root.findEntity(named:"driver")
+    car.goal = bays.count - 1
+    car.cooldown = 0.4 + Float(population % 5) * 0.35
+    cars.append(car)
   }
 
   func walkAway(dt: Float, surface: RallyWalkingSurface, reconstruction: Bool,
@@ -167,27 +199,40 @@ final class RallyTraffic {
   func advance(dt: Float, time: TimeInterval, camera: SIMD3<Float>, obstacles: [SIMD3<Float>],
                buildings: [BoundingBox], floorRoute: (SIMD3<Float>, SIMD3<Float>) -> [SIMD3<Float>]? = { _, goal in [goal] }, publish: (UUID,SIMD3<Float>,SIMD3<Float>,Float) -> Void,
                navigable: (StreetCar,SIMD3<Float>,Float) -> Bool) {
-    for car in cars where car.control != .player {
+    var plannedLocalRoute = false
+    var probes = 0
+    guard !cars.isEmpty else { return }
+    updateCursor = (updateCursor+1) % cars.count
+    for offset in cars.indices {
+      let car = cars[(offset+updateCursor) % cars.count]
+      guard car.control != .player else { continue }
       defer { if car.control != .reserved { publish(car.id,car.position,car.half,car.yaw) } }
       guard car.control != .reserved && car.control != .vacant, let model = car.model else { continue }
       guard bays.indices.contains(car.goal) else { continue }
       if car.control == .parked {
         car.cooldown -= dt
-        guard car.cooldown <= 0 else { continue }
+        guard car.cooldown <= 0, time >= nextFloorPlan else { continue }
+        car.cooldown = 0.9
         let available = bays.indices.filter { i in
-          i != car.goal && !cars.contains { $0 !== car && $0.control != .player && $0.goal == i }
+          i != car.goal && !cars.contains { other in
+            other !== car && ((other.model != nil && other.control != .player && other.goal == i) ||
+              simd_distance(other.position,bays[i]) < 0.043)
+          }
         }
-        guard let target = available.randomElement() else { continue }
+        let local = available.filter { simd_distance(bays[$0],car.position) < 0.72 }
+        let candidates = !local.isEmpty && Int.random(in:0..<5) != 0 ? local : available
+        guard let target = candidates.randomElement() else { continue }
+        nextFloorPlan = time + 0.12
         car.route.removeAll()
         car.nextRoute = 0
-        car.cooldown = 1
         guard let path = floorRoute(bays[car.goal], bays[target]) else { continue }
         car.waypoints = path
         car.goal = target
         car.control = .driving
       }
       let p = car.position
-      if car.control == .waiting, time >= car.nextFloorRoute {
+      if car.control == .waiting, time >= car.nextFloorRoute, time >= nextFloorPlan {
+        nextFloorPlan = time + 0.12
         car.nextFloorRoute = time + 2
         if let detour = floorRoute([p.x,car.floorY,p.z],bays[car.goal]) {
           car.waypoints = detour
@@ -205,11 +250,12 @@ final class RallyTraffic {
       if car.waypoints.isEmpty && distance < 0.004 && car.speed < 0.009 {
         car.speed = 0
         car.control = .parked
-        car.cooldown = .random(in: 3...8)
+        car.cooldown = .random(in: 1.5...4)
         continue
       }
       let neighbors = obstacles + cars.filter { $0 !== car && $0.control != .player }.map { $0.position }
-      if time >= car.nextRoute {
+      if time >= car.nextRoute, !plannedLocalRoute {
+        plannedLocalRoute = true
         car.route = StreetRoute.plan(from: p, to: destination, clearance: car.half.x + 0.003,
           buildings: buildings, obstacles: neighbors)
         car.nextRoute = time + (car.control == .waiting ? 0.85 : 2.5)
@@ -219,7 +265,8 @@ final class RallyTraffic {
       }
       if let waypoint = car.route.first { delta = waypoint-p; delta.y = 0 }
       let yaw = car.yaw
-      if time >= car.nextProbe {
+      if time >= car.nextProbe, probes < 2 {
+        probes += 1
         car.nextProbe = time + (simd_distance(camera,p) > 0.8 ? 0.32 : 0.14)
         let target = atan2(delta.x,delta.z)
         car.clear = false
@@ -249,7 +296,7 @@ final class RallyTraffic {
         return abs(d.y) < 0.027 && ahead >= 0 && ahead < car.half.z + 0.032 &&
           abs(d.x*forward.z-d.z*forward.x) < car.half.x + 0.015
       }
-      let targetSpeed: Float = car.clear && !blocked && abs(error) < 0.33 ? min(model.cruise, distance*1.5) : 0
+      let targetSpeed: Float = car.clear && time < car.nextProbe+0.12 && !blocked && abs(error) < 0.33 ? min(model.cruise, distance*1.5) : 0
       car.speed = StreetMotion.advance(speed: car.speed, target: targetSpeed, dt: dt)
       if car.clear { car.pose.setOrientation(simd_quatf(angle: heading,axis: [0,1,0]), relativeTo: nil) }
       car.pose.setPosition(p + forward * (dt*car.speed), relativeTo: nil)

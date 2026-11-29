@@ -54,7 +54,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let steeringKnob = UIView()
   private let throttleButton = UIButton(type: .system)
   private let brakeButton = UIButton(type: .system)
-  private lazy var checkpointRace = RallyRace(root: root)
+  private lazy var checkpointRace = RallyRace(root: root, telemetry: speed)
   private var trackingGrace: DispatchWorkItem?
   private var nextMetrics = 0.0
   private var nextScanReport = 0.0
@@ -259,12 +259,15 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     inputDiagnostics.clipsToBounds = true
     inputDiagnostics.translatesAutoresizingMaskIntoConstraints = false
     root.addSubview(inputDiagnostics)
-    style(resetButton, title: "Fahrzeug zurücksetzen")
+    style(resetButton, title: "")
+    resetButton.setImage(UIImage(systemName: "arrow.counterclockwise"), for: .normal)
+    resetButton.accessibilityLabel = "Fahrzeug zurücksetzen"
     style(diagnosisButton, title: "Diagnosebericht exportieren")
     style(debugButton, title: "")
     debugButton.setImage(UIImage(systemName: "gearshape.fill"), for: .normal)
     debugButton.accessibilityLabel = "Steuerung einstellen"
-    style(scanButton, title: "Scan anzeigen")
+    style(scanButton, title: "")
+    scanButton.setImage(UIImage(systemName: "viewfinder"), for: .normal)
     root.isMultipleTouchEnabled = true
     steeringPad.isExclusiveTouch = false
     equipmentButton.isExclusiveTouch = false
@@ -347,7 +350,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     NSLayoutConstraint.activate([
       message.topAnchor.constraint(equalTo: guide.topAnchor, constant: 8),
       message.leadingAnchor.constraint(greaterThanOrEqualTo: guide.leadingAnchor, constant: 64),
-      message.trailingAnchor.constraint(lessThanOrEqualTo: resetButton.leadingAnchor, constant: -12),
+      message.trailingAnchor.constraint(lessThanOrEqualTo: speed.leadingAnchor, constant: -12),
       message.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
       message.heightAnchor.constraint(equalToConstant: 34),
       message.widthAnchor.constraint(lessThanOrEqualToConstant: 330),
@@ -357,23 +360,23 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       debugButton.heightAnchor.constraint(equalToConstant: 44),
       scanButton.topAnchor.constraint(equalTo: debugButton.bottomAnchor, constant: 8),
       scanButton.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -8),
-      scanButton.widthAnchor.constraint(equalToConstant: 128),
+      scanButton.widthAnchor.constraint(equalToConstant: 44),
       scanButton.heightAnchor.constraint(equalToConstant: 44),
-      resetButton.centerYAnchor.constraint(equalTo: debugButton.centerYAnchor),
-      resetButton.trailingAnchor.constraint(equalTo: debugButton.leadingAnchor, constant: -8),
-      resetButton.widthAnchor.constraint(equalToConstant: 190),
+      resetButton.centerYAnchor.constraint(equalTo: scanButton.centerYAnchor),
+      resetButton.trailingAnchor.constraint(equalTo: scanButton.leadingAnchor, constant: -8),
+      resetButton.widthAnchor.constraint(equalToConstant: 44),
       resetButton.heightAnchor.constraint(equalToConstant: 44),
       diagnosisButton.topAnchor.constraint(equalTo: resetButton.bottomAnchor, constant: 8),
       diagnosisButton.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -8),
       diagnosisButton.widthAnchor.constraint(equalToConstant: 190),
       diagnosisButton.heightAnchor.constraint(equalToConstant: 44),
       speed.centerYAnchor.constraint(equalTo: debugButton.centerYAnchor),
-      speed.trailingAnchor.constraint(equalTo: resetButton.leadingAnchor, constant: -8),
-      speed.widthAnchor.constraint(equalToConstant: 90),
-      speed.heightAnchor.constraint(equalToConstant: 36),
-      inputDiagnostics.topAnchor.constraint(equalTo: speed.bottomAnchor, constant: 6),
-      inputDiagnostics.centerXAnchor.constraint(equalTo: speed.centerXAnchor),
-      inputDiagnostics.widthAnchor.constraint(equalToConstant: 310),
+      speed.trailingAnchor.constraint(equalTo: debugButton.leadingAnchor, constant: -8),
+      speed.widthAnchor.constraint(equalToConstant: 112),
+      speed.heightAnchor.constraint(equalToConstant: 46),
+      inputDiagnostics.topAnchor.constraint(equalTo: guide.topAnchor, constant: 60),
+      inputDiagnostics.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 8),
+      inputDiagnostics.widthAnchor.constraint(equalTo: guide.widthAnchor, multiplier: 0.28),
       inputDiagnostics.heightAnchor.constraint(greaterThanOrEqualToConstant: 88),
       steeringPad.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
       steeringPad.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
@@ -670,7 +673,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     for entity in debugEntities.values { entity.isEnabled = debugVisible }
     for entity in floorEntities.values { entity.isEnabled = debugVisible }
     inputDiagnostics.isHidden = !visible
-    scanButton.setTitle(visible ? "Scan ausblenden" : "Scan anzeigen", for: .normal)
+    scanButton.accessibilityLabel = visible ? "Scan ausblenden" : "Scan anzeigen"
+    scanButton.tintColor = visible ? .systemTeal : .white
   }
 
   private func startMotionSteering() {
@@ -1163,7 +1167,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                          car:car,install:replaceCollider)
       }
       if mode == .driving, settingsPanel.isHidden, !trackingInterrupted {
-        checkpointRace.tick(view:arView,district:district,car:pose.position(relativeTo:nil),speed:lastSpeed,time:link.timestamp)
+        let forward = pose.orientation(relativeTo: nil).act(SIMD3<Float>(0,0,1))
+        checkpointRace.tick(view: arView, district: district, car: pose.position(relativeTo: nil),
+                            playerForward: forward, speed: lastSpeed,
+                            playerHalfWidth: currentCar?.half.x ?? 0.013, time: link.timestamp)
       } else { checkpointRace.pause() }
       for id in checkpointRace.drainRemoved() { physics.removeStaticMesh(id) }
       refreshLocalMeshes(around:pose.position(relativeTo:nil),time:link.timestamp)
@@ -1171,7 +1178,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       var actors: [(UUID,SIMD3<Float>,SIMD3<Float>,Float)] = []
       district.updateDetail(view: arView, camera: camera, time: link.timestamp,
                             walkerPosition: avatar?.root.position(relativeTo: nil),
-                            parkedCar: pose) { id, point, half, yaw in
+                            parkedCar: pose, raceCars: checkpointRace.trafficObstacles) { id, point, half, yaw in
         if publish { actors.append((id,point,half,yaw)) }
       }
       if !actors.isEmpty {
@@ -1265,8 +1272,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         self.finishWasted()
         return
       }
-      let streetLabel = self.currentCar?.model.map { $0.title + " · " } ?? ""
-      self.speed.text = streetLabel + (self.inventory.wings ? "◇ " : "") + String(format: "%.2f m/s", state.speedMetersPerSecond) + "\n" + self.damageText
+      self.speed.text = (self.inventory.wings ? "◇ " : "") + String(format: "%.2f m/s", state.speedMetersPerSecond) + "\n" + self.damageText
       if self.inventory.boosting {
         let p = chassisTransform.columns.3
         self.inventory.sample([p.x,p.z], elapsed: Float(dt), speed: state.speedMetersPerSecond)

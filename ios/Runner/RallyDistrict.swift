@@ -23,11 +23,18 @@ final class RallyDistrict {
   private var scenery: [LotRender] = []
 
   let fleet = RallyTraffic()
+  private var floorTrafficAnchor: AnchorEntity?
+  private var floorTrafficCursor = 0
+  private var nextTrafficSample: TimeInterval = 0
 
   func reset() {
     hideSamples()
     blockedCells.removeAll()
     fleet.reset()
+    floorTrafficAnchor?.removeFromParent()
+    floorTrafficAnchor = nil
+    floorTrafficCursor = 0
+    nextTrafficSample = 0
     map = RallyFloorMap()
     RallyLog.record("Viertel entfernt: \(neighborhoods.count)")
     neighborhoods.removeAll()
@@ -49,11 +56,21 @@ final class RallyDistrict {
   }
 
   func updateDetail(view: ARView, camera: SIMD3<Float>, time: TimeInterval, walkerPosition: SIMD3<Float>?, parkedCar: Entity?,
+                    raceCars: [SIMD3<Float>] = [],
                     updateActor: (UUID, SIMD3<Float>, SIMD3<Float>, Float) -> Void) {
     let dt = Float(min(0.08, max(0, time - (lastFrame ?? time))))
     lastFrame = time
+    let obstacles = [walkerPosition, parkedCar?.position(relativeTo:nil)].compactMap { $0 }
+      + traffic.map { $0.entity.position(relativeTo:nil) } + raceCars
+    if time >= nextTrafficSample, fleet.hasFloorStopCapacity,
+       case .normal = view.session.currentFrame?.camera.trackingState {
+      nextTrafficSample = time + 0.45
+      let player = walkerPosition ?? parkedCar?.position(relativeTo:nil) ?? camera
+      let focus = hypot(camera.x-player.x,camera.z-player.z) < 0.9 ? player : camera
+      populateFloor(near:focus, in:view, avoiding:obstacles)
+    }
     fleet.tick(view: view, dt: dt, time: time, camera: camera,
-      obstacles: [walkerPosition,parkedCar?.position(relativeTo: nil)].compactMap { $0 } + traffic.map { $0.entity.position(relativeTo: nil) },
+      obstacles: obstacles,
       buildings: buildings, mappedFloor: map.covers, floorRoute: { start, goal in
         let clear = { (p: SIMD3<Float>) in
           !self.buildings.contains { bounds in
@@ -136,6 +153,36 @@ final class RallyDistrict {
                         occupied: [SIMD3<Float>]) -> Bool {
     simd_distance(p, player) > 0.09 && simd_distance(p, car) > 0.09 &&
       occupied.allSatisfy { simd_distance($0, p) > 0.12 }
+  }
+
+  private func populateFloor(near camera: SIMD3<Float>, in view: ARView, avoiding obstacles: [SIMD3<Float>]) {
+    guard [camera.x,camera.z].allSatisfy({ $0.isFinite && abs($0)<1000 }) else { return }
+    let origin = RallyCell(camera)
+    for _ in 0..<12 {
+      let offset = Self.offsets[floorTrafficCursor]
+      floorTrafficCursor = (floorTrafficCursor+1) % Self.offsets.count
+      let cell = origin.offset(offset.x,offset.z)
+      guard let y = map.floor(cell), abs(y-lastFloor)<0.045 else { continue }
+      let point = cell.point(y)
+      guard clearForTraffic(point, radius:0.03),
+            !obstacles.contains(where: { simd_distance(point,$0) < 0.09 }),
+            !fleet.cars.contains(where: { simd_distance(point,$0.position) < 0.075 }) else { continue }
+      if floorTrafficAnchor == nil {
+        let anchor = AnchorEntity(world: SIMD3<Float>.zero)
+        view.scene.addAnchor(anchor)
+        floorTrafficAnchor = anchor
+      }
+      let yaw = Float(cell.seed % 360) * .pi / 180
+      if let anchor = floorTrafficAnchor, fleet.addFloorStop(point,in:anchor,yaw:yaw) { return }
+    }
+  }
+
+  private func clearForTraffic(_ p: SIMD3<Float>, radius: Float) -> Bool {
+    guard map.covers(p,radius:radius), raceReservation?(p) != true else { return false }
+    return !buildings.contains { bounds in
+      p.x > bounds.min.x-radius && p.x < bounds.max.x+radius &&
+      p.z > bounds.min.z-radius && p.z < bounds.max.z+radius
+    }
   }
 
   private(set) var buildings: [BoundingBox] = []
@@ -239,7 +286,7 @@ final class RallyDistrict {
       guard builtLots < district.lots.count else { continue }
       let center = district.lots[builtLots]
       guard raceReservation?(center) != true, hypot(center.x-camera.x,center.z-camera.z) < 1.3, map.covers(center,radius: 0.095),
-            Self.clearSite(center,player: player,car: car,occupied: []) else { continue }
+            Self.clearSite(center,player: player,car: car,occupied: fleet.cars.map { $0.position }) else { continue }
       let item = RallyItem(rawValue: rewards.count)
       if addLot(center: center,angle: district.angles[builtLots],district: ordinal,kind: district.kind,
                 item: item,in: view,install: install) {
@@ -535,8 +582,10 @@ final class RallyDistrict {
       buildings.append(building.visualBounds(relativeTo:nil))
     }
 
-    let population = min(district == 1 && builtCounts[district,default:0] == 0 ? 2 : 1, max(0,8-fleet.cars.filter { $0.model != nil }.count))
-    fleet.spawn(tile:actors,block:district,count:population,center:center,orientation:anchor.orientation)
+    let population = district == 1 && builtCounts[district,default:0] == 0 ? 2 : 1
+    fleet.spawn(tile:actors,block:district,count:population,center:center,orientation:anchor.orientation) { p in
+      self.clearForTraffic(p,radius:0.023) && !self.fleet.cars.contains { simd_distance(p,$0.position)<0.055 }
+    }
     for slot in 0..<(anchors.count <= 6 ? 1 : 0) {
       let walker = RallyWalker()
       actors.addChild(walker.root)

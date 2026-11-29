@@ -7,6 +7,30 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  @MainActor func testOpenFloorTrafficDepartsWithoutBuildingsAndObservesLimits() throws {
+    let fleet = RallyTraffic(), parent = Entity()
+    for i in 0..<3 {
+      XCTAssertTrue(fleet.addFloorStop([Float(i)*0.18,0,0],in:parent,yaw:0))
+    }
+    XCTAssertFalse(fleet.addFloorStop([0.36,0,0],in:parent,yaw:0))
+    let car = try XCTUnwrap(fleet.cars.first)
+    let start = car.position
+    for tick in 0..<250 {
+      fleet.advance(dt:0.02,time:Double(tick)*0.02,camera:.zero,obstacles:[],buildings:[],
+        publish:{ _,_,_,_ in }) { _,_,_ in true }
+    }
+    XCTAssertGreaterThan(simd_distance(start,car.position),0.05)
+    for i in 3..<48 {
+      XCTAssertTrue(fleet.addFloorStop([Float(i)*0.18,0,0],in:parent,yaw:0))
+    }
+    XCTAssertEqual(fleet.cars.count,RallyTraffic.carLimit)
+    XCTAssertFalse(fleet.hasFloorStopCapacity)
+    fleet.reset()
+    XCTAssertTrue(fleet.cars.isEmpty)
+    XCTAssertTrue(parent.children.isEmpty)
+    XCTAssertTrue(fleet.hasFloorStopCapacity)
+  }
+
   func testCollisionDamageSmokeAndTerminalState() {
     var damage = RallyCarDamage()
     XCTAssertEqual(damage.percent, 0)
@@ -747,6 +771,51 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(RallyCourse.plan(near:.zero,map:map,clear:{ _ in false }))
   }
 
+  func testRacingStylesBrakeAheadOfBendsAndChooseDistinctLines() throws {
+    let styles = RallyDrivingStyle.opponents
+    XCTAssertEqual(Set(styles.map(\.line)).count, 4)
+    let course = RallyCourse(start:.zero, gates:[[0,0,0.2],[0.2,0,0.2]], normals:[[0,0,1],[1,0,0]])
+    var map = RallyFloorMap()
+    for x in -4...4 { for z in -4...4 {
+      let cell = RallyCell(x,z)
+      map.observe(cell,floor:0,time:0)
+      map.observe(cell,floor:0,time:1)
+    } }
+    var targets: [Float] = []
+    for style in styles {
+      XCTAssertLessThan(style.targetSpeed(bend:1,distance:0.05,headingError:0), style.cruise)
+      var driver = RallyRaceDriver(style)
+      driver.plan(from:.zero,gate:0,track:course,half:[0.01,0.008,0.02],
+                  neighbors:[],map:map,boxes:[])
+      let target = try XCTUnwrap(driver.waypoint)
+      XCTAssertLessThan(abs(target.x),course.halfWidth(at:0))
+      targets.append(target.x)
+    }
+    XCTAssertEqual(Set(targets).count,4)
+  }
+
+  func testStoppedVehicleAheadLimitsSpeedWhilePassingLaneStaysClear() {
+    let style = RallyDrivingStyle.opponents[0]
+    let forward = SIMD3<Float>(0,0,1)
+    let leader = RallyRaceNeighbor(position:[0,0,0.04],forward:forward,speed:0,radius:0.02,priority:-1)
+    XCTAssertEqual(leader.followingLimit(from:.zero,direction:forward,speed:0.2,style:style,priority:0),0)
+    XCTAssertEqual(leader.followingLimit(from:[0.08,0,0],direction:forward,speed:0.2,style:style,priority:0),style.cruise)
+  }
+
+  func testGatePlacementChecksPostsAndRunoutBeforeChoosingWidth() {
+    var map = RallyFloorMap()
+    for x in -4...4 { for z in -4...4 {
+      let cell = RallyCell(x,z)
+      map.observe(cell,floor:0,time:0)
+      map.observe(cell,floor:0,time:1)
+    } }
+    let normal = SIMD3<Float>(0,0,1)
+    let nearFurniture: (SIMD3<Float>) -> Bool = { $0.x < 0.08 }
+    XCTAssertFalse(RallyCourse.fitsGate(at:.zero,normal:normal,halfWidth:0.092,map:map,clear:nearFurniture))
+    XCTAssertTrue(RallyCourse.fitsGate(at:.zero,normal:normal,halfWidth:0.062,map:map,clear:nearFurniture))
+    XCTAssertFalse(RallyCourse.fitsGate(at:.zero,normal:normal,halfWidth:0.062,map:map,clear:{ $0.z < 0.03 }))
+  }
+
   func testSweptCheckpointAtBoostSpeedInEitherDirection() {
     let course = RallyCourse(start:[0,0,-1],gates:[[0,0,0]],normals:[[0,0,1]])
     XCTAssertTrue(course.crossed(0,from:[0,0.012,-0.25],to:[0,0.012,0.25]))
@@ -772,4 +841,29 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(state.outputWheelCount, 0)
   }
 
+}
+
+final class RallyRaceHUDTests: XCTestCase {
+  @MainActor
+  func testRacePanelFitsBesideVehicleTelemetryInLandscape() {
+    for width: CGFloat in [568, 667, 812, 932] {
+      let root = UIView(frame: CGRect(x: 0, y: 0, width: width, height: 320))
+      let telemetry = UIView()
+      root.addSubview(telemetry)
+      telemetry.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        telemetry.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -60),
+        telemetry.widthAnchor.constraint(equalToConstant: 112),
+        telemetry.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+        telemetry.heightAnchor.constraint(equalToConstant: 46)
+      ])
+      let race = RallyRace(root: root, telemetry: telemetry)
+      race.overlay.isHidden = false
+      root.layoutIfNeeded()
+      let bounds = race.overlay.frame
+      XCTAssertGreaterThanOrEqual(bounds.width, 190)
+      XCTAssertEqual(bounds.midX, root.bounds.midX, accuracy: 1)
+      XCTAssertLessThanOrEqual(bounds.maxX + 8, telemetry.frame.minX + 1)
+    }
+  }
 }
