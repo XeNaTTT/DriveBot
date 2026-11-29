@@ -41,8 +41,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let speed = UILabel()
   private let raceEvents: FlutterMethodChannel
   private var damage = RallyCarDamage()
+  private var smokePool: [ModelEntity] = []
+  private lazy var smokeMesh = MeshResource.generateSphere(radius:1)
+  private let smokeMaterials = [UIColor.lightGray,UIColor.darkGray].map {
+    UnlitMaterial(color:$0.withAlphaComponent(0.65))
+  }
   private var smokeTime: TimeInterval = 0
-  private var smoke: [(entity: ModelEntity, born: TimeInterval)] = []
+  private var smoke: [(entity: ModelEntity, born: TimeInterval, radius: Float)] = []
   private var damageText: String { "Schaden " + String(damage.percent) + " %" }
   private let inputDiagnostics = UILabel()
   private let resetButton = UIButton(type: .system)
@@ -658,6 +663,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @MainActor func memoryWarning() {
     let now = CACurrentMediaTime()
+    reduceQuality(at:now)
+  }
+  @MainActor private func reduceQuality(at now: Double) {
     let first = now >= pressureUntil
     pressureUntil = now + 30
     district.pressureUntil = pressureUntil
@@ -665,6 +673,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard first else { return }
     previousTime = 0
     setScanVisible(false)
+    smokePool.removeAll()
     district.releaseUnusedResources()
     let protected = [currentCar,targetCar,nearbyCar].compactMap { $0 }
     for id in district.fleet.trimDistant(from:arView.cameraTransform.translation,keeping:protected) {
@@ -1175,6 +1184,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     if diagnosticFrameStart == 0 { diagnosticFrameStart = link.timestamp }
     let interval = link.timestamp-diagnosticFrameStart
     if interval >= 1 {
+      let thermal = ProcessInfo.processInfo.thermalState
+      if thermal == .serious || thermal == .critical { reduceQuality(at:link.timestamp) }
       let running = phase == .ready && !trackingInterrupted && settingsPanel.isHidden
       var jobs = checkpointRace.diagnosticJobs
       if physicsStepPending { jobs.insert("Jolt-\(physicsRequest)") }
@@ -1327,7 +1338,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         for anchor in self.arView.scene.anchors { count(anchor,group:"other") }
         let monitor = RallyPressureMonitor.shared
         let ambient = self.district.fleet.cars.filter { $0.model != nil && $0.control != .player && $0.control != .vacant }.count
-        RallyLog.record("Entities=\(groups) ambientNPC=\(ambient) raceNPC=\(state.opponents.count) lots=\(self.district.colliderIDs.count) phys_footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
+        RallyLog.record("Entities=\(groups) ambientNPC=\(ambient) raceNPC=\(state.opponents.count) lots=\(self.district.colliderIDs.count) thermal=\(ProcessInfo.processInfo.thermalState.rawValue) phys_footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
         let staticMeshes = Int(state.bodyCount) - Int(state.vehicleCount) - Int(state.floorCount) - Int(state.actorCount)
         RallyLog.record("Bodies=\(state.bodyCount) constraints=\(state.vehicleCount) floors=\(state.floorCount) actors=\(state.actorCount) staticMeshes=\(staticMeshes)")
         RallyLog.record("Mesh installs/interval=\(self.meshUpdates) inFlight=\(self.meshWork.count) dirty=\(self.dirtyMeshes.count) local=\(self.localMeshes.count) views=\(monitor.subscribers) memoryObservers=\(monitor.observerCount) lifecycleObservers=\(2*monitor.subscribers) displayLink=\(self.displayLink != nil) warnings=\(monitor.received)")
@@ -1370,18 +1381,24 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let heavy = damage.smokeLevel == 2
     if time - smokeTime > (heavy ? 0.12 : 0.32) {
       smokeTime = time
-      let puff = ModelEntity(mesh: .generateSphere(radius: heavy ? 0.003 : 0.0018),
-                             materials: [UnlitMaterial(color: (heavy ? UIColor.darkGray : .lightGray).withAlphaComponent(0.65))])
+      let material = smokeMaterials[heavy ? 1 : 0]
+      let puff = smokePool.popLast() ?? ModelEntity(mesh:smokeMesh,materials:[material])
+      puff.model?.materials = [material]
+      let radius: Float = heavy ? 0.003 : 0.0018
       pose.addChild(puff)
       puff.position = [0,0.014,0.009]
-      smoke.append((puff,time))
+      smoke.append((puff,time,radius))
     }
     smoke.removeAll { puff in
       let age = Float(time - puff.born)
-      if age > 0.85 { puff.entity.removeFromParent(); return true }
+      if age > 0.85 {
+        puff.entity.removeFromParent()
+        if smokePool.count < 8 { smokePool.append(puff.entity) }
+        return true
+      }
       puff.entity.position.y = 0.014 + age * 0.025
       puff.entity.position.x = sin(age * 5) * 0.002
-      puff.entity.scale = SIMD3(repeating: 1 + age)
+      puff.entity.scale = SIMD3(repeating: puff.radius * (1 + age))
       return false
     }
   }

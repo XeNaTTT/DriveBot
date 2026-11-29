@@ -22,6 +22,10 @@ final class RallyDistrict {
     let facadeBounds: BoundingBox
     var silhouette: ModelEntity? = nil
   }
+  private lazy var palmCrown: Entity? = {
+    guard let url = Bundle.main.url(forResource:"PalmCrown",withExtension:"usdz",subdirectory:"RallyAssets") else { return nil }
+    return try? Entity.load(contentsOf:url)
+  }()
   private var scenery: [LotRender] = []
   private lazy var distantFacade = ModelEntity(mesh:.generateBox(size:1),
     materials:[SimpleMaterial(color:.systemTeal,isMetallic:false)])
@@ -625,13 +629,18 @@ final class RallyDistrict {
       let x = side * 0.045
       box([0.016,0.001,0.017], .systemGreen, at: [x,0.001,-0.040], in: stage)
       box([0.002,0.029,0.002], .brown, at: [x,0.015,-0.04], in: stage)
-      for n in 0..<8 {
-        let angle = Float(n) * .pi / 4
-        let frond = ModelEntity(mesh: .generateSphere(radius: 0.009), materials: [SimpleMaterial(color: .systemGreen,isMetallic: false)])
-        frond.scale = [0.25,0.10,1]
-        frond.position = [x+sin(angle)*0.006,0.029,-0.04+cos(angle)*0.006]
-        frond.orientation = simd_quatf(angle: angle, axis: [0,1,0]) * simd_quatf(angle: 0.25, axis: [1,0,0])
-        stage.addChild(frond)
+      if let crown = palmCrown?.clone(recursive:true) {
+        crown.position = [x,0.029,-0.04]
+        stage.addChild(crown)
+      } else {
+        for n in 0..<8 {
+          let angle = Float(n) * .pi / 4
+          let frond = ModelEntity(mesh: .generateSphere(radius: 0.009), materials: [SimpleMaterial(color: .systemGreen,isMetallic: false)])
+          frond.scale = [0.25,0.10,1]
+          frond.position = [x+sin(angle)*0.006,0.029,-0.04+cos(angle)*0.006]
+          frond.orientation = simd_quatf(angle: angle, axis: [0,1,0]) * simd_quatf(angle: 0.25, axis: [1,0,0])
+          stage.addChild(frond)
+        }
       }
       box([0.001,0.029,0.001], .darkGray, at: [side*0.059,0.015,0.048], in: stage)
       box([0.005,0.002,0.002], .white, at: [side*0.059,0.030,0.048], in: stage)
