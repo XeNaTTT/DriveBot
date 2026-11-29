@@ -20,6 +20,10 @@ final class RallyDistrict {
     var front: Entity?
     var stage: Entity?
     let facadeBounds: BoundingBox
+    let entryZ: Float
+    let collisionBoxes: Range<Int>
+    let colliderID: UUID
+    var resident = true
     var silhouette: ModelEntity? = nil
   }
   private lazy var palmCrown: Entity? = {
@@ -63,7 +67,6 @@ final class RallyDistrict {
     details.removeAll()
     traffic.removeAll()
     buildings.removeAll()
-    colliderIDs.removeAll()
     lastFrame = nil
     lastLOD = -.infinity
     highlighted = nil
@@ -72,6 +75,7 @@ final class RallyDistrict {
 
   func updateDetail(view: ARView, camera: SIMD3<Float>, time: TimeInterval, walkerPosition: SIMD3<Float>?, parkedCar: Entity?,
                     raceCars: [SIMD3<Float>] = [],
+                    install: (UUID,[SIMD3<Float>],[UInt32])->Void, unload: (UUID)->Void,
                     updateActor: (UUID, SIMD3<Float>, SIMD3<Float>, Float) -> Void) {
     let dt = Float(min(0.08, max(0, time - (lastFrame ?? time))))
     lastFrame = time
@@ -137,6 +141,9 @@ final class RallyDistrict {
     }
     guard time - lastLOD > 0.35 else { return }
     lastLOD = time
+    let vehicles = fleet.cars.filter { $0.control == .driving || $0.control == .waiting }.map(\.position)
+    let interests = [camera] + [walkerPosition,parkedCar?.position(relativeTo:nil)].compactMap { $0 } + raceCars + vehicles
+    streamColliders(near:interests,install:install,unload:unload)
     for i in scenery.indices {
       let lot = scenery[i], distance = simd_distance(camera,lot.center)
       let detailedRange: Float = time < pressureUntil ? 1.2 : 3.0
@@ -218,7 +225,8 @@ final class RallyDistrict {
   private var traffic: [(entity: Entity, walker: RallyWalker?, center: SIMD3<Float>, phase: Float, radius: Float, id: UUID, half: SIMD3<Float>)] = []
   var actorIDs: [UUID] { traffic.map { $0.id } + fleet.cars.map { $0.id } }
   private var lastFrame: TimeInterval?
-  private(set) var colliderIDs: [UUID] = []
+  var colliderIDs: [UUID] { scenery.map(\.colliderID) }
+  var residentLotCount: Int { scenery.filter(\.resident).count }
 
   static func loop(_ distance: Float, radius: Float) -> (SIMD3<Float>, Float) {
     let side = 2 * radius
@@ -430,11 +438,31 @@ final class RallyDistrict {
         let firstBox = buildings.count
         let stage = buildBlock(index,district:district,kind:kind,center:center,anchor:lot,front:model,
           lotIndex:anchors.count-1,firstLoad:true)
+        let id = UUID(), range = firstBox..<buildings.count
         scenery.append(LotRender(parent:lot,center:center,style:index,district:district,kind:kind,front:model,stage:stage,
-                                 facadeBounds:model.visualBounds(relativeTo:lot)))
+          facadeBounds:model.visualBounds(relativeTo:lot),entryZ:facade,collisionBoxes:range,colliderID:id))
+        installBoxes(range,id:id,install:install)
+        RallyLog.record("Grundstück \(anchors.count) Viertel=\(district) NPC=\(fleet.cars.count) phys_footprintMiB=\(RallyLog.memoryMB)")
+        return true
+  }
+
+  func streamColliders(near interests: [SIMD3<Float>],install: (UUID,[SIMD3<Float>],[UInt32])->Void,unload: (UUID)->Void) {
+    guard !interests.isEmpty else { return }
+    for i in scenery.indices {
+      let lot = scenery[i]
+      let range: Float = lot.resident ? 3.8 : 2.8
+      let needed = interests.contains { simd_distance_squared($0,lot.center) < range*range }
+      guard needed != lot.resident else { continue }
+      scenery[i].resident = needed
+      if needed { installBoxes(lot.collisionBoxes,id:lot.colliderID,install:install) }
+      else { unload(lot.colliderID) }
+    }
+  }
+
+  private func installBoxes(_ range: Range<Int>,id: UUID,install: (UUID,[SIMD3<Float>],[UInt32])->Void) {
       var vertices: [SIMD3<Float>] = []
       var indices: [UInt32] = []
-      for box in buildings.dropFirst(firstBox) {
+      for box in buildings[range] {
         let base = UInt32(vertices.count)
         for y in [box.min.y,box.max.y] {
           for z in [box.min.z,box.max.z] {
@@ -445,11 +473,7 @@ final class RallyDistrict {
                                0,2,4,2,6,4,1,5,3,3,5,7]
         indices.append(contentsOf: faces.map { base + $0 })
       }
-      let id = UUID()
-      colliderIDs.append(id)
       install(id, vertices, indices)
-      RallyLog.record("Grundstück \(anchors.count) Viertel=\(district) NPC=\(fleet.cars.count) phys_footprintMiB=\(RallyLog.memoryMB)")
-      return true
   }
 
   private func box(_ size: SIMD3<Float>, _ color: UIColor, at point: SIMD3<Float>, in parent: Entity) {
@@ -678,8 +702,9 @@ final class RallyDistrict {
 
   func entry(at p: SIMD3<Float>) -> Int? {
     anchors.indices.filter { i in
-      guard rewards[i] != nil, let threshold = anchors[i].findEntity(named: "Rally entry") else { return false }
-      return Self.nearEntrance(threshold.convert(position: p, from: nil))
+      guard rewards[i] != nil else { return false }
+      let lot = scenery[i]
+      return Self.nearEntrance(lot.parent.convert(position:p,from:nil) - [0,0,lot.entryZ])
     }.min { simd_distance(p, anchors[$0].position(relativeTo: nil)) < simd_distance(p, anchors[$1].position(relativeTo: nil)) }
   }
 
@@ -691,10 +716,11 @@ final class RallyDistrict {
   }
 
   func visit(_ index: Int, from start: SIMD3<Float>, now: TimeInterval) -> RallyVisit? {
-    guard entry(at: start) == index, let entry = anchors[index].findEntity(named: "Rally entry"),
-          let exit = anchors[index].findEntity(named: "Rally exit") else { return nil }
-    return RallyVisit(index: index, start: start, entry: entry.position(relativeTo: nil),
-                      exit: exit.position(relativeTo: nil), began: now)
+    guard entry(at:start) == index else { return nil }
+    let lot = scenery[index]
+    let entry = lot.parent.convert(position:[0,0,lot.entryZ],to:nil)
+    let exit = lot.parent.convert(position:[0,0,lot.entryZ+RallyScale.metres(4.6-2.75)],to:nil)
+    return RallyVisit(index:index,start:start,entry:entry,exit:exit,began:now)
   }
 
   func finish(_ index: Int) {

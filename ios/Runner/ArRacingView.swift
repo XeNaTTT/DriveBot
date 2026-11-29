@@ -1252,7 +1252,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       var actors: [(UUID,SIMD3<Float>,SIMD3<Float>,Float)] = []
       district.updateDetail(view: arView, camera: camera, time: link.timestamp,
                             walkerPosition: avatar?.root.position(relativeTo: nil),
-                            parkedCar: pose, raceCars: checkpointRace.trafficObstacles) { id, point, half, yaw in
+                            parkedCar: pose, raceCars: checkpointRace.trafficObstacles,
+                            install:replaceCollider,unload:physics.removeStaticMesh) { id, point, half, yaw in
         if publish { actors.append((id,point,half,yaw)) }
       }
       if !actors.isEmpty {
@@ -1338,7 +1339,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         for anchor in self.arView.scene.anchors { count(anchor,group:"other") }
         let monitor = RallyPressureMonitor.shared
         let ambient = self.district.fleet.cars.filter { $0.model != nil && $0.control != .player && $0.control != .vacant }.count
-        RallyLog.record("Entities=\(groups) ambientNPC=\(ambient) raceNPC=\(state.opponents.count) lots=\(self.district.colliderIDs.count) thermal=\(ProcessInfo.processInfo.thermalState.rawValue) phys_footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
+        RallyLog.record("Entities=\(groups) ambientNPC=\(ambient) raceNPC=\(state.opponents.count) lots=\(self.district.colliderIDs.count) residentLots=\(self.district.residentLotCount) thermal=\(ProcessInfo.processInfo.thermalState.rawValue) phys_footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
         let staticMeshes = Int(state.bodyCount) - Int(state.vehicleCount) - Int(state.floorCount) - Int(state.actorCount)
         RallyLog.record("Bodies=\(state.bodyCount) constraints=\(state.vehicleCount) floors=\(state.floorCount) actors=\(state.actorCount) staticMeshes=\(staticMeshes)")
         RallyLog.record("Mesh installs/interval=\(self.meshUpdates) inFlight=\(self.meshWork.count) dirty=\(self.dirtyMeshes.count) local=\(self.localMeshes.count) views=\(monitor.subscribers) memoryObservers=\(monitor.observerCount) lifecycleObservers=\(2*monitor.subscribers) displayLink=\(self.displayLink != nil) warnings=\(monitor.received)")
