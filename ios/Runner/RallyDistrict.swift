@@ -19,8 +19,13 @@ final class RallyDistrict {
     let style, district, kind: Int
     var front: Entity?
     var stage: Entity?
+    let facadeBounds: BoundingBox
+    var silhouette: ModelEntity? = nil
   }
   private var scenery: [LotRender] = []
+  private lazy var distantFacade = ModelEntity(mesh:.generateBox(size:1),
+    materials:[SimpleMaterial(color:.systemTeal,isMetallic:false)])
+
 
   let fleet = RallyTraffic()
   private var floorTrafficAnchor: AnchorEntity?
@@ -130,13 +135,27 @@ final class RallyDistrict {
     lastLOD = time
     for i in scenery.indices {
       let lot = scenery[i], distance = simd_distance(camera,lot.center)
-      if distance > (time < pressureUntil ? 1.2 : 3.0), let front = lot.front {
+      let detailedRange: Float = time < pressureUntil ? 1.2 : 3.0
+      let unloadRange: Float = time < pressureUntil ? 1.8 : 4.0
+      if lot.front == nil && distance >= detailedRange && distance < unloadRange && lot.silhouette == nil {
+        let shell = distantFacade.clone(recursive:false)
+        shell.position = lot.facadeBounds.center
+        shell.scale = lot.facadeBounds.extents
+        lot.parent.addChild(shell)
+        scenery[i].silhouette = shell
+      } else if distance >= unloadRange {
+        lot.silhouette?.removeFromParent()
+        scenery[i].silhouette = nil
+      }
+      if distance > detailedRange, let front = lot.front {
         front.removeFromParent()
         lot.stage?.removeFromParent()
         scenery[i].front = nil
         scenery[i].stage = nil
         details[i].parts.removeAll()
       } else if distance < (time < pressureUntil ? 0.85 : 2.6), lot.front == nil {
+        lot.silhouette?.removeFromParent()
+        scenery[i].silhouette = nil
         let model = shopTemplates[lot.style]?.clone(recursive:true) ?? residence(floors:floorsForLot(lot.kind),kind:lot.kind)
         if shopTemplates[lot.style] != nil { model.scale = SIMD3(repeating:RallyScale.factor) }
         lot.parent.addChild(model)
@@ -316,7 +335,7 @@ final class RallyDistrict {
       guard let lot = next.lots.first, raceReservation?(lot) != true, map.covers(lot,radius:0.095), Self.clearSite(lot,player: player,car: car,occupied: []) else { continue }
       rejection = "Bauplatz bestätigt"
       neighborhoods.append(next)
-      RallyLog.record("Viertel erstellt: \(next.kind)")
+      RallyLog.record("Viertel \(neighborhoods.count) Typ=\(next.kind) phys_footprintMiB=\(RallyLog.memoryMB)")
       return
     }
   }
@@ -352,7 +371,7 @@ final class RallyDistrict {
     return y
   }
 
-  private func addLot(center: SIMD3<Float>, angle: Float, district: Int, kind: Int,item: RallyItem?, in view: ARView,
+  func addLot(center: SIMD3<Float>, angle: Float, district: Int, kind: Int,item: RallyItem?, in view: ARView,
                       install: (UUID,[SIMD3<Float>],[UInt32])->Void) -> Bool {
         let index = item?.rawValue ?? 4
         let model: Entity
@@ -407,7 +426,8 @@ final class RallyDistrict {
         let firstBox = buildings.count
         let stage = buildBlock(index,district:district,kind:kind,center:center,anchor:lot,front:model,
           lotIndex:anchors.count-1,firstLoad:true)
-        scenery.append(LotRender(parent:lot,center:center,style:index,district:district,kind:kind,front:model,stage:stage))
+        scenery.append(LotRender(parent:lot,center:center,style:index,district:district,kind:kind,front:model,stage:stage,
+                                 facadeBounds:model.visualBounds(relativeTo:lot)))
       var vertices: [SIMD3<Float>] = []
       var indices: [UInt32] = []
       for box in buildings.dropFirst(firstBox) {
@@ -424,6 +444,7 @@ final class RallyDistrict {
       let id = UUID()
       colliderIDs.append(id)
       install(id, vertices, indices)
+      RallyLog.record("Grundstück \(anchors.count) Viertel=\(district) NPC=\(fleet.cars.count) phys_footprintMiB=\(RallyLog.memoryMB)")
       return true
   }
 

@@ -707,12 +707,50 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(world.actorPose(id))
   }
 
+  func testCrossingRivalYieldsBeforePathsSeparateAgain() {
+    let rival = RallyRaceNeighbor(position:[-0.05,0,0.05],forward:[1,0,0],speed:0.5,radius:0.022,priority:0)
+    XCTAssertEqual(rival.followingLimit(from:.zero,direction:[0,0,1],speed:0.5,
+                                        style:RallyDrivingStyle.opponents[1],priority:1),0)
+  }
+
+  @MainActor func testRebuildingDistrictAfterResetPreservesEntrancesAndReleasesLots() {
+    let district = RallyDistrict()
+    let view = ARView(frame:.zero,cameraMode:.nonAR,automaticallyConfigureSession:false)
+    for _ in 0..<3 {
+      var installs = 0
+      XCTAssertTrue(district.addLot(center:.zero,angle:0,district:0,kind:1,item:nil,in:view) { _,v,i in
+        installs += 1
+        XCTAssertFalse(v.isEmpty)
+        XCTAssertFalse(i.isEmpty)
+      })
+      XCTAssertEqual(installs,1)
+      XCTAssertNotNil(view.scene.anchors.first?.findEntity(named:"Rally entry"))
+      XCTAssertEqual(district.colliderIDs.count,1)
+      district.reset()
+      XCTAssertTrue(view.scene.anchors.isEmpty)
+      XCTAssertTrue(district.colliderIDs.isEmpty)
+    }
+  }
+
+  @MainActor func testPressurePreservesCurrentGateAcrossReplay() {
+    let gate = RallyGateVisual(), anchor = AnchorEntity(world:SIMD3<Float>.zero)
+    for final in [false,true,false,true] {
+      gate.place(in:anchor,at:.zero,normal:[0,0,1],halfWidth:0.09,final:final)
+      gate.releaseUnusedResources()
+      gate.update(time:1)
+      XCTAssertEqual(anchor.children.first?.children.count,1)
+      gate.detach()
+      XCTAssertEqual(anchor.children.count,0)
+    }
+  }
+
   func testFourOpponentChassisShareThePlayerWorldAndCanRestart() throws {
     let world = DBJoltWorld()
     installGround(in:world)
     try world.prepareVehicle(at:.zero,heading:0,profile:"compact")
     world.setPaused(false)
     let stress = ProcessInfo.processInfo.environment["RALLY_STRESS"] == "1"
+    let initialBodies = world.step(0).bodyCount
     for _ in 0..<(stress ? 20 : 2) {
       let ids = (0..<4).map { _ in UUID() }
       for (i,id) in ids.enumerated() {
@@ -721,10 +759,14 @@ class RunnerTests: XCTestCase {
       for _ in 0..<(stress ? 5400 : 30) {
         let state = world.step(1.0/60)
         XCTAssertTrue(state.success); XCTAssertEqual(state.opponents.count,4)
+        XCTAssertEqual(state.vehicleCount,5)
         XCTAssertTrue(state.opponents.values.allSatisfy(isFinite))
       }
       for id in ids { world.removeStaticMesh(id) }
-      XCTAssertTrue(world.step(0).opponents.isEmpty)
+      let cleared = world.step(0)
+      XCTAssertTrue(cleared.opponents.isEmpty)
+      XCTAssertEqual(cleared.vehicleCount,1)
+      XCTAssertEqual(cleared.bodyCount,initialBodies)
     }
   }
 
@@ -861,6 +903,38 @@ class RunnerTests: XCTestCase {
     let delayed = world.step(5)
     XCTAssertEqual(delayed.simulationStep-before.simulationStep,4)
     XCTAssertEqual(world.step(0).simulationStep,delayed.simulationStep)
+  }
+
+  func testOffroadLandsWithFourValidWheelTransformsAfterGliding() throws {
+    let world = DBJoltWorld()
+    installGround(in:world)
+    try world.prepareVehicle(at:[0,0.12,0],heading:0,profile:"offroad")
+    world.setWingsInstalled(true)
+    world.setPaused(false)
+    var state = world.step(1.0/60)
+    XCTAssertEqual(state.groundedWheelCount,0)
+    for _ in 0..<120 {
+      state = try SerializedJoltWorld.decode(world.step(1.0/60)).get()
+      XCTAssertEqual(state.wheels.count,4)
+    }
+    XCTAssertEqual(state.groundedWheelCount,4)
+  }
+
+  func testSideAndInvertedOrientationsDecodeWithUnloadedWheels() throws {
+    for angle in [Float.pi/2,Float.pi,Float.pi*1.5] {
+      let state = DBJoltVehicleState()
+      func pose(_ index: Int) -> DBJoltTransform {
+        let t = DBJoltTransform()
+        t.wheelIndex = index
+        t.rotationZ = sin(angle/2)
+        t.rotationW = cos(angle/2)
+        return t
+      }
+      state.chassis = pose(-1)
+      state.wheels = (0..<4).map(pose)
+      state.success = true
+      XCTAssertEqual(try SerializedJoltWorld.decode(state).get().groundedWheelCount,0)
+    }
   }
 
   func testRejectedWheelSnapshotCanBeRebuiltAtLastGroundContact() throws {

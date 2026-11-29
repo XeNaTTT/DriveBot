@@ -741,7 +741,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
     DBJoltTransform *pose = TransformValue(bodies.GetWorldTransform(entry.second.body), -1);
     const Vec3 velocity = bodies.GetLinearVelocity(entry.second.body);
     if (!pose || !IsFinite(velocity)) {
-      operation = @"step.encode-opponent";
+      operation = [@"step.encode-opponent/" stringByAppendingString:
+        [NSString stringWithUTF8String:entry.first.c_str()]];
+      transformsFinite = IsFiniteMatrix(Matrix(bodies.GetWorldTransform(entry.second.body))) && IsFinite(velocity);
       return failure(kInvalidTransform, @"Ungültiger Zustand eines Renngegners.");
     }
     pose.speed = std::hypot(velocity.GetX(),velocity.GetZ());

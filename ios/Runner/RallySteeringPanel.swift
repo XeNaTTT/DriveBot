@@ -110,6 +110,9 @@ final class RallyPressureMonitor {
   private var pending = 0
   private var scheduled = false
   var observerCount: Int { token == nil ? 0 : 1 }
+  var activeDisplayLinks: Int { views.allObjects.filter(\.hasActiveDisplayLink).count }
+  var motionLoops: Int { views.allObjects.filter(\.hasMotionLoop).count }
+  var pendingTimers: Int { views.allObjects.filter(\.hasTrackingTimer).count + (scheduled ? 1 : 0) }
   var subscribers: Int { views.allObjects.count }
 
   init(center: NotificationCenter = .default) { self.center = center }
@@ -122,7 +125,7 @@ final class RallyPressureMonitor {
   }
   private func receive() {
     received += 1; pending += 1
-    for view in views.allObjects { view.memoryWarning() }
+    MainActor.assumeIsolated { for view in views.allObjects { view.memoryWarning() } }
     if received == 1 { flush() }
     guard !scheduled else { return }
     scheduled = true

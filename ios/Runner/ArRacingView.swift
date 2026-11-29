@@ -637,13 +637,17 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     setScanVisible(true)
     phase = hasFloor ? .aiming : .scanning
   }
+  var hasActiveDisplayLink: Bool { displayLink?.isPaused == false }
+  var hasMotionLoop: Bool { motion.isDeviceMotionActive }
+  var hasTrackingTimer: Bool { trackingGrace != nil }
   private var pressureUntil: TimeInterval = 0
 
-  func memoryWarning() {
+  @MainActor func memoryWarning() {
     let now = CACurrentMediaTime()
     let first = now >= pressureUntil
     pressureUntil = now + 30
     district.pressureUntil = pressureUntil
+    checkpointRace.reduceResources(until:pressureUntil)
     guard first else { return }
     previousTime = 0
     setScanVisible(false)
@@ -1278,9 +1282,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
         for anchor in self.arView.scene.anchors { count(anchor,group:"other") }
         let monitor = RallyPressureMonitor.shared
-        RallyLog.record("Entities=\(groups) NPC=\(self.district.fleet.cars.count) footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
-        RallyLog.record("Bodies=\(state.bodyCount) constraints=\(state.vehicleCount) floors=\(state.floorCount) actors=\(state.actorCount) staticMeshes=\(state.bodyCount-state.vehicleCount-state.floorCount-state.actorCount)")
+        let ambient = self.district.fleet.cars.filter { $0.model != nil && $0.control != .player && $0.control != .vacant }.count
+        RallyLog.record("Entities=\(groups) ambientNPC=\(ambient) raceNPC=\(state.opponents.count) lots=\(self.district.colliderIDs.count) phys_footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
+        let staticMeshes = Int(state.bodyCount) - Int(state.vehicleCount) - Int(state.floorCount) - Int(state.actorCount)
+        RallyLog.record("Bodies=\(state.bodyCount) constraints=\(state.vehicleCount) floors=\(state.floorCount) actors=\(state.actorCount) staticMeshes=\(staticMeshes)")
         RallyLog.record("Mesh installs/interval=\(self.meshUpdates) inFlight=\(self.meshWork.count) dirty=\(self.dirtyMeshes.count) local=\(self.localMeshes.count) views=\(monitor.subscribers) memoryObservers=\(monitor.observerCount) lifecycleObservers=\(2*monitor.subscribers) displayLink=\(self.displayLink != nil) warnings=\(monitor.received)")
+        RallyLog.record("Active displayLinks=\(monitor.activeDisplayLinks) motionLoops=\(monitor.motionLoops) pendingTimers=\(monitor.pendingTimers)")
         let p = chassisTransform.columns.3
         RallyLog.record("Profil=\(self.currentCar?.profile ?? self.vehicleID) step=\(state.simulationStep) dt=\(state.timeStep) Räder=\(state.wheels.count) Kontakt=\(state.groundedWheelCount) xyz=\(p.x),\(p.y),\(p.z) m/s=\(state.speedMetersPerSecond) Rotation=gültig op=\(state.operation) Wiederherstellungen=\(self.recoveryCount)")
         self.meshUpdates = 0
@@ -1383,8 +1390,21 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @MainActor private func recoverVehicle(after error: Error) {
     let now = CACurrentMediaTime()
+    if let failure = error as? PhysicsFailure, failure.operation.hasPrefix("step.encode-opponent/") {
+      guard let id = UUID(uuidString:String(failure.operation.dropFirst("step.encode-opponent/".count))),
+            checkpointRace.prepareOpponentRecovery(id,district:district) else {
+        stopAfterPhysicsFailure(error); return
+      }
+      PhysicsDiagnostics.save(physicsReport(error,failure:failure))
+      RallyLog.record("Renngegner Wiederherstellung angefordert \(id) step=\(failure.simulationStep)")
+      physics.removeStaticMesh(id)
+      previousTime = 0
+      physics.setPaused(trackingInterrupted || mode != .driving)
+      sendInput()
+      return
+    }
     guard let failure = error as? PhysicsFailure, [11,13,14,15,16].contains(failure.code),
-          failure.operation != "step.encode-opponent", !recovering,
+          !recovering,
           let support = safeSupport, let car = currentCar, support.car == car.id,
           recoveryBudget.take(at:now) else {
       stopAfterPhysicsFailure(error); return
@@ -1404,6 +1424,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
             let pose = self.vehiclePose, let visual = self.vehicleVisualRoot else {
         self.stopAfterPhysicsFailure(error); return
       }
+      self.rememberSupport(state,transform:transform)
       self.applyVehicleTransforms(state,chassisTransform:transform,pose:pose,visualRoot:visual)
       self.physics.wings(self.inventory.wings)
       self.physics.boost(self.inventory.boosting)
@@ -1866,7 +1887,7 @@ final class SerializedJoltWorld {
           throw PlacementContactError()
         }
         let result = Self.decode(state)
-        if !state.success { world.removeVehicle() }
+        if case .failure = result { world.removeVehicle() }
         DispatchQueue.main.async { completion(result) }
       } catch {
         world.removeVehicle()

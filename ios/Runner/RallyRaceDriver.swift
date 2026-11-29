@@ -37,8 +37,12 @@ struct RallyRaceNeighbor {
       return max(0,leaderSpeed+(along-spacing)/style.headway)
     }
     if priority < ownPriority, along > -0.01, abs(simd_dot(forward,direction)) < 0.85 {
-      let futureGap = gap+(forward*max(speed,0.06)-direction*max(ownSpeed,0.06))*0.35
-      if hypot(futureGap.x,futureGap.z) < spacing && simd_length_squared(futureGap) < simd_length_squared(gap) {
+      let relative = forward*max(speed,0.06)-direction*max(ownSpeed,0.06)
+      let closing = -simd_dot(gap,relative)
+      guard closing > 0 else { return style.cruise }
+      let closestTime = min(0.35,closing/max(simd_length_squared(relative),0.000001))
+      let futureGap = gap + relative*closestTime
+      if hypot(futureGap.x,futureGap.z) < spacing {
         return 0
       }
     }
@@ -53,6 +57,7 @@ struct RallyRaceDriver {
   var lane: Float
   var nextPlan = 0.0
   var stalled = 0.0
+  var recovered = false
   var reverseUntil = 0.0
   var reverseSteer: Float = 0
   var clear = false

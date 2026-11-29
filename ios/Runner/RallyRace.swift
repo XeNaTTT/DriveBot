@@ -123,7 +123,7 @@ struct RaceDriverInput {
 final class RallyRace: NSObject {
   typealias Point = SIMD3<Float>
   private enum Phase { case waiting, countdown, running, results }
-  private var phase = Phase.waiting { didSet { if phase != oldValue { RallyLog.record("Rennen " + String(describing:phase)) } } }
+  private var phase = Phase.waiting { didSet { if phase != oldValue { RallyLog.record("Rennen \(phase) phys_footprintMiB=\(RallyLog.memoryMB)") } } }
   private var course: RallyCourse?
   private var anchor: AnchorEntity?
   private var lamps: [ModelEntity] = []
@@ -142,6 +142,15 @@ final class RallyRace: NSObject {
   private var previous: Point?
   private var lastCount = 0
   private var nextRanking = 0.0
+  private var pressureUntil = 0.0
+  func reduceResources(until deadline: Double) {
+    if CACurrentMediaTime() >= pressureUntil {
+      cache.removeAll()
+      gate.releaseUnusedResources()
+    }
+    pressureUntil = deadline
+  }
+
   private var rankingPending = false
   private var distances: [(gate:Int,remaining:Float)] = []
   private var finalRank: Int?
@@ -291,6 +300,16 @@ final class RallyRace: NSObject {
       commands.append(RaceDriverInput(id:car.id,spawn:[pose.position.x,track.start.y,pose.position.z],heading:heading,profile:model.rawValue))
     }
   }
+  func prepareOpponentRecovery(_ id: UUID, district: RallyDistrict) -> Bool {
+    guard let i = cars.firstIndex(where:{ $0.id == id }), !drivers[i].recovered else { return false }
+    let car = cars[i], point = car.position
+    guard let y = district.map.floor(RallyCell(point)), district.permits([point.x,y,point.z]) else { return false }
+    commands[i] = RaceDriverInput(id:id,spawn:[point.x,y,point.z],heading:car.yaw,profile:car.profile)
+    drivers[i] = RallyRaceDriver(drivers[i].style)
+    drivers[i].recovered = true
+    return true
+  }
+
   func reserves(_ point: SIMD3<Float>) -> Bool {
     guard let course else { return false }
     if hypot(point.x-course.start.x,point.z-course.start.z)<0.23 { return true }
@@ -417,7 +436,7 @@ final class RallyRace: NSObject {
   private func updateDistances(positions: [Point],track: RallyCourse,district: RallyDistrict) {
     guard !rankingPending, clock >= nextRanking else { return }
     rankingPending = true
-    nextRanking = clock+0.5
+    nextRanking = clock + (CACurrentMediaTime() < pressureUntil ? 1.5 : 0.5)
     let map = district.map, boxes = district.buildings, token = generation, indices = progress
     planner.async { [weak self] in
       let result: [(gate:Int,remaining:Float)] = positions.enumerated().map { i,position in
@@ -523,7 +542,7 @@ final class RallyRace: NSObject {
         if progress[0] == track.gates.count {
           let crossingTime = max(0,clock-delta*(1-Double(fraction)))
           finish[0] = crossingTime; phase = .results; buttons.isHidden = false
-          gate.celebrate(at:clock)
+          if time < pressureUntil { gate.detach() } else { gate.celebrate(at:clock) }
           let key = "rally.best."+track.key, best = UserDefaults.standard.double(forKey:key)
           UserDefaults.standard.set(best == 0 ? crossingTime : min(best,crossingTime),forKey:key)
         } else { showGate(track) }

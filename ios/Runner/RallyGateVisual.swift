@@ -16,6 +16,17 @@ final class RallyGateVisual {
   private var sparks: [ModelEntity] = []
   private var finishTime: Double?
 
+  func releaseUnusedResources() {
+    if active !== finish { finish = nil }
+    if active !== checkpoint {
+      checkpoint = nil
+      pulseMaterials.removeAll()
+    }
+    if finishTime != nil { detach() }
+    for spark in sparks { spark.removeFromParent() }
+    sparks.removeAll()
+  }
+
   func detach() {
     root.removeFromParent()
     active?.removeFromParent()
@@ -134,11 +145,23 @@ final class RallyGateVisual {
     e.addChild(beam)
     let columns = 20
     let cell = beamWidth/Float(columns)
-    let mesh = MeshResource.generateBox(size:[cell,0.005,0.0074])
+    var vertices: [Point] = []
+    var indices: [UInt32] = []
     for i in 0..<columns {
-      let square = ModelEntity(mesh:mesh,materials:[black])
-      square.position = [-beamWidth/2+(Float(i)+0.5)*cell,i.isMultiple(of:2) ? 0.0025 : -0.0025,0]
-      beam.addChild(square)
+      let x = -beamWidth/2 + Float(i)*cell
+      let y: Float = i.isMultiple(of:2) ? 0 : -0.005
+      for facing: Float in [-1,1] {
+        let z = facing*0.0037
+        let k = UInt32(vertices.count)
+        vertices += [[x,y,z],[x+cell,y,z],[x+cell,y+0.005,z],[x,y+0.005,z]]
+        indices += facing > 0 ? [k,k+1,k+2,k,k+2,k+3] : [k,k+2,k+1,k,k+3,k+2]
+      }
+    }
+    var checker = MeshDescriptor(name:"Finish flag")
+    checker.positions = MeshBuffers.Positions(vertices)
+    checker.primitives = .triangles(indices)
+    if let mesh = try? MeshResource.generate(from:[checker]) {
+      beam.addChild(ModelEntity(mesh:mesh,materials:[black]))
     }
     let sign = ModelEntity(mesh:.generateBox(size:[0.063,0.017,0.003]),materials:[UnlitMaterial(color:.darkGray)])
     sign.position.y = height-0.015
