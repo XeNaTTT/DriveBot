@@ -28,6 +28,11 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
   private var reported = Set<String>()
   private var probe: UUID?
   private var dartReady = false
+  private var sentWatch: Bool?
+  private var nextBridgeProbe = 0.0
+  private var incomingPulses = 0, outgoingProbes = 0
+  private var lastRoundTrip: Double?
+
   private var errorWindow = 0.0, errorsInWindow = 0, omittedErrors = 0
   private func recordDart(_ text: String) {
     // The channel handler runs on main. Bound work before it enters the disk queue.
@@ -43,6 +48,8 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
     let enabled = active && dartReady && journal.live != nil
     if enabled { watch["Flutter UI heartbeat"] = uptime }
     else { watch.removeValue(forKey:"Flutter UI heartbeat") }
+    guard dartReady, enabled != sentWatch else { return }
+    sentWatch = enabled
     DispatchQueue.main.async { self.channel?.invokeMethod("watch",arguments:enabled) }
   }
   private var lastSample = 0.0
@@ -93,6 +100,7 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
     let bridge = FlutterMethodChannel(name:"drivebot/rally_diagnostics",binaryMessenger:messenger)
     channel?.setMethodCallHandler(nil)
     channel = bridge
+    queue.async { self.dartReady = false; self.sentWatch = nil; self.dartProbe = nil }
     bridge.setMethodCallHandler { [weak self] call, reply in
       guard let self else { reply(nil); return }
       switch call.method {
@@ -102,6 +110,7 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
       case "pulse":
         self.queue.async {
           guard self.watch["Flutter UI heartbeat"] != nil else { return }
+          self.incomingPulses += 1
           self.watch["Flutter UI heartbeat"] = self.uptime
           self.reported.remove("Flutter UI heartbeat")
         }
@@ -184,7 +193,9 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
     queue.async {
       guard self.journal.live?.id == session else { return }
       if self.uptime-self.lastSample >= 3 {
-        self.append(text,critical:false)
+        let rtt = self.lastRoundTrip.map { String(format:"%.1f",$0*1000) } ?? "?"
+        self.append(text+" bridgePulse=\(self.incomingPulses) bridgeProbe=\(self.outgoingProbes) rttMs=\(rtt)",critical:false)
+        self.incomingPulses = 0; self.outgoingProbes = 0
         self.lastSample = self.uptime
       }
       let operations = playing ? jobs : []
@@ -194,7 +205,7 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
       for job in operations { let key = "job/"+job; if self.watch[key] == nil { self.watch[key] = self.uptime } }
     }
   }
-  private func resetWatch() { lastSample = 0; watch.removeAll(); reported.removeAll(); probe = nil; dartProbe = nil }
+  private func resetWatch() { lastSample = 0; nextBridgeProbe = 0; lastRoundTrip = nil; watch.removeAll(); reported.removeAll(); probe = nil; dartProbe = nil }
   private func tick() {
     guard active, journal.live != nil else { return }
     if uptime-lastWrite >= 4 { append("Heartbeat",critical:true) }
@@ -210,14 +221,25 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
         }
       }
     }
-    if dartReady && dartProbe == nil {
+    let latePulse = uptime - (watch["Flutter UI heartbeat"] ?? uptime) >= 4
+    if dartReady && dartProbe == nil && (latePulse || uptime >= nextBridgeProbe) {
+      outgoingProbes += 1
+      let started = uptime
+      nextBridgeProbe = started + 30
       let token = UUID()
       dartProbe = token
       watch["Flutter MethodChannel round trip"] = uptime
       DispatchQueue.main.async {
-        self.channel?.invokeMethod("ping",arguments:nil) { _ in
+        self.channel?.invokeMethod("ping",arguments:nil) { result in
+          let acknowledged = (result as? Bool) == true
           self.queue.async {
             guard self.dartProbe == token else { return }
+            guard acknowledged else {
+              self.append("Flutter MethodChannel probe failed",critical:true)
+              self.dartProbe = nil
+              return
+            }
+            self.lastRoundTrip = self.uptime-started
             self.watch.removeValue(forKey:"Flutter MethodChannel round trip")
             self.reported.remove("Flutter MethodChannel round trip"); self.dartProbe = nil
           }
