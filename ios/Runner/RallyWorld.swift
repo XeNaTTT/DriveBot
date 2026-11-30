@@ -1,6 +1,58 @@
 import Foundation
 import simd
 
+/// Session gameplay values. Rendering and native body handles live with their systems.
+struct RallyGameWorld {
+  enum Phase { case scanning, aiming, placing, building, ready, interrupted }
+  enum PlayMode { case driving, exiting, onFoot, entering, visiting, takingOver }
+
+  var phase = Phase.scanning
+  var mode = PlayMode.driving
+  var inventory = RallyInventory()
+  var damage = RallyCarDamage()
+}
+
+struct RallyCarDamage {
+  private(set) var percent = 0
+  private var lastHit: TimeInterval = -.infinity
+  var smokeLevel: Int { min(2, percent * 3 / 100) }
+
+  mutating func hit(at time: TimeInterval, amount: Int = 17) -> Bool {
+    guard percent < 100, time - lastHit >= 0.65 else { return false }
+    lastHit = time
+    percent = min(100, percent + amount)
+    return true
+  }
+}
+
+/// Horizontal collision slab in AR world metres. Distance is measured to the
+/// rectangle, so a large floor remains resident even with its centre far away.
+struct RallyFloorSlab {
+  let center: SIMD3<Float>
+  let extent: SIMD2<Float>
+  let heading: Float
+
+  init?(center: SIMD3<Float>, extent: SIMD2<Float>, heading: Float) {
+    guard [center.x,center.y,center.z,extent.x,extent.y,heading].allSatisfy(\.isFinite),
+          extent.x > 0, extent.y > 0 else { return nil }
+    self.center = center
+    self.extent = extent
+    self.heading = heading
+  }
+
+  func distanceSquared(to point: SIMD3<Float>) -> Float {
+    let d = point - center
+    let x = max(0,abs(cos(heading)*d.x - sin(heading)*d.z) - extent.x/2)
+    let z = max(0,abs(sin(heading)*d.x + cos(heading)*d.z) - extent.y/2)
+    return x*x + d.y*d.y + z*z
+  }
+
+  func matches(_ other: Self) -> Bool {
+    simd_distance(center,other.center) < 0.001 && simd_distance(extent,other.extent) < 0.003 &&
+      abs(atan2(sin(heading-other.heading),cos(heading-other.heading))) < 0.005
+  }
+}
+
 struct RallyCell: Hashable {
   let x, z: Int
   static let width: Float = 0.08

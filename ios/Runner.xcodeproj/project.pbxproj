@@ -16,6 +16,13 @@
 		DBA100000000000000000003 /* ArKitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA100000000000000000103 /* ArKitView.swift */; };
 		DBA200000000000000000001 /* FloatingNavigationBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA200000000000000000101 /* FloatingNavigationBarView.swift */; };
 		DBA300000000000000000001 /* ArRacingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA300000000000000000101 /* ArRacingView.swift */; };
+		DB6200000000000000000001 /* SerializedJoltWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6200000000000000000101 /* SerializedJoltWorld.swift */; };
+		DB6100000000000000000001 /* RallyMeshSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6100000000000000000101 /* RallyMeshSnapshot.swift */; };
+		DB6300000000000000000001 /* RallyFloorColliders.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6300000000000000000101 /* RallyFloorColliders.swift */; };
+		DB5400000000000000000001 /* RallyCrashCapture.m in Sources */ = {isa = PBXBuildFile; fileRef = DB5400000000000000000101 /* RallyCrashCapture.m */; };
+		DB5100000000000000000001 /* RallySessionJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5100000000000000000101 /* RallySessionJournal.swift */; };
+		DB5200000000000000000001 /* RallyDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5200000000000000000101 /* RallyDiagnostics.swift */; };
+		DB5300000000000000000001 /* RallyDiagnosticUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5300000000000000000101 /* RallyDiagnosticUI.swift */; };
 		DBA30000000000000000000F /* RallyVehicleVisual.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA30000000000000000010F /* RallyVehicleVisual.swift */; };
 		DBA40000000000000000000F /* RallyWalker.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA40000000000000000010F /* RallyWalker.swift */; };
 		DBF51100000000000000000F /* RallyPulseEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBF51100000000000000010F /* RallyPulseEffects.swift */; };
@@ -74,6 +81,13 @@
 		DBA100000000000000000103 /* ArKitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArKitView.swift; sourceTree = "<group>"; };
 		DBA200000000000000000101 /* FloatingNavigationBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingNavigationBarView.swift; sourceTree = "<group>"; };
 		DBA300000000000000000101 /* ArRacingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArRacingView.swift; sourceTree = "<group>"; };
+		DB6200000000000000000101 /* SerializedJoltWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SerializedJoltWorld.swift; sourceTree = "<group>"; };
+		DB6100000000000000000101 /* RallyMeshSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMeshSnapshot.swift; sourceTree = "<group>"; };
+		DB6300000000000000000101 /* RallyFloorColliders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyFloorColliders.swift; sourceTree = "<group>"; };
+		DB5400000000000000000101 /* RallyCrashCapture.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RallyCrashCapture.m; sourceTree = "<group>"; };
+		DB5100000000000000000101 /* RallySessionJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallySessionJournal.swift; sourceTree = "<group>"; };
+		DB5200000000000000000101 /* RallyDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyDiagnostics.swift; sourceTree = "<group>"; };
+		DB5300000000000000000101 /* RallyDiagnosticUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyDiagnosticUI.swift; sourceTree = "<group>"; };
 		DBA30000000000000000010F /* RallyVehicleVisual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyVehicleVisual.swift; sourceTree = "<group>"; };
 		DBA40000000000000000010F /* RallyWalker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyWalker.swift; sourceTree = "<group>"; };
 		DBF51100000000000000010F /* RallyPulseEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyPulseEffects.swift; sourceTree = "<group>"; };
@@ -168,6 +182,13 @@
 				DBA100000000000000000103 /* ArKitView.swift */,
 				DBA200000000000000000101 /* FloatingNavigationBarView.swift */,
 				DBA300000000000000000101 /* ArRacingView.swift */,
+				DB6200000000000000000101 /* SerializedJoltWorld.swift */,
+				DB6100000000000000000101 /* RallyMeshSnapshot.swift */,
+				DB6300000000000000000101 /* RallyFloorColliders.swift */,
+				DB5400000000000000000101 /* RallyCrashCapture.m */,
+				DB5100000000000000000101 /* RallySessionJournal.swift */,
+				DB5200000000000000000101 /* RallyDiagnostics.swift */,
+				DB5300000000000000000101 /* RallyDiagnosticUI.swift */,
 				DBA30000000000000000010F /* RallyVehicleVisual.swift */,
 				DBA40000000000000000010F /* RallyWalker.swift */,
 				DBF51100000000000000010F /* RallyPulseEffects.swift */,
@@ -347,6 +368,13 @@
 				DBA100000000000000000002 /* ArKitViewFactory.swift in Sources */,
 				DBA100000000000000000003 /* ArKitView.swift in Sources */,
 				DBA300000000000000000001 /* ArRacingView.swift in Sources */,
+				DB6200000000000000000001 /* SerializedJoltWorld.swift in Sources */,
+				DB6100000000000000000001 /* RallyMeshSnapshot.swift in Sources */,
+				DB6300000000000000000001 /* RallyFloorColliders.swift in Sources */,
+				DB5400000000000000000001 /* RallyCrashCapture.m in Sources */,
+				DB5100000000000000000001 /* RallySessionJournal.swift in Sources */,
+				DB5200000000000000000001 /* RallyDiagnostics.swift in Sources */,
+				DB5300000000000000000001 /* RallyDiagnosticUI.swift in Sources */,
 				DBA30000000000000000000F /* RallyVehicleVisual.swift in Sources */,
 				DBA40000000000000000000F /* RallyWalker.swift in Sources */,
 				DBF51100000000000000000F /* RallyPulseEffects.swift in Sources */,

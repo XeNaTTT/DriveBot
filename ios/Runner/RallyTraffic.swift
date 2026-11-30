@@ -71,6 +71,7 @@ final class RallyTraffic {
   private var bays: [SIMD3<Float>] = []
   private var floorStopCount = 0
   var hasFloorStopCapacity: Bool { floorStopCount < 48 }
+  private var nextLocalPlan: TimeInterval = 0
   private var nextFloorPlan: TimeInterval = 0
   private var updateCursor = 0
   private var prototypes: [StreetModel: Entity] = [:]
@@ -97,6 +98,7 @@ final class RallyTraffic {
     cars.removeAll()
     bays.removeAll()
     floorStopCount = 0
+    nextLocalPlan = 0
     nextFloorPlan = 0
     updateCursor = 0
   }
@@ -175,6 +177,8 @@ final class RallyTraffic {
 
   func tick(view: ARView, dt: Float, time: TimeInterval, camera: SIMD3<Float>, obstacles: [SIMD3<Float>],
             buildings: [BoundingBox], mappedFloor: (SIMD3<Float>,Float)->Bool, floorRoute: (SIMD3<Float>, SIMD3<Float>) -> [SIMD3<Float>]?, publish: (UUID,SIMD3<Float>,SIMD3<Float>,Float) -> Void) {
+    RallyDiagnostics.shared.markMainOperation("NPC-Verkehr")
+    defer { RallyDiagnostics.shared.markMainOperation(nil) }
     advance(dt: dt,time: time,camera: camera,obstacles: obstacles,buildings: buildings,floorRoute: floorRoute,publish: publish) { car,look,heading in
       if simd_distance(camera,look) > 2.6 {
         return mappedFloor([look.x,car.floorY,look.z],car.half.z)
@@ -212,7 +216,6 @@ final class RallyTraffic {
   func advance(dt: Float, time: TimeInterval, camera: SIMD3<Float>, obstacles: [SIMD3<Float>],
                buildings: [BoundingBox], floorRoute: (SIMD3<Float>, SIMD3<Float>) -> [SIMD3<Float>]? = { _, goal in [goal] }, publish: (UUID,SIMD3<Float>,SIMD3<Float>,Float) -> Void,
                navigable: (StreetCar,SIMD3<Float>,Float) -> Bool) {
-    var plannedLocalRoute = false
     var probes = 0
     guard !cars.isEmpty else { return }
     updateCursor = (updateCursor+1) % cars.count
@@ -235,7 +238,7 @@ final class RallyTraffic {
         let local = available.filter { simd_distance(bays[$0],car.position) < 0.72 }
         let candidates = !local.isEmpty && Int.random(in:0..<5) != 0 ? local : available
         guard let target = candidates.randomElement() else { continue }
-        nextFloorPlan = time + 0.12
+        nextFloorPlan = time + 0.35
         car.route.removeAll()
         car.nextRoute = 0
         guard let path = floorRoute(bays[car.goal], bays[target]) else { continue }
@@ -245,7 +248,7 @@ final class RallyTraffic {
       }
       let p = car.position
       if car.control == .waiting, time >= car.nextFloorRoute, time >= nextFloorPlan {
-        nextFloorPlan = time + 0.12
+        nextFloorPlan = time + 0.35
         car.nextFloorRoute = time + 2
         if let detour = floorRoute([p.x,car.floorY,p.z],bays[car.goal]) {
           car.waypoints = detour
@@ -267,8 +270,8 @@ final class RallyTraffic {
         continue
       }
       let neighbors = obstacles + cars.filter { $0 !== car && $0.control != .player }.map { $0.position }
-      if time >= car.nextRoute, !plannedLocalRoute {
-        plannedLocalRoute = true
+      if time >= car.nextRoute, time >= nextLocalPlan {
+        nextLocalPlan = time + 0.10
         car.route = StreetRoute.plan(from: p, to: destination, clearance: car.half.x + 0.003,
           buildings: buildings, obstacles: neighbors)
         car.nextRoute = time + (car.control == .waiting ? 0.85 : 2.5)
