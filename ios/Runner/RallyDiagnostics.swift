@@ -2,6 +2,19 @@ import Flutter
 import MetricKit
 import UIKit
 import CryptoKit
+import os
+
+enum RallyPerformance {
+  static let log = OSLog(subsystem:"de.drivebot",category:.pointsOfInterest)
+
+  static func measure<T>(_ name: StaticString, _ work: () -> T) -> T {
+    guard log.signpostsEnabled else { return work() }
+    let id = OSSignpostID(log:log)
+    os_signpost(.begin,log:log,name:name,signpostID:id)
+    defer { os_signpost(.end,log:log,name:name,signpostID:id) }
+    return work()
+  }
+}
 
 final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
   static let shared = RallyDiagnostics()
@@ -235,7 +248,9 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
           self.queue.async {
             guard self.dartProbe == token else { return }
             guard acknowledged else {
-              self.append("Flutter MethodChannel probe failed",critical:true)
+              if self.reported.insert("Flutter MethodChannel round trip").inserted {
+                self.append("Flutter MethodChannel probe failed",critical:true)
+              }
               self.dartProbe = nil
               return
             }

@@ -1,3 +1,4 @@
+import DriveBotJolt
 import RealityKit
 import UIKit
 import simd
@@ -11,6 +12,30 @@ func rallyWheelModelTransform(chassisLocal: simd_float4x4, visualScale: Float) -
     chassisLocal.columns.3.y / visualScale,
     chassisLocal.columns.3.z / visualScale, 1)
   return transform
+}
+
+/// Publish one complete validated pose on the UI thread.
+@preconcurrency @MainActor
+enum RallyRenderSystem {
+  @discardableResult
+  static func apply(_ state: DBJoltVehicleState, wheels: [Entity], chassisTransform: simd_float4x4,
+                    pose: Entity, visualRoot: Entity) -> Bool {
+    let scale = visualRoot.scale.x
+    guard scale.isFinite, scale > 0, isFiniteTransform(chassisTransform),
+          wheels.count == 4, state.wheels.count == wheels.count else { return false }
+    let inverseChassis = chassisTransform.inverse
+    var locals: [simd_float4x4] = []
+    locals.reserveCapacity(wheels.count)
+    for (index,value) in state.wheels.enumerated() {
+      guard value.wheelIndex == index, let matrix = value.matrix else { return false }
+      let local = rallyWheelModelTransform(chassisLocal: inverseChassis * matrix, visualScale: scale)
+      guard isFiniteTransform(local) else { return false }
+      locals.append(local)
+    }
+    pose.setTransformMatrix(chassisTransform, relativeTo: nil)
+    for (wheel,local) in zip(wheels,locals) { wheel.transform.matrix = local }
+    return true
+  }
 }
 
 /// Model-space dimensions are normalized together by the race view.

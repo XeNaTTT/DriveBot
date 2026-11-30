@@ -788,6 +788,75 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testFloorSelectionUsesOrientedExtentElevationAndUpdateTolerance() throws {
+    let floor = try XCTUnwrap(RallyFloorSlab(center:[8,1,0],extent:[1,20],heading:.pi/2))
+    XCTAssertEqual(floor.distanceSquared(to:[0,1,0]),0,accuracy:0.00001)
+    XCTAssertEqual(floor.distanceSquared(to:[0,3,0]),4,accuracy:0.00001)
+    XCTAssertEqual(floor.distanceSquared(to:[8,1,1.5]),1,accuracy:0.00001)
+    let noise = try XCTUnwrap(RallyFloorSlab(center:[8,1.0001,0],extent:[1,20],heading:.pi/2+2 * .pi))
+    XCTAssertTrue(floor.matches(noise))
+    XCTAssertNil(RallyFloorSlab(center:.zero,extent:[0,20],heading:0))
+    XCTAssertNil(RallyFloorSlab(center:[.nan,0,0],extent:[1,20],heading:0))
+  }
+
+  @MainActor func testStreamingKeepsEntranceAndColliderRecipeAcrossRaces() throws {
+    let district = RallyDistrict()
+    let view = ARView(frame:.zero,cameraMode:.nonAR,automaticallyConfigureSession:false)
+    let far = SIMD3<Float>(8,0,0)
+    var installed: [(UUID,[SIMD3<Float>],[UInt32])] = []
+    let install: (UUID,[SIMD3<Float>],[UInt32])->Void = { installed.append(($0,$1,$2)) }
+    var removed: [UUID] = []
+    let unload: (UUID)->Void = { removed.append($0) }
+    XCTAssertTrue(district.addLot(center:.zero,angle:0.52,district:0,kind:0,item:.nos,in:view,install:install))
+    let recipe = try XCTUnwrap(installed.first)
+    XCTAssertFalse(recipe.1.isEmpty)
+    XCTAssertFalse(recipe.2.isEmpty)
+    let marker = try XCTUnwrap(view.scene.anchors.first?.findEntity(named:"Rally entry"))
+    let start = marker.convert(position:[0,0,RallyScale.metres(0.5)],to:nil)
+    let original = try XCTUnwrap(district.visit(0,from:start,now:0))
+    marker.removeFromParent()
+    for lap in 1...10 {
+      district.updateScenery(camera:far,time:Double(lap))
+      district.streamColliders(near:[far,start],install:install,unload:unload)
+      XCTAssertEqual(district.residentLotCount,1)
+      district.streamColliders(near:[far],install:install,unload:unload)
+      district.streamColliders(near:[far],install:install,unload:unload)
+      XCTAssertEqual(removed.count,lap)
+      XCTAssertEqual(removed.last,recipe.0)
+      XCTAssertEqual(district.residentLotCount,0)
+      let entry = try XCTUnwrap(district.entry(at:start))
+      XCTAssertEqual(entry,original.index)
+      district.updateScenery(camera:start,time:Double(lap)+0.5)
+      district.streamColliders(near:[start],install:install,unload:unload)
+      let restored = try XCTUnwrap(installed.last)
+      XCTAssertEqual(installed.count,lap+1)
+      XCTAssertEqual(restored.0,recipe.0)
+      XCTAssertEqual(restored.1,recipe.1)
+      XCTAssertEqual(restored.2,recipe.2)
+      let visit = try XCTUnwrap(district.visit(entry,from:start,now:Double(lap)))
+      XCTAssertEqual(visit.entry,original.entry)
+      XCTAssertEqual(visit.exit,original.exit)
+    }
+    district.reset()
+    XCTAssertTrue(view.scene.anchors.isEmpty)
+  }
+
+  @MainActor func testRenderRejectsInvalidScaleWithoutApplyingPartialPose() throws {
+    let physics = DBJoltWorld()
+    installGround(in:physics)
+    try physics.prepareVehicle(at:.zero,heading:0,profile:"offroad")
+    let state = physics.step(0)
+    let transform = try XCTUnwrap(state.chassis?.matrix)
+    let pose = Entity(), visual = Entity(), wheels = (0..<4).map { _ in Entity() }
+    pose.position = [1,2,3]
+    visual.scale = .zero
+    XCTAssertFalse(RallyRenderSystem.apply(state,wheels:wheels,chassisTransform:transform,pose:pose,visualRoot:visual))
+    XCTAssertEqual(pose.position,[1,2,3])
+    visual.scale = SIMD3(repeating:1)
+    XCTAssertTrue(RallyRenderSystem.apply(state,wheels:wheels,chassisTransform:transform,pose:pose,visualRoot:visual))
+    XCTAssertTrue(wheels.allSatisfy { isFiniteTransform($0.transform.matrix) })
+  }
+
   @MainActor func testPressurePreservesCurrentGateAcrossReplay() {
     let gate = RallyGateVisual(), anchor = AnchorEntity(world:SIMD3<Float>.zero)
     for final in [false,true,false,true] {
@@ -807,7 +876,7 @@ class RunnerTests: XCTestCase {
     world.setPaused(false)
     let stress = ProcessInfo.processInfo.environment["RALLY_STRESS"] == "1"
     let initialBodies = world.step(0).bodyCount
-    for _ in 0..<(stress ? 20 : 2) {
+    for _ in 0..<(stress ? 40 : 2) {
       let ids = (0..<4).map { _ in UUID() }
       for (i,id) in ids.enumerated() {
         world.driveOpponent(id,from:[Float(i+1)*0.06,0,0],heading:0,profile:"sedan",throttle:0.32,steering:0.3,brake:0)

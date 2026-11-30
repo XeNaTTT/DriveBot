@@ -1,6 +1,12 @@
 #pragma once
 #include <math.h>
 #include <stdbool.h>
+#include <time.h>
+
+static inline double rrProcessCPUSeconds(void) {
+    clock_t value = clock();
+    return value == (clock_t)-1 ? NAN : (double)value / CLOCKS_PER_SEC;
+}
 
 // No backlog: one decision per due tick, elapsed control time bounded after a stall.
 typedef struct { double nextHUD, nextDecision, lastDecision; } RRGameLoop;

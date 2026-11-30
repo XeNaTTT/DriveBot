@@ -53,7 +53,7 @@ AR session callbacks use the main queue. Mesh capture validates CPU-accessible b
 
 RallyFloorMap accepts an 8 cm cell after two consistent floor observations. Each lot needs a clear footprint. Seeded locations survive streaming, and district centers stay more than 74 cm apart. The real floor connects the buildings. Traffic chooses a free destination, validates a direct corridor or searches adjacent supported cells, and checks the next segment against live geometry, pedestrians and vehicles.
 
-The asphalt renderer, lane markings, inter-district graph, queued road generation and Xcode source entry were removed. Scenery beyond 3 m is detached and rebuilt within 2.6 m. Functional anchors and their colliders persist. The existing limits are 16,384 floor cells, 12 neighborhoods, twelve traffic cars and six regular walkers. Four additional Jolt vehicles participate in a race.
+The asphalt renderer, lane markings, inter-district graph, queued road generation and Xcode source entry were removed. Scenery beyond 3 m is detached and rebuilt within 2.6 m. Functional anchors persist. In Native Game Core 2.0 lot colliders unload beyond 3.8 m from all gameplay interests and reload within 2.8 m using the same ID and bounds. The existing limits are 16,384 floor cells, 12 neighborhoods, twelve traffic cars and six regular walkers. Four additional Jolt vehicles participate in a race.
 
 ### TestFlight incident 47D0C969 and checkpoint racing
 

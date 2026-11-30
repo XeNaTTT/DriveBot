@@ -1,6 +1,7 @@
 import Foundation
 import DriveBotJolt
 import os
+import simd
 
 struct PlacementContactError: LocalizedError {
   var errorDescription: String? {
@@ -63,7 +64,7 @@ final class SerializedJoltWorld {
       for cmd in opponents {
         world.driveOpponent(cmd.id,from:cmd.spawn,heading:cmd.heading,profile:cmd.profile,throttle:cmd.throttle,steering:cmd.steer,brake:cmd.brake)
       }
-      let state = world.step(elapsed)
+      let state = RallyPerformance.measure("Jolt step and encode") { world.step(elapsed) }
       let result = Self.decode(state)
       DispatchQueue.main.async { completion(result) }
     }
@@ -103,5 +104,41 @@ final class SerializedJoltWorld {
   }
   func removeStaticMesh(_ id: UUID) {
     queue.async { [world] in world.removeStaticMesh(id) }
+  }
+}
+
+func isFiniteTransform(_ transform: simd_float4x4) -> Bool {
+  (0..<4).allSatisfy { column in
+    (0..<4).allSatisfy { row in transform[column][row].isFinite }
+  }
+}
+
+extension DBJoltTransform {
+  var matrix: simd_float4x4? {
+    let values = [positionX, positionY, positionZ, rotationX, rotationY, rotationZ, rotationW]
+    guard values.allSatisfy(\.isFinite) else { return nil }
+    let length = sqrt(rotationX * rotationX + rotationY * rotationY + rotationZ * rotationZ + rotationW * rotationW)
+    guard length > 0.999, length < 1.001 else { return nil }
+    var value = simd_float4x4(simd_quatf(ix: rotationX, iy: rotationY, iz: rotationZ, r: rotationW))
+    value.columns.3 = SIMD4(positionX, positionY, positionZ, 1)
+    return isFiniteTransform(value) ? value : nil
+  }
+}
+
+struct PhysicsFailure: LocalizedError {
+  let code: Int
+  let description: String
+  let operation: String
+  let simulationStep: Int
+  let timeStep: Double
+  let expectedWheels: Int
+  let outputWheels: Int
+  let transformsFinite: Bool
+  var errorDescription: String? { description }
+
+  static func invalidDecodedState(_ state: DBJoltVehicleState) -> PhysicsFailure {
+    PhysicsFailure(code: 15, description: "Swift-Dekodierung ergab keinen vollständigen, eindeutig zugeordneten Fahrzeugzustand.",
+      operation: "step.decode-state", simulationStep: state.simulationStep, timeStep: state.timeStep,
+      expectedWheels: 4, outputWheels: state.wheels.count, transformsFinite: false)
   }
 }

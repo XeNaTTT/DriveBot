@@ -44,6 +44,7 @@ final class RallyDistrict {
   func releaseUnusedResources() {
     hideSamples()
     residenceTemplates.removeAll()
+    signMeshes.removeAll()
   }
 
   func reset() {
@@ -144,6 +145,10 @@ final class RallyDistrict {
     let vehicles = fleet.cars.filter { $0.control == .driving || $0.control == .waiting }.map(\.position)
     let interests = [camera] + [walkerPosition,parkedCar?.position(relativeTo:nil)].compactMap { $0 } + raceCars + vehicles
     streamColliders(near:interests,install:install,unload:unload)
+    updateScenery(camera:camera,time:time)
+  }
+
+  func updateScenery(camera: SIMD3<Float>, time: TimeInterval) {
     for i in scenery.indices {
       let lot = scenery[i], distance = simd_distance(camera,lot.center)
       let detailedRange: Float = time < pressureUntil ? 1.2 : 3.0
@@ -171,6 +176,8 @@ final class RallyDistrict {
         if shopTemplates[lot.style] != nil { model.scale = SIMD3(repeating:RallyScale.factor) }
         lot.parent.addChild(model)
         scenery[i].front = model
+        details[i].parts = facadeDetails(in:model)
+        details[i].visible = true
         scenery[i].stage = buildBlock(lot.style,district:lot.district,kind:lot.kind,center:lot.center,
           anchor:lot.parent,front:model,lotIndex:i,firstLoad:false)
         break
@@ -424,15 +431,7 @@ final class RallyDistrict {
         marker.name = "Entrance light"
         marker.isEnabled = item != nil
         lot.addChild(marker)
-        var trim: [Entity] = []
-        func collectTrim(_ entity: Entity) {
-          if ["Seam","Sill","Mullion","Pull","Stock_shelving"].contains(where: { entity.name.hasPrefix($0) }) {
-            trim.append(entity)
-          }
-          for child in entity.children { collectTrim(child) }
-        }
-        collectTrim(model)
-        details.append((anchor,trim,true))
+        details.append((anchor,facadeDetails(in:model),true))
         view.scene.addAnchor(anchor)
         anchors.append(anchor)
         let firstBox = buildings.count
@@ -444,6 +443,18 @@ final class RallyDistrict {
         installBoxes(range,id:id,install:install)
         RallyLog.record("Grundstück \(anchors.count) Viertel=\(district) NPC=\(fleet.cars.count) phys_footprintMiB=\(RallyLog.memoryMB)")
         return true
+  }
+
+  private func facadeDetails(in model: Entity) -> [Entity] {
+    var parts: [Entity] = []
+    func visit(_ entity: Entity) {
+      if ["Seam","Sill","Mullion","Pull","Stock_shelving"].contains(where: { entity.name.hasPrefix($0) }) {
+        parts.append(entity)
+      }
+      for child in entity.children { visit(child) }
+    }
+    visit(model)
+    return parts
   }
 
   func streamColliders(near interests: [SIMD3<Float>],install: (UUID,[SIMD3<Float>],[UInt32])->Void,unload: (UUID)->Void) {
@@ -570,6 +581,18 @@ final class RallyDistrict {
 
   private func floorsForLot(_ kind: Int) -> Int { kind == 1 ? 6 : kind == 2 ? 1 : 3 }
 
+  private struct SignKey: Hashable { let text: String; let depth: Float }
+  private var signMeshes: [SignKey:MeshResource] = [:]
+
+  private func signMesh(_ text: String, depth: Float) -> MeshResource {
+    let key = SignKey(text:text,depth:depth)
+    if let cached = signMeshes[key] { return cached }
+    let mesh = MeshResource.generateText(text,extrusionDepth:depth,font:.boldSystemFont(ofSize:1),
+                                         containerFrame:.zero,alignment:.left,lineBreakMode:.byClipping)
+    if signMeshes.count < 32 { signMeshes[key] = mesh }
+    return mesh
+  }
+
   private func buildBlock(_ index: Int, district: Int, kind: Int, center: SIMD3<Float>, anchor: Entity,
                           front: Entity,lotIndex: Int,firstLoad: Bool) -> Entity {
     let stage = Entity()
@@ -593,8 +616,7 @@ final class RallyDistrict {
       ["PALM VILLA","GARDEN COURT"],["SERVICE BAY","MOTOR CLUB"],["MARKET HALL","CORAL PLAZA"],["CINEMA","SUNSET CLUB"]]
     let venue = venueNames[kind][(lotIndex + Int(seed % 7)) % venueNames[kind].count]
     for (text, z, y) in [(shops[index],Float(0.039),Float(0.027)),(venue,Float(-0.042),Float(0.013))] {
-      let letters = ModelEntity(mesh: .generateText(text, extrusionDepth: 0.012,
-        font: .boldSystemFont(ofSize: 1), containerFrame: .zero, alignment: .left, lineBreakMode: .byClipping),
+      let letters = ModelEntity(mesh:signMesh(text,depth:0.012),
         materials: [UnlitMaterial(color: index.isMultiple(of: 2) ? .cyan : .systemPink)])
       let width = letters.visualBounds(relativeTo: letters).extents.x
       letters.scale = SIMD3(repeating: 0.043/max(1,width))
@@ -606,17 +628,19 @@ final class RallyDistrict {
     let coral = UIColor(red: 0.89,green: 0.46,blue: 0.43,alpha: 1)
     let cream = UIColor(red: 0.98,green: 0.93,blue: 0.81,alpha: 1)
     let frontage: [UIColor] = [cream,coral,.darkGray,.lightGray,.systemTeal]
+    var slats: [SIMD3<Float>] = []
     for side: Float in [-1,1] {
       box([0.017,0.024,0.002], frontage[index], at: [side*0.022,0.013,0.038], in: stage)
       if index == 0 || index == 3 {
         for slat in 0..<8 {
-          box([0.015,0.0012,0.001], .gray, at: [side*0.022,0.004+Float(slat)*0.0024,0.0394], in: stage)
+          slats.append([side*0.022,0.004+Float(slat)*0.0024,0.0394])
         }
       } else {
         box([0.015,0.017,0.001], .systemTeal, at: [side*0.022,0.012,0.0394], in: stage)
         box([0.019,0.002,0.005], cream, at: [side*0.022,0.023,0.040], in: stage)
       }
     }
+    if !slats.isEmpty { repeatedBoxes(slats,size:[0.015,0.0012,0.001],color:.gray,parent:stage) }
     if index == 0 || index == 3 {
       let bayX: Float = -0.048
       for x: Float in [-0.014,0.014] {
@@ -644,8 +668,7 @@ final class RallyDistrict {
     stage.addChild(streetSign)
     box([0.001,0.019,0.001], .lightGray, at: [0,0.010,0], in: streetSign)
     box([0.014,0.004,0.0008], .systemGreen, at: [0,0.019,0], in: streetSign)
-    let streetName = ModelEntity(mesh: .generateText(RallyNeighborhood.names[kind].uppercased(),
-      extrusionDepth: 0.01, font: .boldSystemFont(ofSize: 1)), materials: [UnlitMaterial(color: .white)])
+    let streetName = ModelEntity(mesh:signMesh(RallyNeighborhood.names[kind].uppercased(),depth:0.01), materials: [UnlitMaterial(color: .white)])
     streetName.scale = SIMD3(repeating: 0.012/max(1,streetName.visualBounds(relativeTo: streetName).extents.x))
     streetName.position = [-0.006,0.018,0.00045]
     streetSign.addChild(streetName)
