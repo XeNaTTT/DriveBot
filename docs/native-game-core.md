@@ -47,6 +47,16 @@ Die Übergabe an RealityKit rechnet Weltradmatrizen mit der inversen Chassismatr
 | Meshes und Materialien | Höchstens 32 wiederverwendbare Schriftmeshes. Asset-Inventar vor der Migration 17 Dateien mit 2.109.867 Bytes, danach 18 Dateien mit 2.116.851 Bytes auf Datenträger. Eine Palmenkrone enthält acht Blätter in einem lokalen USDZ-Mesh. Die zwei Lamellenfassaden verwenden je Grundstück zusammen ein Mesh. Gebäude und Fahrzeugtypen teilen Vorlagen. Der Diagnosebericht zählt eindeutige Mesh-Handles und belegte Materialplätze der ModelEntities im Szenenbaum. |
 | Physischer Speicher und GPU | Exportiert werden aktueller und höchster `phys_footprint`, Entities nach Gruppe und Body-Zahlen. Ressourcengrößen auf der GPU, Texturresidenz, Draw Calls und tragfähige MiB-Grenzen pro iPhone erfordern einen Geräte-Trace. Mehrere Instanzen können dieselben Texturen verwenden. |
 
+## 3D-Modelle aus Sculta
+
+Die sechs Baustile Ocean, Downtown, Palm, Motor, Market und Cinema decken 17 Kombinationen aus Viertel und Geschosszahl ab. `RallyDistrict` lädt ein USDZ pro verwendeter Kombination und klont die Vorlage. Die vier Funktionsläden behalten ihre separaten Shop-Assets. Die neuen Häuser bringen ihre Fassaden mit. Beim Entladen kann die Spielansicht die Vorlagen freigeben. Die logischen Grundstücke und ihre Eintrittspunkte bleiben bestehen.
+
+Marina Cabrio, Bay Pickup und Ocean Sedan verwenden dieselben drei USDZ-Dateien im Verkehr und im Rennen. Die Karosserie ist im Modellraum einen Meter lang. `StreetModel.length` skaliert auf 35, 43 bzw. 39 mm. Die vier Rad-Meshes besitzen separate Drehpunkte mit lokaler Y-Achse in der Reihenfolge vorn rechts, vorn links, hinten rechts, hinten links. Der Fahrer bleibt für die Übernahme ein separat schaltbares Objekt. Kann RealityKit eine Vorlage oder deren Radnamen nicht laden, greift die bisherige prozedurale Darstellung.
+
+Die Quelldefinitionen stehen in `ios/scripts/sculta_models.py`. Zum Neubau Sculta CLI 0.4.7 auf den Suchpfad legen und Python mit `usd-core==26.11` und `Pillow==12.2.0` verwenden. Der Aufruf `python ios/scripts/build_sculta_assets.py <Ausgabeordner>` erzeugt Sculta-Pipe, GLB, Vorschaubilder und USDZ. Erst nach der Prüfung aller Modelle werden die USDZ-Dateien nach `ios/Runner/RallyAssets` kopiert. Die App benötigt zur Laufzeit nur die USDZ-Dateien.
+
+Die 20 zusätzlichen Modelle belegen zusammen 2.377.742 Bytes auf Datenträger. Ein Haus enthält ein Mesh mit 1.228 bis 3.148 Dreiecken, ein Fahrzeug fünf Meshes mit insgesamt 3.216 bis 3.588 Dreiecken. Jedes Modell verwendet einen eigenen 128 × 128 Pixel großen Farbatlas. Die lokale Prüfung verglich die transformierten Punkte der USDZ-Dateien mit dem GLB-Export und führte alle 30 verfügbaren OpenUSD-Validatoren aus. Auf dem iPhone sind Materialdarstellung, Radbewegung nach Übernahme, Ladezeiten, Speicherbedarf und Kollisionen beim Wiedereinblenden zu prüfen.
+
 ## Verifikation in der Windows-Entwicklungsumgebung
 
 | Prüfung | Ergebnis |

@@ -310,6 +310,42 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  @MainActor func testScultaCarClonesKeepIndependentDriverAndWheelPivots() throws {
+    var cache: [StreetModel:Entity] = [:]
+    for model in StreetModel.allCases {
+      let a = RallyVehicleVisual.street(model,cache:&cache)
+      let b = RallyVehicleVisual.street(model,cache:&cache)
+      XCTAssertNotNil(a.root.findEntity(named:"Body"),model.rawValue)
+      XCTAssertEqual(a.wheels.count,4)
+      XCTAssertEqual(a.root.scale.x,model.length,accuracy:0.00001)
+      for (i,wheel) in a.wheels.enumerated() {
+        XCTAssertTrue(wheel.parent === a.root)
+        XCTAssertEqual(wheel.position.x,i.isMultiple(of:2) ? 0.23 : -0.23,accuracy:0.0001)
+        XCTAssertEqual(wheel.position.z,i < 2 ? 0.33 : -0.33,accuracy:0.0001)
+        XCTAssertEqual(wheel.position.y,-0.13,accuracy:0.0001)
+      }
+      let driver = try XCTUnwrap(a.root.findEntity(named:"driver"))
+      driver.isEnabled = false
+      XCTAssertTrue(try XCTUnwrap(b.root.findEntity(named:"driver")).isEnabled)
+    }
+    XCTAssertEqual(cache.count,StreetModel.allCases.count)
+  }
+
+  @MainActor func testScultaHousesCoverEveryGeneratedLotHeight() throws {
+    for (kind,style) in RallyDistrict.houseStyles.enumerated() {
+      let floors = kind == 1 ? 5...7 : kind == 2 ? 1...2 : 2...4
+      for level in floors {
+        let name = "House_\(style)_\(level)"
+        let url = try XCTUnwrap(Bundle.main.url(forResource:name,withExtension:"usdz",subdirectory:"RallyAssets"))
+        let model = try Entity.load(contentsOf:url)
+        let bounds = model.visualBounds(relativeTo:model)
+        XCTAssertEqual(bounds.min.y,0,accuracy:0.00001,name)
+        XCTAssertTrue((0.052...0.059).contains(bounds.extents.x),name)
+        XCTAssertGreaterThanOrEqual(bounds.max.y,Float(level)*0.016-0.0001,name)
+      }
+    }
+  }
+
   @MainActor func testEntranceRangeUsesFrontAndMatchingFloor() {
     XCTAssertTrue(RallyDistrict.nearEntrance([0,0,RallyScale.metres(2)]))
     for side in [-1, 1] as [Float] {

@@ -521,10 +521,18 @@ final class RallyDistrict {
     }
   }
 
+  static let houseStyles = ["Ocean", "Downtown", "Palm", "Motor", "Market", "Cinema"]
   private var residenceTemplates: [Int:Entity] = [:]
   private func residence(floors: Int,kind: Int) -> Entity {
     let key = kind*16+floors
     if let template = residenceTemplates[key] { return template.clone(recursive:true) }
+    let name = "House_\(Self.houseStyles[kind])_\(floors)"
+    if let url = Bundle.main.url(forResource:name,withExtension:"usdz",subdirectory:"RallyAssets"),
+       let model = try? Entity.load(contentsOf:url) {
+      model.name = name
+      residenceTemplates[key] = model
+      return model.clone(recursive:true)
+    }
     let house = Entity()
     let paints: [UIColor] = [UIColor(red: 0.96,green: 0.72,blue: 0.66,alpha: 1), .systemTeal, .systemPink, UIColor(red: 0.62,green: 0.85,blue: 0.75,alpha: 1), .systemBrown]
     // The shell spans all floors. Repeated glazing and ledges share one mesh per finish.
@@ -615,7 +623,11 @@ final class RallyDistrict {
     let venueNames = [["BAY DINER","OCEAN HOTEL"],["TRADE CENTER","GRAND ARCADE","METRO TOWER"],
       ["PALM VILLA","GARDEN COURT"],["SERVICE BAY","MOTOR CLUB"],["MARKET HALL","CORAL PLAZA"],["CINEMA","SUNSET CLUB"]]
     let venue = venueNames[kind][(lotIndex + Int(seed % 7)) % venueNames[kind].count]
-    for (text, z, y) in [(shops[index],Float(0.039),Float(0.027)),(venue,Float(-0.042),Float(0.013))] {
+    let builtInFacade = front.name.hasPrefix("House_")
+    let rearSignZ = rear.position.z + 0.0186 * rear.scale.z
+    var signs = [(venue,rearSignZ,Float(0.013))]
+    if !builtInFacade { signs.append((shops[index],0.039,0.027)) }
+    for (text, z, y) in signs {
       let letters = ModelEntity(mesh:signMesh(text,depth:0.012),
         materials: [UnlitMaterial(color: index.isMultiple(of: 2) ? .cyan : .systemPink)])
       let width = letters.visualBounds(relativeTo: letters).extents.x
@@ -628,19 +640,21 @@ final class RallyDistrict {
     let coral = UIColor(red: 0.89,green: 0.46,blue: 0.43,alpha: 1)
     let cream = UIColor(red: 0.98,green: 0.93,blue: 0.81,alpha: 1)
     let frontage: [UIColor] = [cream,coral,.darkGray,.lightGray,.systemTeal]
-    var slats: [SIMD3<Float>] = []
-    for side: Float in [-1,1] {
-      box([0.017,0.024,0.002], frontage[index], at: [side*0.022,0.013,0.038], in: stage)
-      if index == 0 || index == 3 {
-        for slat in 0..<8 {
-          slats.append([side*0.022,0.004+Float(slat)*0.0024,0.0394])
+    if !builtInFacade {
+      var slats: [SIMD3<Float>] = []
+      for side: Float in [-1,1] {
+        box([0.017,0.024,0.002], frontage[index], at: [side*0.022,0.013,0.038], in: stage)
+        if index == 0 || index == 3 {
+          for slat in 0..<8 {
+            slats.append([side*0.022,0.004+Float(slat)*0.0024,0.0394])
+          }
+        } else {
+          box([0.015,0.017,0.001], .systemTeal, at: [side*0.022,0.012,0.0394], in: stage)
+          box([0.019,0.002,0.005], cream, at: [side*0.022,0.023,0.040], in: stage)
         }
-      } else {
-        box([0.015,0.017,0.001], .systemTeal, at: [side*0.022,0.012,0.0394], in: stage)
-        box([0.019,0.002,0.005], cream, at: [side*0.022,0.023,0.040], in: stage)
       }
+      if !slats.isEmpty { repeatedBoxes(slats,size:[0.015,0.0012,0.001],color:.gray,parent:stage) }
     }
-    if !slats.isEmpty { repeatedBoxes(slats,size:[0.015,0.0012,0.001],color:.gray,parent:stage) }
     if index == 0 || index == 3 {
       let bayX: Float = -0.048
       for x: Float in [-0.014,0.014] {
