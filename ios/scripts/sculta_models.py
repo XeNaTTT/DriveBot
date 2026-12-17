@@ -288,3 +288,62 @@ def building(style, floors):
             disc(CHROME,(x,1,h+3.9),4,1.5,"z")
             disc(INK,(x,1,h+4.75),3,.5,"z")
     return scene
+
+
+def storefront(i, distant=False):
+    s = Scene()
+    paint = ["17a79c","f57874","336999","e9d8b6","38314f","e9aa81"][i]
+    neon = [BRASS,"ffd7a1",AQUA,"fe644a","ff7142",AQUA][i]
+    edge = [24.477,27.5,24.923,24.477,24.923,25][i]
+    s.box(paint,(0,2,12),(62,44,24),3)
+    s.box(GLASS,(0,-20,10),(56,1,18))
+    s.box(IVORY,(0,0,23),(63.84,48.46,2),3)
+    s.box(neon,(0,1-edge,20),(60,2,1))
+    s.box(INK,(0,-21,9),(12,2,18))
+    if distant:
+        return s
+    for side in (-1,1):
+        s.box(AQUA,(side*2.7,-22.1,8),(5,.4,15))
+        s.box(BRASS,(side*.8,-22.5,8),(.4,.5,4))
+        for x in (6,17,28):
+            s.box(IVORY,(side*x,-21,10),(1,1,19))
+        for x in (12,23):
+            s.box("3b8797",(side*x,-20.6,12),(8,.2,11))
+        for z in (5,13):
+            s.box(GLASS,(side*31,2,z),(1,32,5))
+        s.box(neon,(side*31,2,20),(1,36,1))
+    s.box(INK,(0,-19,25),(48,7,5),1)
+    if i == 0:  # pit lane
+        for x in range(-4,5):
+            for row in range(2):
+                s.box(IVORY if (x+row)%2 else INK,(x*5,-21,3+row*2),(5,1,2))
+        for x in (-26,26):
+            s.disc(INK,(x,-19,26),5,5)
+            s.disc(BRASS,(x,-22,26),3,1)
+    elif i == 1:  # striped canopy and sunset
+        for x in range(-6,7):
+            s.box(IVORY if x%2 else paint,(x*4,-23,18),(4,8,2),angle=12)
+        s.disc(BRASS,(0,-10,27),8,3)
+        for z in (28,30,32):
+            s.box(paint,(0,-12,z),(14,1,.6))
+    elif i == 2:
+        for x in (-27,27):
+            for z in range(8,33,4):
+                s.box(neon,(x,-19,z),(5,10,1),1)
+        s.box(GLASS,(0,1,27),(44,24,6),2)
+        s.box(AQUA,(0,1,30),(46,26,1),2)
+    elif i == 3:
+        s.box(IVORY,(0,4,29),(19,15,10),2)
+        s.box(GLASS,(0,4,34),(23,19,6),3)
+        s.box(neon,(0,4,38),(25,21,2),3)
+        for x in (-25,25):
+            for z in range(3,19,4):
+                s.box(neon,(x,-22,z),(4,2,2))
+    else:
+        for x in (-26,26):
+            s.disc(neon,(x,-17,27),4,16,"z")
+            s.disc(INK,(x,-17,28),4.3,2,"z")
+            s.add(f"cone(4,0.5,7) | move({x},-17,38.5)",IVORY)
+        for z in (3,6,9):
+            s.box(neon,(0,23,z),(52,1,1))
+    return s

@@ -24,16 +24,49 @@ final class RallyDistrict {
     let collisionBoxes: Range<Int>
     let colliderID: UUID
     var resident = true
-    var silhouette: ModelEntity? = nil
+    var silhouette: Entity? = nil
   }
   private lazy var palmCrown: Entity? = {
     guard let url = Bundle.main.url(forResource:"PalmCrown",withExtension:"usdz",subdirectory:"RallyAssets") else { return nil }
     return try? Entity.load(contentsOf:url)
   }()
   private var scenery: [LotRender] = []
-  private lazy var distantFacade = ModelEntity(mesh:.generateBox(size:1),
-    materials:[SimpleMaterial(color:.systemTeal,isMetallic:false)])
+  private lazy var distantFacade: Entity = {
+    if let url = Bundle.main.url(forResource:"DistantFacade",withExtension:"usdz",subdirectory:"RallyAssets"),
+       let model = try? Entity.load(contentsOf:url) { return model }
+    RallyLog.record("DistantFacade fehlt")
+    let shell = Entity()
+    box([0.06,0.022,0.04],.systemTeal,at:[0,0.011,0],in:shell)
+    box([0.063,0.002,0.044],.white,at:[0,0.023,0],in:shell)
+    box([0.052,0.012,0.002],.darkGray,at:[0,0.01,0.02],in:shell)
+    return shell
+  }()
 
+  private func facade(size: SIMD3<Float>) -> Entity {
+    let model = distantFacade.clone(recursive:true)
+    let bounds = model.visualBounds(relativeTo:model)
+    model.scale = size / simd_max(bounds.extents,SIMD3(repeating:0.0001))
+    model.position = -bounds.center * model.scale
+    let root = Entity()
+    root.addChild(model)
+    return root
+  }
+
+  private func storefront(_ item: RallyItem) -> Entity {
+    let id = item.rawValue
+    let name = "Shop"+String(id)
+    if let template = shopTemplates[id] { return template.clone(recursive:true) }
+    if let url = Bundle.main.url(forResource:name,withExtension:"usdz",subdirectory:"RallyAssets"),
+       let model = try? Entity.load(contentsOf:url) {
+      model.name = name
+      shopTemplates[id] = model
+      return model.clone(recursive:true)
+    }
+    RallyLog.record("Laden fehlt " + name)
+    let model = facade(size:[0.06384,0.026,0.04846])
+    model.position.y = 0.013
+    return model
+  }
 
   let fleet = RallyTraffic()
   private var floorTrafficAnchor: AnchorEntity?
@@ -44,6 +77,7 @@ final class RallyDistrict {
   func releaseUnusedResources() {
     hideSamples()
     residenceTemplates.removeAll()
+    shopTemplates.removeAll()
     signMeshes.removeAll()
   }
 
@@ -156,9 +190,8 @@ final class RallyDistrict {
       let detailedRange: Float = time < pressureUntil ? 1.2 : 3.0
       let unloadRange: Float = time < pressureUntil ? 1.8 : 4.0
       if !destroyed.contains(lot.collisionBoxes.upperBound-2) && lot.front == nil && distance >= detailedRange && distance < unloadRange && lot.silhouette == nil {
-        let shell = distantFacade.clone(recursive:false)
+        let shell = facade(size:lot.facadeBounds.extents)
         shell.position = lot.facadeBounds.center
-        shell.scale = lot.facadeBounds.extents
         lot.parent.addChild(shell)
         scenery[i].silhouette = shell
       } else if distance >= unloadRange {
@@ -174,8 +207,7 @@ final class RallyDistrict {
       } else if distance < (time < pressureUntil ? 0.85 : 2.6), lot.front == nil {
         lot.silhouette?.removeFromParent()
         scenery[i].silhouette = nil
-        let model = shopTemplates[lot.style]?.clone(recursive:true) ?? residence(floors:floorsForLot(lot.kind),kind:lot.kind)
-        if shopTemplates[lot.style] != nil { model.scale = SIMD3(repeating:RallyScale.factor) }
+        let model = rewards[i].map { storefront($0) } ?? residence(floors:floorsForLot(lot.kind),kind:lot.kind)
         lot.parent.addChild(model)
         scenery[i].front = model
         details[i].parts = facadeDetails(in:model)
@@ -482,16 +514,10 @@ final class RallyDistrict {
 
   func addLot(center: SIMD3<Float>, angle: Float, district: Int, kind: Int,item: RallyItem?, in view: ARView,
                       install: (UUID,[SIMD3<Float>],[UInt32])->Void) -> Bool {
-        let index = item == .rocket ? 2 : (item?.rawValue ?? 4)
+        let index = item?.rawValue ?? 4
         let model: Entity
         if let item {
-          if shopTemplates[index] == nil, let url = Bundle.main.url(forResource:"Shop"+String(index),withExtension:"usdz",subdirectory:"RallyAssets") {
-            shopTemplates[index] = try? Entity.load(contentsOf:url)
-          }
-          if let shop = shopTemplates[index] {
-            model = shop.clone(recursive:true)
-            model.scale = SIMD3(repeating:RallyScale.factor)
-          } else { model = residence(floors:floorsForLot(kind),kind:kind) }
+          model = storefront(item)
           rewards[anchors.count] = item
         } else { model = residence(floors:floorsForLot(kind),kind:kind) }
         let rotation = simd_quatf(angle:angle,axis:[0,1,0])
@@ -587,34 +613,6 @@ final class RallyDistrict {
     return part
   }
 
-  private func repeatedBoxes(_ centers: [SIMD3<Float>], size: SIMD3<Float>, color: UIColor, parent: Entity) {
-    var positions: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], indices: [UInt32] = []
-    for center in centers {
-      for axis in 0..<3 {
-        for sign: Float in [-1,1] {
-          var normal = SIMD3<Float>.zero, u = normal, v = normal
-          normal[axis] = sign
-          u[(axis+1)%3] = sign
-          v[(axis+2)%3] = 1
-          let base = UInt32(positions.count)
-          for corner in [normal-u-v,normal+u-v,normal+u+v,normal-u+v] {
-            positions.append(center+corner*size*0.5); normals.append(normal)
-          }
-          indices += [base,base+1,base+2,base,base+2,base+3]
-        }
-      }
-    }
-    var mesh = MeshDescriptor(name:"Facade")
-    mesh.positions = MeshBuffers.Positions(positions)
-    mesh.normals = MeshBuffers.Normals(normals)
-    mesh.primitives = .triangles(indices)
-    if let resource = try? MeshResource.generate(from:[mesh]) {
-      parent.addChild(ModelEntity(mesh:resource,materials:[SimpleMaterial(color:color,isMetallic:false)]))
-    } else {
-      for center in centers { box(size,color,at:center,in:parent) }
-    }
-  }
-
   static let houseStyles = ["Ocean", "Downtown", "Palm", "Motor", "Market", "Cinema"]
   private var residenceTemplates: [Int:Entity] = [:]
   private func residence(floors: Int,kind: Int) -> Entity {
@@ -627,56 +625,11 @@ final class RallyDistrict {
       residenceTemplates[key] = model
       return model.clone(recursive:true)
     }
-    let house = Entity()
-    let paints: [UIColor] = [UIColor(red: 0.96,green: 0.72,blue: 0.66,alpha: 1), .systemTeal, .systemPink, UIColor(red: 0.62,green: 0.85,blue: 0.75,alpha: 1), .systemBrown]
-    // The shell spans all floors. Repeated glazing and ledges share one mesh per finish.
-    let shellHeight = Float(floors)*0.016
-    box([0.052,shellHeight,0.024], paints[(floors-1)%paints.count], at:[0,shellHeight/2,0], in:house)
-    var ledges: [SIMD3<Float>] = [], windows: [SIMD3<Float>] = []
-    for level in 0..<floors {
-      let y = Float(level) * 0.016
-      ledges.append([0,y+0.015,0])
-      if level == 0 {
-        for side: Float in [-1,1] {
-          let awning = ModelEntity(mesh: .generateBox(size: [0.021,0.0008,0.009],cornerRadius: 0.00035),
-            materials: [SimpleMaterial(color: floors.isMultiple(of: 2) ? .systemPink : .systemTeal,isMetallic: false)])
-          awning.position = [side*0.014,0.013,0.015]
-          awning.orientation = simd_quatf(angle: 0.22,axis: [1,0,0])
-          house.addChild(awning)
-        }
-      }
-      for x: Float in [-0.017,0,0.017] {
-        windows.append([x,y+0.009,0])
-      }
-    }
-    repeatedBoxes(ledges,size:[0.054,0.0013,0.026],color:.white,parent:house)
-    repeatedBoxes(windows,size:[0.009,0.007,0.0245],color:.darkGray,parent:house)
-    let roofY = Float(floors)*0.016
-    let ivory = UIColor(red:0.98,green:0.93,blue:0.81,alpha:1)
-    let glazing = UIColor(red:0.17,green:0.39,blue:0.40,alpha:1)
-    if kind == 0 {
-      // Stepped parapets, porthole glazing and horizontal bands along Ocean Drive.
-      for tier in 0..<3 {
-        let width = 0.036-Float(tier)*0.009
-        box([width,0.0025,0.017],ivory,at:[0,roofY+Float(tier)*0.0025,0],in:house)
-      }
-      for side: Float in [-1,1] {
-        let window = ModelEntity(mesh:.generateSphere(radius:1),materials:[SimpleMaterial(color:glazing,isMetallic:true)])
-        window.scale = [0.003,0.003,0.0006]; window.position = [side*0.02,roofY-0.006,0.0125]; house.addChild(window)
-      }
-    } else if kind == 1 {
-      for column: Float in [-0.022,-0.011,0,0.011,0.022] {
-        box([0.001,roofY,0.0014],ivory,at:[column,roofY/2,0.0125],in:house)
-      }
-      box([0.026,0.006,0.014],glazing,at:[0.006,roofY+0.003,0],in:house)
-    } else if kind == 2 {
-      let tile = SimpleMaterial(color:UIColor(red:0.67,green:0.31,blue:0.20,alpha:1),isMetallic:false)
-      for side: Float in [-1,1] {
-        let slope = ModelEntity(mesh:.generateBox(size:[0.058,0.0018,0.016]),materials:[tile])
-        slope.position = [0,roofY+0.0035,side*0.007]
-        slope.orientation = simd_quatf(angle:side*0.36,axis:[1,0,0]); house.addChild(slope)
-      }
-    }
+    RallyLog.record("Wohnhaus fehlt " + name)
+    let height = Float(floors)*0.016
+    let house = facade(size:[0.054,height,0.026])
+    house.name = name
+    house.children.first?.position.y += height/2
     residenceTemplates[key] = house
     return house.clone(recursive:true)
   }
@@ -749,21 +702,6 @@ final class RallyDistrict {
     let coral = UIColor(red: 0.89,green: 0.46,blue: 0.43,alpha: 1)
     let cream = UIColor(red: 0.98,green: 0.93,blue: 0.81,alpha: 1)
     let frontage: [UIColor] = [cream,coral,.darkGray,.lightGray,.systemTeal]
-    if !builtInFacade {
-      var slats: [SIMD3<Float>] = []
-      for side: Float in [-1,1] {
-        box([0.017,0.024,0.002], frontage[index], at: [side*0.022,0.013,0.038], in: stage)
-        if index == 0 || index == 3 {
-          for slat in 0..<8 {
-            slats.append([side*0.022,0.004+Float(slat)*0.0024,0.0394])
-          }
-        } else {
-          box([0.015,0.017,0.001], .systemTeal, at: [side*0.022,0.012,0.0394], in: stage)
-          box([0.019,0.002,0.005], cream, at: [side*0.022,0.023,0.040], in: stage)
-        }
-      }
-      if !slats.isEmpty { repeatedBoxes(slats,size:[0.015,0.0012,0.001],color:.gray,parent:stage) }
-    }
     if index == 0 || index == 3 {
       let bayX: Float = -0.048
       for x: Float in [-0.014,0.014] {

@@ -377,7 +377,7 @@ class RunnerTests: XCTestCase {
   }
 
   @MainActor func testBundledArtLoadsWithPositiveBounds() throws {
-    for name in ["compact","sport","offroad","RallyPilot","Shop0","Shop1","Shop2","Shop3","Item0","Item1","Item2","Item3","Item4"] {
+    for name in ["compact","sport","offroad","RallyPilot","Shop0","Shop1","Shop2","Shop3","Shop4","DistantFacade","Item0","Item1","Item2","Item3","Item4"] {
       let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "RallyAssets"))
       let entity = try Entity.load(contentsOf: url)
       XCTAssertGreaterThan(entity.visualBounds(relativeTo: entity).extents.y, 0, name)

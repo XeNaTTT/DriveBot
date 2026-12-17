@@ -111,7 +111,7 @@ def crushed(parts, severity):
         yield group,points,normals,faces,color
 
 
-def generate(folder):
+def generate(folder, shops_only=False):
     folder.mkdir(parents=True,exist_ok=True)
     validator = UsdValidation.ValidationContext(UsdValidation.ValidationRegistry().GetOrLoadAllValidators())
     packages = []
@@ -134,6 +134,14 @@ def generate(folder):
         assert sum(p.IsA(UsdGeom.Mesh) for p in stage.Traverse())==count
         packages.append(dest)
 
+    from sculta_models import storefront
+    for i in range(6):
+        name = "Shop"+str(i) if i < 5 else "DistantFacade"
+        save(name,export(name,storefront(i,i == 5),"mm"))
+    if shops_only:
+        for package in packages:
+            shutil.copyfile(package,ASSETS/package.name)
+        return
     save("Item4",export("Item4",launcher()))
     for profile in ("compact","sport","offroad",*MODELS):
         prefix = "Car_"+profile+"_"
@@ -165,4 +173,4 @@ def generate(folder):
 
 
 if __name__ == "__main__":
-    generate(Path(sys.argv[1]).resolve())
+    generate(Path(sys.argv[1]).resolve(), "--shops-only" in sys.argv)
