@@ -48,7 +48,44 @@ struct RallyVehicleVisual {
     min(requested,0.49*min(size.x,min(size.y,size.z)))
   }
 
+  private static func module(_ profile: String, _ part: String) -> Entity? {
+    guard let url = Bundle.main.url(forResource:"Car_"+profile+"_"+part,withExtension:"usdz",subdirectory:"RallyAssets"),
+          let model = try? Entity.load(contentsOf:url) else { return nil }
+    model.name = part
+    return model
+  }
+
+  static func installBody(on root: Entity, profile: String) -> Bool {
+    guard let body = module(profile,"intact"), let hood = module(profile,"hood"),
+          let bumper = module(profile,"bumper") else { return false }
+    body.name = "car_intact"
+    root.addChild(body)
+    root.addChild(hood)
+    root.addChild(bumper)
+    return true
+  }
+
+  func showDamage(_ damage: RallyCarDamage, profile: String) {
+    let name = "car_"+damage.bodyState
+    guard let old = root.children.first(where:{ $0.name.hasPrefix("car_") }),
+          old.name != name, let next = Self.module(profile,damage.bodyState) else { return }
+    next.name = name
+    root.addChild(next)
+    old.removeFromParent()
+    if let hood = root.children.first(where:{ $0.name == "hood" }) {
+      hood.position.z = damage.bodyState == "wreck" ? -0.15 : -0.055
+      hood.position.y = 0.015
+    }
+    root.children.first(where:{ $0.name == "bumper" })?.position.z = damage.bodyState == "wreck" ? -0.19 : -0.075
+  }
+
   static func build(profile: String) -> Self {
+    let root = Entity()
+    if !installBody(on:root,profile:profile) { return legacyVehicle(profile:profile) }
+    return withWheels(root,expedition:profile == "offroad")
+  }
+
+  private static func legacyVehicle(profile: String) -> Self {
     let root = Entity()
     let van = profile == "compact"
     let expedition = profile == "offroad"
@@ -127,6 +164,10 @@ struct RallyVehicleVisual {
       body.name = "camper shell"
       root.addChild(body)
     }
+    return withWheels(root,expedition:expedition)
+  }
+
+  private static func withWheels(_ root: Entity, expedition: Bool) -> Self {
     let wheel = makeWheel(width: expedition ? 0.127 : 0.086, offroad: expedition)
     // Match Jolt's axle centres and tyre radius at the nominal 1.0 model length.
     let positions: [SIMD3<Float>] = [
@@ -148,58 +189,86 @@ struct RallyVehicleVisual {
   static func street(_ model: StreetModel, cache: inout [StreetModel: Entity]) -> Self {
     let wheelNames = ["front right","front left","rear right","rear left"]
     if cache[model] == nil {
-      let shell = Entity()
-      let paint = finish(model == .pickup ? 0x48998D : model == .sedan ? 0x87CED2 : 0xF1BE3B, roughness: 0.27, metallic: true)
-      let trim = finish(0x29333A, roughness: 0.45)
-      let chrome = finish(0xD5D9CD, roughness: 0.17, metallic: true)
-      func part(_ size: SIMD3<Float>, _ p: SIMD3<Float>, _ mat: RealityKit.Material, _ radius: Float = 0.012) {
-        let unit = ModelEntity(mesh: .generateBox(size: size, cornerRadius: Self.bevel(radius,for:size)), materials: [mat])
-        unit.position = p
-        shell.addChild(unit)
-      }
-      part([0.46,0.13,1],[0,0,0],paint,0.055)
-      part([0.42,0.045,0.34],[0,0.068,0.30],paint)
-      part([0.44,0.032,0.034],[0,-0.017,0.492],chrome)
-      for side: Float in [-1,1] {
-        part([0.1,0.041,0.016],[side*0.155,0.035,0.492],chrome)
-        part([0.035,0.14,0.025],[side*0.189,0.13,0.16],chrome)
-        part([0.075,0.036,0.018],[side*0.16,0.028,-0.495],finish(0xD23540,roughness: 0.22))
-        part([0.018,0.006,0.86],[side*0.23,0.018,0],chrome,0.002)
-      }
-      var glass = SimpleMaterial(color: UIColor.systemTeal.withAlphaComponent(0.27), isMetallic: false)
-      glass.roughness = 0.12
-      part([0.36,0.12,0.012],[0,0.135,0.16],glass,0.004)
-      if model != .convertible {
-        part([0.40,0.03,model == .pickup ? 0.27 : 0.45],[0,0.225,-0.02],paint)
-        part([0.37,0.14,0.025],[0,0.14,model == .pickup ? -0.15 : -0.24],trim)
-      }
-      if model == .pickup {
-        part([0.375,0.012,0.25],[0,0.068,-0.325],trim)
-        for side: Float in [-1,1] { part([0.036,0.08,0.3],[side*0.20,0.08,-0.33],paint) }
-      }
+      let shell = streetAsset(model, wheelNames: wheelNames) ?? fallbackStreet(model, wheelNames: wheelNames)
       let driver = Entity()
       driver.name = "driver"
       driver.position = [-0.09,0.067,0.015]
-      let torso = ModelEntity(mesh: .generateBox(size: [0.095,0.085,0.063],cornerRadius: 0.023),materials: [trim])
+      let torso = ModelEntity(mesh: .generateBox(size: [0.095,0.085,0.063],cornerRadius: 0.023),materials: [finish(0x29333A, roughness: 0.45)])
       torso.position.y = 0.035
       let head = ModelEntity(mesh: .generateSphere(radius: 0.034),materials: [finish(0xB98464,roughness: 0.8)])
       head.position.y = 0.108
       driver.addChild(torso)
       driver.addChild(head)
       shell.addChild(driver)
-      let tyre = makeWheel(width: 0.086, offroad: model == .pickup)
-      for (i,name) in wheelNames.enumerated() {
-        let wheel = tyre.clone(recursive: true)
-        wheel.name = name
-        wheel.position = [i % 2 == 0 ? 0.23 : -0.23,-0.13,i < 2 ? 0.33 : -0.33]
-        wheel.orientation = simd_quatf(angle: .pi/2,axis: [0,0,1])
-        shell.addChild(wheel)
-      }
       cache[model] = shell
     }
     let root = cache[model]!.clone(recursive: true)
     root.scale = SIMD3(repeating: model.length)
     return Self(root: root,wheels: wheelNames.compactMap { root.findEntity(named: $0) })
+  }
+
+  private static func streetAsset(_ model: StreetModel, wheelNames: [String]) -> Entity? {
+    guard let url = Bundle.main.url(forResource: "Street_" + model.rawValue, withExtension: "usdz",
+                                    subdirectory: "RallyAssets"),
+          let shell = try? Entity.load(contentsOf: url),
+          shell.findEntity(named: "Body") != nil else { return nil }
+
+    // Keep the axle pivots in the same model space as the Jolt wheel matrices.
+    let axles = ["FrontRight", "FrontLeft", "RearRight", "RearLeft"]
+    for (index, axle) in axles.enumerated() {
+      guard let wheel = shell.findEntity(named: axle) else { return nil }
+      if wheel.parent !== shell {
+        let local = wheel.transformMatrix(relativeTo: shell)
+        shell.addChild(wheel)
+        wheel.transform.matrix = local
+      }
+      wheel.name = wheelNames[index]
+    }
+    if let old = shell.findEntity(named:"Body"), installBody(on:shell,profile:model.rawValue) {
+      old.removeFromParent()
+    }
+    return shell
+  }
+
+  private static func fallbackStreet(_ model: StreetModel, wheelNames: [String]) -> Entity {
+    let shell = Entity()
+    let paint = finish(model == .pickup ? 0x48998D : model == .sedan ? 0x87CED2 : 0xF1BE3B, roughness: 0.27, metallic: true)
+    let trim = finish(0x29333A, roughness: 0.45)
+    let chrome = finish(0xD5D9CD, roughness: 0.17, metallic: true)
+    func part(_ size: SIMD3<Float>, _ p: SIMD3<Float>, _ mat: RealityKit.Material, _ radius: Float = 0.012) {
+      let unit = ModelEntity(mesh: .generateBox(size: size, cornerRadius: Self.bevel(radius,for:size)), materials: [mat])
+      unit.position = p
+      shell.addChild(unit)
+    }
+    part([0.46,0.13,1],[0,0,0],paint,0.055)
+    part([0.42,0.045,0.34],[0,0.068,0.30],paint)
+    part([0.44,0.032,0.034],[0,-0.017,0.492],chrome)
+    for side: Float in [-1,1] {
+      part([0.1,0.041,0.016],[side*0.155,0.035,0.492],chrome)
+      part([0.035,0.14,0.025],[side*0.189,0.13,0.16],chrome)
+      part([0.075,0.036,0.018],[side*0.16,0.028,-0.495],finish(0xD23540,roughness: 0.22))
+      part([0.018,0.006,0.86],[side*0.23,0.018,0],chrome,0.002)
+    }
+    var glass = SimpleMaterial(color: UIColor.systemTeal.withAlphaComponent(0.27), isMetallic: false)
+    glass.roughness = 0.12
+    part([0.36,0.12,0.012],[0,0.135,0.16],glass,0.004)
+    if model != .convertible {
+      part([0.40,0.03,model == .pickup ? 0.27 : 0.45],[0,0.225,-0.02],paint)
+      part([0.37,0.14,0.025],[0,0.14,model == .pickup ? -0.15 : -0.24],trim)
+    }
+    if model == .pickup {
+      part([0.375,0.012,0.25],[0,0.068,-0.325],trim)
+      for side: Float in [-1,1] { part([0.036,0.08,0.3],[side*0.20,0.08,-0.33],paint) }
+    }
+    let tyre = makeWheel(width: 0.086, offroad: model == .pickup)
+    for (i,name) in wheelNames.enumerated() {
+      let wheel = tyre.clone(recursive: true)
+      wheel.name = name
+      wheel.position = [i % 2 == 0 ? 0.23 : -0.23,-0.13,i < 2 ? 0.33 : -0.33]
+      wheel.orientation = simd_quatf(angle: .pi/2,axis: [0,0,1])
+      shell.addChild(wheel)
+    }
+    return shell
   }
 
   private static let treadTexture: TextureResource? = {

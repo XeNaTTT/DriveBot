@@ -40,9 +40,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let message = UILabel()
   private let speed = UILabel()
   private let raceEvents: FlutterMethodChannel
+  private lazy var destruction = MainActor.assumeIsolated { RallyDestruction() }
   private var smokePool: [ModelEntity] = []
   private lazy var smokeMesh = MeshResource.generateSphere(radius:1)
-  private let smokeMaterials = [UIColor.lightGray,UIColor.darkGray].map {
+  private let smokeMaterials = [UIColor.darkGray,UIColor.black].map {
     UnlitMaterial(color:$0.withAlphaComponent(0.65))
   }
   private var smokeTime: TimeInterval = 0
@@ -452,8 +453,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     throttleButton.isHidden = !playing || mode != .driving
     brakeButton.isHidden = throttleButton.isHidden
     steeringPad.isHidden = !playing || mode != .onFoot
-    equipmentButton.isHidden = !playing || mode != .onFoot || world.inventory.held != .blaster
-    cycleButton.isHidden = !playing || mode != .onFoot || !world.inventory.collected.isSuperset(of: [.sword,.blaster])
+    let rocket = world.inventory.held == .rocket
+    equipmentButton.isHidden = !playing || mode != .onFoot || (!rocket && world.inventory.held != .blaster)
+    equipmentButton.setImage(UIImage(systemName:rocket ? "flame.fill" : "scope"),for:.normal)
+    equipmentButton.accessibilityLabel = rocket ? "Rakete abfeuern" : "Energieimpuls"
+    cycleButton.isHidden = !playing || mode != .onFoot || world.inventory.weapons.count < 2
     boostButton.isHidden = !playing || mode != .driving || world.inventory.remaining <= 0
     speed.accessibilityValue = world.inventory.wings ? "Glider Wings installiert" : nil
     if mode == .driving && world.inventory.wings {
@@ -631,6 +635,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     for id in district.colliderIDs { physics.removeStaticMesh(id) }
     checkpointRace.reset()
     for id in checkpointRace.drainRemoved() { physics.removeStaticMesh(id) }
+    destruction.reset()
     district.reset()
     targetCar = nil
     currentCar = nil
@@ -679,6 +684,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     previousTime = 0
     setScanVisible(false)
     smokePool.removeAll()
+    destruction.reset()
     district.releaseUnusedResources()
     let protected = [currentCar,targetCar,nearbyCar].compactMap { $0 }
     for id in district.fleet.trimDistant(from:arView.cameraTransform.translation,keeping:protected) {
@@ -803,6 +809,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     sendInput()
   }
   @objc private func interrupted() {
+    destruction.reset()
     gameLoop = RRGameLoop()
     diagnosticFrameStart = 0; previousFrameStamp = 0; diagnosticFrames = 0; longestFrame = 0; previousCPU = rrProcessCPUSeconds()
     trackingGrace?.cancel()
@@ -879,7 +886,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @MainActor @objc private func firePulse() {
-    guard mode == .onFoot, world.inventory.held == .blaster, phase == .ready, settingsPanel.isHidden,
+    guard mode == .onFoot, (world.inventory.held == .blaster || world.inventory.held == .rocket), phase == .ready, settingsPanel.isHidden,
           let avatar, let prop = avatar.root.findEntity(named: "held item"),
           let stage = carAnchor, pulseEffects.acceptShot(at: CACurrentMediaTime()) else { return }
     let emitter = prop.findEntity(named: "Silhouette") ?? prop
@@ -888,6 +895,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let facing = avatar.root.transformMatrix(relativeTo: nil).columns.2
     guard let heading = RallyPulseEffects.heading([facing.x,facing.y,facing.z]),
           [origin.x,origin.y,origin.z].allSatisfy({ $0.isFinite }) else { return }
+    if world.inventory.held == .rocket {
+      let query = ARRaycastQuery(origin:origin,direction:heading,allowing:.existingPlaneGeometry,alignment:.vertical)
+      let limit = arView.session.raycast(query).first.map { hit -> Float in
+        let p = hit.worldTransform.columns.3
+        return min(2,simd_distance(origin,[p.x,p.y,p.z]))
+      } ?? 2
+      let (target,distance) = district.rocketTarget(origin:origin,direction:heading,range:limit)
+      destruction.launch(from:origin,to:origin+heading*distance,target:target,stage:stage)
+      return
+    }
     play("pulse")
     pulseEffects.emit(from: origin, heading: heading, stage: stage, session: arView.session)
   }
@@ -1012,6 +1029,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       old.control = .vacant
       old.damage = self.world.damage
       old.gear = self.world.inventory.switchGear(to: target.gear)
+      self.smoke.forEach { $0.entity.removeFromParent() }
+      self.smoke.removeAll()
       self.world.damage = target.damage
       self.stripes?.removeFromParent()
       self.plume?.removeFromParent()
@@ -1187,6 +1206,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       diagnosticFrames += 1
     } else { previousCPU = rrProcessCPUSeconds() }
     previousFrameStamp = link.timestamp
+    destruction.tick(time:link.timestamp) { target,point in
+      self.blast(target,at:point)
+    }
     let plan = rrPlanFrame(&gameLoop,link.timestamp)
     if diagnosticFrameStart == 0 { diagnosticFrameStart = link.timestamp }
     let interval = link.timestamp-diagnosticFrameStart
@@ -1387,7 +1409,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.lastSpeed = state.speedMetersPerSecond
       if wasStopped != (self.lastSpeed <= 0.01) { self.updateMessage() }
       self.pedals.observe(speed: state.speedMetersPerSecond, appliedBrake: state.appliedBrake)
-      if state.collided, self.world.damage.hit(at: CACurrentMediaTime(), amount: self.currentCar?.model == .pickup ? 13 : self.currentCar?.model == .convertible ? 20 : 17), self.world.damage.percent == 100 {
+      if state.collided { self.handleImpact(state) }
+      if self.world.damage.percent == 100 {
         self.finishWasted()
         return
       }
@@ -1398,8 +1421,39 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         if !self.world.inventory.boosting { self.physics.boost(false); self.refreshBoostVisuals(); self.updateMessage() }
       }
       self.lastSuccessfulOperation = state.operation
-      if state.collided { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     }
+  }
+
+  @MainActor private func blast(_ target: Int?, at point: SIMD3<Float>) {
+    guard let stage = carAnchor else { return }
+    if let target {
+      _ = district.demolish(target,at:point,stage:stage,effects:destruction,
+                            install:replaceCollider,unload:physics.removeStaticMesh)
+    }
+    destruction.explode(at:point,stage:stage,view:arView)
+  }
+
+  @MainActor private func handleImpact(_ state: DBJoltVehicleState) {
+    guard let car = currentCar, let stage = carAnchor, state.impactSpeed.isFinite else { return }
+    let point = state.impactPoint
+    guard simd_length(point).isFinite else { return }
+    if state.impactSpeed >= RallyCarDamage.demolitionSpeed,
+       let id = state.impactCollider.flatMap({ UUID(uuidString:$0) }),
+       let box = district.contactBox(collider:id,point:point) {
+      blast(box,at:point)
+    }
+    if state.impactSpeed >= RallyCarDamage.detachmentSpeed {
+      for name in ["hood","bumper"] {
+        if let part = car.visual.root.children.first(where:{ $0.name == name }) {
+          destruction.eject(part,from:point,stage:stage,lift:name == "hood" ? 0.72 : 0.45)
+        }
+      }
+    }
+    guard world.damage.impact(speed:state.impactSpeed,at:CACurrentMediaTime()) else { return }
+    UIImpactFeedbackGenerator(style:.heavy).impactOccurred()
+    car.visual.showDamage(world.damage,profile:car.profile)
+    car.damage = world.damage
+    RallyLog.record("Aufprall \(state.impactSpeed) m/s Health=\(world.damage.health)")
   }
 
   private func updateSmoke(_ pose: Entity, time: TimeInterval) {
@@ -1412,7 +1466,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       puff.model?.materials = [material]
       let radius: Float = heavy ? 0.003 : 0.0018
       pose.addChild(puff)
-      puff.position = [0,0.014,0.009]
+      let length = vehicleVisualRoot?.scale.x ?? 0.05
+      puff.position = [0,0.12*length,0.36*length]
       smoke.append((puff,time,radius))
     }
     smoke.removeAll { puff in
@@ -1422,7 +1477,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         if smokePool.count < 8 { smokePool.append(puff.entity) }
         return true
       }
-      puff.entity.position.y = 0.014 + age * 0.025
+      puff.entity.position.y = (vehicleVisualRoot?.scale.x ?? 0.05)*0.12 + age * 0.025
       puff.entity.position.x = sin(age * 5) * 0.002
       puff.entity.scale = SIMD3(repeating: puff.radius * (1 + age))
       return false

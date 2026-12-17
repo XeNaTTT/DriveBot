@@ -1,0 +1,160 @@
+import RealityKit
+import UIKit
+import simd
+
+/// Visual debris only. Gameplay collision and impact detection stay in Jolt.
+@preconcurrency @MainActor
+final class RallyDestruction {
+  private struct Fragment {
+    let body: ModelEntity
+    let born: Double
+  }
+  private struct Burst {
+    let root: Entity
+    let born: Double
+  }
+  private let fragmentGroup = CollisionGroup(rawValue:1 << 22)
+  private let floorGroup = CollisionGroup(rawValue:1 << 21)
+  private var floor: ModelEntity?
+
+  // Only decorative fragments see this placement plane, including on non-LiDAR phones.
+  private func ensureFloor(on stage: Entity) {
+    guard floor == nil else { return }
+    let base = ModelEntity()
+    let shape = ShapeResource.generateBox(size:[10,0.002,10])
+    base.position.y = -0.001
+    base.collision = CollisionComponent(shapes:[shape],filter:CollisionFilter(group:floorGroup,mask:fragmentGroup))
+    base.physicsBody = PhysicsBodyComponent(shapes:[shape],mass:1,mode:.static)
+    stage.addChild(base)
+    floor = base
+  }
+
+  private var fragments: [Fragment] = []
+  private var bursts: [Burst] = []
+  private var projectile: (entity: Entity, start: SIMD3<Float>, end: SIMD3<Float>, born: Double, duration: Double, target: Int?)?
+  private var nextLaunch = 0.0
+  private lazy var sphere = MeshResource.generateSphere(radius:1)
+  private let ash = SimpleMaterial(color: .darkGray, isMetallic:false)
+
+  func reset() {
+    projectile?.entity.removeFromParent()
+    projectile = nil
+    fragments.forEach { $0.body.removeFromParent() }
+    bursts.forEach { $0.root.removeFromParent() }
+    fragments.removeAll()
+    floor?.removeFromParent()
+    floor = nil
+    bursts.removeAll()
+    nextLaunch = 0
+  }
+
+  func launch(from start: SIMD3<Float>, to end: SIMD3<Float>, target: Int?, stage: Entity) {
+    let now = CACurrentMediaTime()
+    let distance = simd_distance(start,end)
+    guard projectile == nil, now >= nextLaunch, distance.isFinite, distance > 0 else { return }
+    nextLaunch = now+0.85
+    let rocket = ModelEntity(mesh:sphere,materials:[UnlitMaterial(color:.systemOrange)])
+    stage.addChild(rocket)
+    rocket.setPosition(start,relativeTo:nil)
+    rocket.scale = [0.0016,0.0016,0.005]
+    rocket.setOrientation(simd_quatf(from:[0,0,1],to:(end-start)/distance),relativeTo:nil)
+    projectile = (rocket,start,end,now,max(0.06,Double(distance)/1.8),target)
+  }
+
+  func explode(at point: SIMD3<Float>, stage: Entity, view: ARView) {
+    if bursts.count >= 3 { bursts.removeFirst().root.removeFromParent() }
+    let root = Entity()
+    stage.addChild(root)
+    root.setPosition(point,relativeTo:nil)
+    let flash = ModelEntity(mesh:sphere, materials:[UnlitMaterial(color:.systemYellow)])
+    flash.scale = SIMD3(repeating:0.022)
+    root.addChild(flash)
+    for i in 0..<7 {
+      let puff = ModelEntity(mesh:sphere,materials:[ash])
+      let a = Float(i)*2.4
+      puff.position = [cos(a)*0.012,Float(i)*0.003,sin(a)*0.012]
+      puff.scale = SIMD3(repeating:0.006)
+      root.addChild(puff)
+    }
+    bursts.append(Burst(root:root,born:CACurrentMediaTime()))
+    let shake = CAKeyframeAnimation(keyPath:"transform.translation.x")
+    shake.duration = 0.2
+    shake.values = [0,3,-3,2,-1,0]
+    view.layer.add(shake,forKey:"impact")
+  }
+
+  func eject(_ part: Entity, from hit: SIMD3<Float>, stage: Entity, lift: Float = 0.42) {
+    let bounds = part.visualBounds(relativeTo:part)
+    let center = part.convert(position:bounds.center,to:nil)
+    let scale = part.scale(relativeTo:nil)
+    let size = bounds.extents * SIMD3(abs(scale.x),abs(scale.y),abs(scale.z))
+    guard simd_length(size).isFinite, simd_distance(center,hit).isFinite else { return }
+    if fragments.count >= 48 { fragments.removeFirst().body.removeFromParent() }
+    let body = ModelEntity()
+    stage.addChild(body)
+    body.setPosition(center,relativeTo:nil)
+    body.setOrientation(part.orientation(relativeTo:nil),relativeTo:nil)
+    body.addChild(part,preservingWorldTransform:true)
+    let shape = ShapeResource.generateBox(size:simd_max(size,SIMD3(repeating:0.001)))
+    ensureFloor(on:stage)
+    body.collision = CollisionComponent(shapes:[shape],filter:CollisionFilter(group:fragmentGroup,mask:floorGroup))
+    let mass: Float = 0.012
+    body.physicsBody = PhysicsBodyComponent(shapes:[shape],mass:mass,mode:.dynamic)
+    let delta = center-hit
+    let radial = delta / max(0.001,simd_length(delta))
+    body.physicsMotion = PhysicsMotionComponent(linearVelocity:.zero,angularVelocity:[radial.z*9,4,-radial.x*9])
+    body.applyLinearImpulse((radial*0.32 + [0,lift,0])*mass,relativeTo:nil)
+    fragments.append(Fragment(body:body,born:CACurrentMediaTime()))
+  }
+
+  func tick(time: Double, onHit: (Int?,SIMD3<Float>)->Void) {
+    if let shot = projectile {
+      let t = Float(min(1,max(0,(time-shot.born)/shot.duration)))
+      shot.entity.setPosition(shot.start+(shot.end-shot.start)*t,relativeTo:nil)
+      if t >= 1 {
+        projectile = nil
+        shot.entity.removeFromParent()
+        onHit(shot.target,shot.end)
+      }
+    }
+    bursts.removeAll { burst in
+      let age = Float(max(0,time-burst.born))
+      if age > 0.72 { burst.root.removeFromParent(); return true }
+      for (i,child) in burst.root.children.enumerated() {
+        if i == 0 { child.isEnabled = age < 0.09 }
+        else {
+          child.position.y = Float(i)*0.003 + age*0.07
+          child.scale = SIMD3(repeating:0.004+0.011*sin(age*4.36))
+        }
+      }
+      return false
+    }
+    fragments.removeAll { piece in
+      let age = time-piece.born
+      if age >= 6.6 { piece.body.removeFromParent(); return true }
+      if age > 6 {
+        let opacity = Float((6.6-age)/0.6)
+        if #available(iOS 18.0, *) {
+          piece.body.components.set(OpacityComponent(opacity:opacity))
+        } else {
+          func fade(_ entity: Entity) {
+            if let model = entity as? ModelEntity, let materials = model.model?.materials {
+              model.model?.materials = materials.map { source -> RealityKit.Material in
+                var material = (source as? PhysicallyBasedMaterial) ?? PhysicallyBasedMaterial()
+                material.blending = .transparent(opacity:.init(floatLiteral:opacity))
+                return material
+              }
+            }
+            for child in entity.children { fade(child) }
+          }
+          fade(piece.body)
+        }
+      }
+      return false
+    }
+    if fragments.isEmpty {
+      floor?.removeFromParent()
+      floor = nil
+    }
+  }
+}

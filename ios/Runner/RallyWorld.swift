@@ -15,7 +15,16 @@ struct RallyGameWorld {
 struct RallyCarDamage {
   private(set) var percent = 0
   private var lastHit: TimeInterval = -.infinity
-  var smokeLevel: Int { min(2, percent * 3 / 100) }
+  var health: Int { 100 - percent }
+  var bodyState: String { health < 30 ? "wreck" : health < 70 ? "dented" : "intact" }
+  var smokeLevel: Int { health < 20 ? 2 : health < 40 ? 1 : 0 }
+  static let detachmentSpeed: Float = 0.48
+  static let demolitionSpeed: Float = 0.70
+
+  mutating func impact(speed: Float, at time: TimeInterval) -> Bool {
+    guard speed.isFinite, speed > 0.025, time.isFinite else { return false }
+    return hit(at:time,amount:max(1,Int((min(speed,1.5)*68).rounded())))
+  }
 
   mutating func hit(at time: TimeInterval, amount: Int = 17) -> Bool {
     guard percent < 100, time - lastHit >= 0.65 else { return false }
