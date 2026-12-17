@@ -48,7 +48,44 @@ struct RallyVehicleVisual {
     min(requested,0.49*min(size.x,min(size.y,size.z)))
   }
 
+  private static func module(_ profile: String, _ part: String) -> Entity? {
+    guard let url = Bundle.main.url(forResource:"Car_"+profile+"_"+part,withExtension:"usdz",subdirectory:"RallyAssets"),
+          let model = try? Entity.load(contentsOf:url) else { return nil }
+    model.name = part
+    return model
+  }
+
+  static func installBody(on root: Entity, profile: String) -> Bool {
+    guard let body = module(profile,"intact"), let hood = module(profile,"hood"),
+          let bumper = module(profile,"bumper") else { return false }
+    body.name = "car_intact"
+    root.addChild(body)
+    root.addChild(hood)
+    root.addChild(bumper)
+    return true
+  }
+
+  func showDamage(_ damage: RallyCarDamage, profile: String) {
+    let name = "car_"+damage.bodyState
+    guard let old = root.children.first(where:{ $0.name.hasPrefix("car_") }),
+          old.name != name, let next = Self.module(profile,damage.bodyState) else { return }
+    next.name = name
+    root.addChild(next)
+    old.removeFromParent()
+    if let hood = root.children.first(where:{ $0.name == "hood" }) {
+      hood.position.z = damage.bodyState == "wreck" ? -0.15 : -0.055
+      hood.position.y = 0.015
+    }
+    root.children.first(where:{ $0.name == "bumper" })?.position.z = damage.bodyState == "wreck" ? -0.19 : -0.075
+  }
+
   static func build(profile: String) -> Self {
+    let root = Entity()
+    if !installBody(on:root,profile:profile) { return legacyVehicle(profile:profile) }
+    return withWheels(root,expedition:profile == "offroad")
+  }
+
+  private static func legacyVehicle(profile: String) -> Self {
     let root = Entity()
     let van = profile == "compact"
     let expedition = profile == "offroad"
@@ -127,6 +164,10 @@ struct RallyVehicleVisual {
       body.name = "camper shell"
       root.addChild(body)
     }
+    return withWheels(root,expedition:expedition)
+  }
+
+  private static func withWheels(_ root: Entity, expedition: Bool) -> Self {
     let wheel = makeWheel(width: expedition ? 0.127 : 0.086, offroad: expedition)
     // Match Jolt's axle centres and tyre radius at the nominal 1.0 model length.
     let positions: [SIMD3<Float>] = [
@@ -182,6 +223,9 @@ struct RallyVehicleVisual {
         wheel.transform.matrix = local
       }
       wheel.name = wheelNames[index]
+    }
+    if let old = shell.findEntity(named:"Body"), installBody(on:shell,profile:model.rawValue) {
+      old.removeFromParent()
     }
     return shell
   }

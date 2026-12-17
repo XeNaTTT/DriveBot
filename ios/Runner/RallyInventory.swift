@@ -2,9 +2,9 @@ import RealityKit
 import UIKit
 
 enum RallyItem: Int, CaseIterable {
-  case nos, sword, blaster, wings
-  var symbol: String { ["bolt.fill","sparkles","scope","wind"][rawValue] }
-  var title: String { ["NOS-Booster", "Laserschwert", "Virtuelles Gewehr", "Cessna-Tragflächen"][rawValue] }
+  case nos, sword, blaster, wings, rocket
+  var symbol: String { ["bolt.fill","sparkles","scope","wind","flame.fill"][rawValue] }
+  var title: String { ["NOS-Booster", "Laserschwert", "Virtuelles Gewehr", "Cessna-Tragflächen","Raketenwerfer"][rawValue] }
   @MainActor func model() -> Entity? {
     guard let url = Bundle.main.url(forResource: "Item" + String(rawValue), withExtension: "usdz", subdirectory: "RallyAssets"),
           let model = try? Entity.load(contentsOf: url) else { return nil }
@@ -50,7 +50,7 @@ struct RallyInventory {
     if collected.contains(.nos), installed.insert(.nos).inserted { remaining = 10 }
     if collected.contains(.wings), installed.insert(.wings).inserted { wings = true }
     if held == .nos || held == .wings {
-      held = collected.contains(.sword) ? .sword : collected.contains(.blaster) ? .blaster : nil
+      held = weapons.first
     }
     stopBoost()
   }
@@ -75,8 +75,14 @@ struct RallyInventory {
 
   func shouldGlide(groundedWheels: Int) -> Bool { wings && groundedWheels == 0 }
 
+  var weapons: [RallyItem] {
+    [RallyItem.sword,.blaster,.rocket].filter { collected.contains($0) }
+  }
+
   mutating func cycle() {
-    guard collected.contains(.sword), collected.contains(.blaster) else { return }
-    held = held == .sword ? .blaster : .sword
+    let available = weapons
+    guard !available.isEmpty else { return }
+    let previous = held.flatMap { available.firstIndex(of:$0) } ?? -1
+    held = available[(previous+1) % available.count]
   }
 }

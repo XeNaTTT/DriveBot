@@ -1,4 +1,5 @@
 #include <Jolt/Jolt.h>
+#include <mutex>
 #include "RallyTires.h"
 #import "DriveBotJolt.h"
 #import <os/log.h>
@@ -30,7 +31,10 @@ NSString *const DBJoltErrorDomain = @"de.drivebot.jolt";
 class ChassisImpacts final : public ContactListener {
  public:
   std::atomic<uint32_t> player{BodyID::cInvalidBodyID};
-  std::atomic<bool> hit{false};
+  std::mutex lock;
+  float speed = 0;
+  simd_float3 point{};
+  BodyID other;
   struct Support {
     std::atomic<uint32_t> chassis{BodyID::cInvalidBodyID};
     std::atomic<uint32_t> surface{BodyID::cInvalidBodyID};
@@ -53,7 +57,14 @@ class ChassisImpacts final : public ContactListener {
     if (a.GetID().GetIndexAndSequenceNumber() != id && b.GetID().GetIndexAndSequenceNumber() != id) return;
     if (std::abs(m.mWorldSpaceNormal.GetY()) > .65f) return;
     float closing = (a.GetLinearVelocity() - b.GetLinearVelocity()).Dot(m.mWorldSpaceNormal);
-    if (closing > .025f) hit.store(true);
+    if (!std::isfinite(closing) || closing <= .025f || m.mRelativeContactPointsOn1.empty()) return;
+    const auto contact = m.GetWorldSpaceContactPointOn1(0);
+    if (!std::isfinite(contact.GetX()) || !std::isfinite(contact.GetY()) || !std::isfinite(contact.GetZ())) return;
+    std::lock_guard<std::mutex> guard(lock);
+    if (closing <= speed) return;
+    speed = closing;
+    point = simd_make_float3(contact.GetX(), contact.GetY(), contact.GetZ());
+    other = a.GetID().GetIndexAndSequenceNumber() == id ? b.GetID() : a.GetID();
   }
 };
 
@@ -401,7 +412,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   _vehicleMass = profile.mass;
   _wingsInstalled = NO;
   _baseTorque = profile.torque;
-  _impacts.hit.store(false); _accumulator = 0; _paused = YES;
+  _impacts.speed = 0; _accumulator = 0; _paused = YES;
   return YES;
 }
 - (void)setThrottle:(float)t brake:(float)b steering:(float)s {
@@ -709,7 +720,18 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.vehicleCount = 1 + _opponents.size();
   state.floorCount = _floorCount; state.actorCount = _actorCount;
   state.bodyCount = _physics->GetNumBodies();
-  state.collided = _impacts.hit.exchange(false);
+  // Update has joined all worker callbacks. Consume one strongest contact per batch.
+  state.impactSpeed = _impacts.speed;
+  state.collided = _impacts.speed > 0;
+  if (state.collided) {
+    state.impactPoint = _impacts.point;
+    for (const auto &entry : _meshes) {
+      if (entry.second != _impacts.other) continue;
+      state.impactCollider = [NSString stringWithUTF8String:entry.first.c_str()];
+      break;
+    }
+    _impacts.speed = 0;
+  }
   NSMutableArray<DBJoltTransform *> *wheelTransforms = [NSMutableArray arrayWithCapacity:4];
   if (wheelTransforms == nil)
     return failure(kBridgeFailed, @"Der Ergebniscontainer für Räder konnte nicht erstellt werden.");

@@ -93,12 +93,86 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(damage.hit(at: 0))
     XCTAssertFalse(damage.hit(at: 0.1))
     XCTAssertEqual(damage.smokeLevel, 0)
-    for (second, expectedSmoke) in [1, 1, 2, 2, 2].enumerated() {
+    for (second, expectedSmoke) in [0, 0, 1, 2, 2].enumerated() {
       XCTAssertTrue(damage.hit(at: Double(second + 1)))
       XCTAssertEqual(damage.smokeLevel, expectedSmoke)
     }
     XCTAssertEqual(damage.percent, 100)
     XCTAssertFalse(damage.hit(at: 10))
+  }
+
+  func testImpactSpeedAndExactHealthBoundaries() {
+    var slow = RallyCarDamage(), fast = RallyCarDamage()
+    XCTAssertFalse(slow.impact(speed:.nan,at:0))
+    XCTAssertFalse(slow.impact(speed:.infinity,at:0))
+    XCTAssertTrue(slow.impact(speed:0.1,at:1))
+    XCTAssertTrue(fast.impact(speed:0.8,at:1))
+    XCTAssertGreaterThan(fast.percent,slow.percent)
+    var d = RallyCarDamage()
+    for (time,amount) in [30,1,29,1,9,1].enumerated() {
+      XCTAssertTrue(d.hit(at:Double(time),amount:amount))
+      XCTAssertEqual(d.bodyState,["intact","dented","dented","dented","dented","wreck"][time])
+      XCTAssertEqual(d.smokeLevel,time < 3 ? 0 : 1)
+    }
+  }
+
+  @MainActor func testLauncherPickupCyclesAndSurvivesTransfer() {
+    var bag = RallyInventory()
+    XCTAssertNotNil(RallyItem.rocket.model())
+    XCTAssertTrue(bag.pick(.blaster))
+    XCTAssertTrue(bag.pick(.rocket))
+    XCTAssertFalse(bag.pick(.rocket))
+    bag.enterVehicle()
+    XCTAssertEqual(bag.held,.rocket)
+    bag.cycle()
+    XCTAssertEqual(bag.held,.blaster)
+    bag.cycle()
+    XCTAssertEqual(bag.held,.rocket)
+  }
+
+  @MainActor func testRocketHasOneImpactAndResetCancelsFlight() {
+    let effects = RallyDestruction(), stage = Entity()
+    let destination = SIMD3<Float>(0,0,1)
+    effects.launch(from:.zero,to:destination,target:5,stage:stage)
+    effects.launch(from:.zero,to:destination,target:6,stage:stage)
+    XCTAssertEqual(stage.children.count,1)
+    var hits = 0
+    effects.tick(time:CACurrentMediaTime()+2) { target,point in
+      XCTAssertEqual(target,5)
+      XCTAssertEqual(point,destination)
+      hits += 1
+    }
+    XCTAssertEqual(hits,1)
+    XCTAssertTrue(stage.children.isEmpty)
+    effects.reset()
+    effects.launch(from:.zero,to:destination,target:7,stage:stage)
+    effects.reset()
+    effects.tick(time:CACurrentMediaTime()+3) { _,_ in XCTFail() }
+    XCTAssertTrue(stage.children.isEmpty)
+  }
+
+  @MainActor func testDemolitionSurvivesStreamingAndPreservesRewardShop() throws {
+    let district = RallyDistrict(), effects = RallyDestruction()
+    let view = ARView(frame:.zero,cameraMode:.nonAR,automaticallyConfigureSession:false)
+    let stage = AnchorEntity(world:SIMD3<Float>.zero)
+    view.scene.addAnchor(stage)
+    var lengths: [Int] = []
+    let install: (UUID,[SIMD3<Float>],[UInt32])->Void = { _,_,i in lengths.append(i.count) }
+    XCTAssertTrue(district.addLot(center:.zero,angle:0,district:0,kind:0,item:.rocket,in:view,install:install))
+    let point = try XCTUnwrap(district.buildings.last?.center)
+    let id = try XCTUnwrap(district.colliderIDs.first)
+    let index = try XCTUnwrap(district.contactBox(collider:id,point:point))
+    XCTAssertEqual(district.rocketTarget(origin:point-[0,0,0.12],direction:[0,0,1],range:1).0,index)
+    XCTAssertTrue(district.demolish(index,at:point,stage:stage,effects:effects,install:install,unload:{ _ in }))
+    XCTAssertEqual(lengths,[72,36])
+    XCTAssertEqual(stage.children.filter { ($0 as? ModelEntity)?.physicsBody?.mode == .dynamic }.count,12)
+    district.updateScenery(camera:[8,0,0],time:1)
+    district.updateScenery(camera:.zero,time:2)
+    XCTAssertEqual(district.buildings.count,1)
+    XCTAssertEqual(district.reward(0),.rocket)
+    XCTAssertFalse(district.demolish(0,at:point,stage:stage,effects:effects,install:install,unload:{ _ in }))
+    effects.tick(time:CACurrentMediaTime()+7) { _,_ in XCTFail() }
+    XCTAssertTrue(stage.children.isEmpty)
   }
 
   func testTrafficStopsAndRestartsWithoutSpeedJumps() {
@@ -303,7 +377,7 @@ class RunnerTests: XCTestCase {
   }
 
   @MainActor func testBundledArtLoadsWithPositiveBounds() throws {
-    for name in ["compact","sport","offroad","RallyPilot","Shop0","Shop1","Shop2","Shop3","Item0","Item1","Item2","Item3"] {
+    for name in ["compact","sport","offroad","RallyPilot","Shop0","Shop1","Shop2","Shop3","Item0","Item1","Item2","Item3","Item4"] {
       let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "RallyAssets"))
       let entity = try Entity.load(contentsOf: url)
       XCTAssertGreaterThan(entity.visualBounds(relativeTo: entity).extents.y, 0, name)
@@ -315,7 +389,7 @@ class RunnerTests: XCTestCase {
     for model in StreetModel.allCases {
       let a = RallyVehicleVisual.street(model,cache:&cache)
       let b = RallyVehicleVisual.street(model,cache:&cache)
-      XCTAssertNotNil(a.root.findEntity(named:"Body"),model.rawValue)
+      XCTAssertNotNil(a.root.findEntity(named:"car_intact"),model.rawValue)
       XCTAssertEqual(a.wheels.count,4)
       XCTAssertEqual(a.root.scale.x,model.length,accuracy:0.00001)
       for (i,wheel) in a.wheels.enumerated() {
@@ -564,9 +638,9 @@ class RunnerTests: XCTestCase {
   @MainActor
   func testRallyVehicleVisualsHaveDistinctBodiesAndFourWheelPivots() {
     let variants = [
-      ("compact", "camper shell"),
-      ("sport", "overcab berth"),
-      ("offroad", "roof rack crossbar"),
+      ("compact", "car_intact"),
+      ("sport", "hood"),
+      ("offroad", "bumper"),
     ]
     for (profile, feature) in variants {
       let visual = RallyVehicleVisual.build(profile: profile)

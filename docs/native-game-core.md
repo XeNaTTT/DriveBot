@@ -76,3 +76,15 @@ Die 20 zusätzlichen Modelle belegen zusammen 2.377.742 Bytes auf Datenträger. 
 5. Unter Speicherdruck reduzierte Partikel, verzögerte Generierung und weiter funktionierende Kollisionen, Renngegner und Tore beobachten. Nach Neustart den persistenten Bericht und später verfügbare MetricKit-Payloads mit dem richtigen Build korrelieren. Gemessene Gerätegrenzen nach Geräteklasse dokumentieren.
 
 ARKit-Verfolgung, RealityKit-Rendering, Metal-Residenz, iOS-Build und Langzeitstabilität sind hier offen. Für FPS, Energieverbrauch und Speichertrend liegt kein Vorher/Nachher-Gerätemesspaar vor.
+
+## Raketenwerfer und Schaden
+
+Der fünfte erzeugte Sammelladen trägt das Schild ROCKET CLUB und verwendet die Ladenhülle von Shop2. Nach dem Besuch hält die Figur den Raketenwerfer (Item4). Zu Fuß wechselt die Pfeiltaste zwischen eingesammelten Waffen. Die Flammentaste feuert in Blickrichtung der Figur. Es gibt keine Munitionsgrenze. Ein Projektil gleichzeitig, mindestens 0,85 s Abstand, Reichweite 2 AR-Meter. Die Flugbahn endet am nächsten Gebäudekasten oder einer erkannten vertikalen AR-Ebene. Freie AR-Dreiecke und NPCs sind keine Raketenziele.
+
+Jolt meldet den stärksten seitlichen Chassiskontakt eines Simulationspakets. Die normale Annäherungsgeschwindigkeit in AR-m/s bestimmt den Schaden (68 Punkte pro m/s, 0,65 s Trefferpause). Unter 70 Health folgt dented, unter 40 Rauch und unter 30 wreck. Ab 0,48 m/s lösen sich Haube und Stoßstange. Ab 0,70 m/s kann der Wagen ein Wohnhaus zerstören. Diese Startwerte brauchen eine Abstimmung auf dem iPhone.
+
+RallyDistrict hält die ursprünglichen Kastenindizes über das Streaming stabil. Nach einem Treffer entfernt es zerstörte Häuser aus Navigation und Jolt-Kollision bis zum Sitzungsreset. Die fünf Sammelläden bleiben zugänglich. RallyDestruction verwaltet maximal 48 kosmetische RealityKit-Körper und drei Explosionswolken. Eine gemeinsame Hilfsfläche auf Platzierungshöhe fängt Trümmer auf. Sie bildet keine Treppen oder weiteren Stockwerke ab. Nach sechs Sekunden beginnt das Ausblenden über 0,6 s. Bei Überlastung können ältere Teile früher verschwinden.
+
+Nach der Basisgenerierung mit build_sculta_assets.py immer auch python ios/scripts/build_damage_assets.py <Ausgabeordner> ausführen. Sculta erzeugt Grundmodelle und Schnittkörper. Der Python-Export verformt die Karosserien und gruppiert dieselben Hausdreiecke in ein intaktes Mesh oder zwölf benannte Shard-Objekte. Im App-Bundle behalten intakte Häuser ihren bisherigen Namen ohne Suffix. Die Räder bleiben separate bewegliche Teile im Spiel.
+
+Auf dem iPhone alle fünf Läden besuchen, Waffen wechseln, nach Fahrzeugübernahme erneut schießen und die Treffer an gedrehten Häusern prüfen. Bei schnellen Kollisionen Haptik, Rauch, Trümmer, Bodenhöhe und den 0,2-s-Bildimpuls kontrollieren. Nach 6,6 s sowie nach Speicherwarnung und Neustart die Zahl der Effektkörper prüfen. Ladezeit der USDZ-Dateien beim ersten Einschlag in Instruments messen.

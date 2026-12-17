@@ -31,6 +31,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) float appliedBrake;
 @property(nonatomic) float appliedSteering;
 @property(nonatomic) BOOL collided;
+@property(nonatomic) float impactSpeed;
+@property(nonatomic) simd_float3 impactPoint;
+@property(nonatomic, copy, nullable) NSString *impactCollider;
 @property(nonatomic, copy) NSString *operation;
 @property(nonatomic) NSInteger simulationStep;
 @property(nonatomic) NSUInteger bodyCount;

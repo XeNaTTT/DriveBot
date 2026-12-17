@@ -89,7 +89,7 @@ def palette(stage, directory, colors, vehicle):
     return mat, coords
 
 
-def bake(glb, destination, vehicle):
+def bake(glb, destination, vehicle, geometry=None):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         stage = Usd.Stage.CreateNew(str(directory/"model.usdc"))
@@ -98,7 +98,7 @@ def bake(glb, destination, vehicle):
         UsdGeom.SetStageMetersPerUnit(stage,1)
         parts = defaultdict(list)
         colors = set()
-        for group, points, normals, indices, color in read_scene(glb):
+        for group, points, normals, indices, color in (geometry or read_scene(glb)):
             parts[group].append((points,normals,indices,color))
             colors.add(color)
         mat, coords = palette(stage,directory,colors,vehicle)
