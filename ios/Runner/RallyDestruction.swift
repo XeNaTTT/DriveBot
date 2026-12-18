@@ -158,3 +158,83 @@ final class RallyDestruction {
     }
   }
 }
+
+@MainActor
+enum RallyArrival {
+  static func fade(_ entity: Entity) {
+    guard !UIAccessibility.isReduceMotionEnabled else { return }
+    if #available(iOS 18.0, *) {
+      entity.components.set(OpacityComponent(opacity:0))
+      Task { @MainActor [weak entity] in
+        for i in 1...14 {
+          try? await Task.sleep(nanoseconds:25_000_000)
+          guard let entity else { return }
+          entity.components.set(OpacityComponent(opacity:Float(i)/14))
+        }
+        entity?.components.remove(OpacityComponent.self)
+      }
+    } else {
+      fadeMaterials(entity)
+    }
+  }
+
+  private static func fadeMaterials(_ entity: Entity) {
+    if let model = entity as? ModelEntity, let originals = model.model?.materials,
+       originals.contains(where:{ $0 is PhysicallyBasedMaterial }) {
+      Task { @MainActor [weak model] in
+        for i in 0..<8 {
+          guard let model else { return }
+          model.model?.materials = originals.map { source -> RealityKit.Material in
+            guard var material = source as? PhysicallyBasedMaterial else { return source }
+            material.blending = .transparent(opacity:.init(floatLiteral:Float(i)/8))
+            return material
+          }
+          try? await Task.sleep(nanoseconds:40_000_000)
+        }
+        model?.model?.materials = originals
+      }
+    }
+    for child in entity.children { fadeMaterials(child) }
+  }
+}
+
+@preconcurrency @MainActor
+final class RallyCashDrops {
+  private var bills: [Entity] = []
+  private lazy var note: Entity = {
+    let paper = ModelEntity(mesh:.generateBox(size:[0.010,0.005,0.0005]),
+                            materials:[UnlitMaterial(color:.systemGreen)])
+    let band = ModelEntity(mesh:.generateBox(size:[0.002,0.0051,0.0006]),
+                           materials:[UnlitMaterial(color:.yellow)])
+    paper.addChild(band)
+    return paper
+  }()
+
+  func scatter(at p: SIMD3<Float>, stage: Entity) {
+    for x: Float in [-0.012,0,0.012] {
+      if bills.count >= 48 { bills.removeFirst().removeFromParent() }
+      let bill = note.clone(recursive:true)
+      stage.addChild(bill)
+      bill.setPosition(p+[x,0.008,0],relativeTo:nil)
+      bills.append(bill)
+    }
+  }
+
+  func tick(time: Double, walker: SIMD3<Float>?) -> Int {
+    let count = bills.count
+    let spin = simd_quatf(angle:Float(time.truncatingRemainder(dividingBy:Double.pi))*2,axis:[0,1,0])
+    let tilt = simd_quatf(angle:-0.65,axis:[1,0,0])
+    bills.removeAll { bill in
+      bill.orientation = spin * tilt
+      guard let walker, simd_distance(walker,bill.position(relativeTo:nil)) < 0.021 else { return false }
+      bill.removeFromParent()
+      return true
+    }
+    return count - bills.count
+  }
+
+  func reset() {
+    bills.forEach { $0.removeFromParent() }
+    bills.removeAll()
+  }
+}

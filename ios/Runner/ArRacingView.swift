@@ -40,6 +40,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let message = UILabel()
   private let speed = UILabel()
   private let raceEvents: FlutterMethodChannel
+  private lazy var drops = MainActor.assumeIsolated { RallyCashDrops() }
+  private var arrivalTime: Double?
   private lazy var destruction = MainActor.assumeIsolated { RallyDestruction() }
   private var smokePool: [ModelEntity] = []
   private lazy var smokeMesh = MeshResource.generateSphere(radius:1)
@@ -267,6 +269,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     speed.textColor = .white
     speed.text = "0.0 m/s"
     speed.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+    speed.adjustsFontSizeToFitWidth = true
+    speed.minimumScaleFactor = 0.7
     speed.numberOfLines = 2
     speed.adjustsFontSizeToFitWidth = true
     speed.textAlignment = .center
@@ -453,10 +457,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     throttleButton.isHidden = !playing || mode != .driving
     brakeButton.isHidden = throttleButton.isHidden
     steeringPad.isHidden = !playing || mode != .onFoot
+    let sword = world.inventory.held == .sword
     let rocket = world.inventory.held == .rocket
-    equipmentButton.isHidden = !playing || mode != .onFoot || (!rocket && world.inventory.held != .blaster)
-    equipmentButton.setImage(UIImage(systemName:rocket ? "flame.fill" : "scope"),for:.normal)
-    equipmentButton.accessibilityLabel = rocket ? "Rakete abfeuern" : "Energieimpuls"
+    equipmentButton.isHidden = !playing || mode != .onFoot || (!sword && !rocket && world.inventory.held != .blaster)
+    equipmentButton.setImage(UIImage(systemName:rocket ? "flame.fill" : sword ? "bolt.fill" : "scope"),for:.normal)
+    equipmentButton.accessibilityLabel = rocket ? "Rakete abfeuern" : sword ? "Schlagen" : "Energieimpuls"
     cycleButton.isHidden = !playing || mode != .onFoot || world.inventory.weapons.count < 2
     boostButton.isHidden = !playing || mode != .driving || world.inventory.remaining <= 0
     speed.accessibilityValue = world.inventory.wings ? "Glider Wings installiert" : nil
@@ -476,10 +481,14 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     interaction.alpha = interaction.isEnabled ? 1 : 0.45
     for arrow in walkingArrows { arrow.isHidden = mode != .onFoot }
     steeringPad.accessibilityLabel = "Gehen"
-    interaction.setTitle(mode == .onFoot ? (canUseShop ? "Betreten" : nearbyCar != nil ? "Fahrzeug übernehmen" : "Einsteigen") : "Aussteigen", for: .normal)
+    var shopTitle = "Betreten"
+    if let shop, let item = district.reward(shop), !world.inventory.collected.contains(item) {
+      shopTitle = "Kaufen $"+String(item.price)
+    }
+    interaction.setTitle(mode == .onFoot ? (canUseShop ? shopTitle : nearbyCar != nil ? "Fahrzeug übernehmen" : "Einsteigen") : "Aussteigen", for: .normal)
 
-    if mode != .driving { speed.text = "ZU FUSS" }
-    else if phase == .ready && lastSpeed.isFinite { speed.text = String(format: "%.2f m/s", lastSpeed) + "\n" + damageText }
+    if mode != .driving { speed.text = "$"+String(world.inventory.cash)+"\n"+(world.inventory.held?.title ?? "Zu Fuß") }
+    else if mode == .driving && phase == .ready && lastSpeed.isFinite { speed.text = String(format: "%.2f m/s", lastSpeed) + "\n" + damageText }
     scanButton.isHidden = phase == .building || phase == .placing
     resetButton.isHidden = phase != .ready && !physicsFailed
     diagnosisButton.isHidden = !settingsPanel.isHidden || (!physicsFailed && previousPlacement == nil)
@@ -539,6 +548,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     anchor.addChild(pose)
     arView.scene.addAnchor(anchor)
     carAnchor = anchor
+    if !UIAccessibility.isReduceMotionEnabled { arrivalTime = CACurrentMediaTime() }
     vehiclePose = pose
     vehicleVisualRoot = visualRoot
     let original = StreetCar(pose: pose, visual: vehicle, model: nil, profile: profile, floorY: p.y)
@@ -643,7 +653,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     displacedDriver?.root.removeFromParent()
     displacedDriver = nil
     preparingSwitch = false
-    world.inventory = RallyInventory()
+    world.inventory = RallyInventory.starter()
+    drops.reset()
+    arrivalTime = nil
     placementGeneration += 1
     avatar?.root.removeFromParent()
     avatar = nil
@@ -886,7 +898,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @MainActor @objc private func firePulse() {
-    guard mode == .onFoot, (world.inventory.held == .blaster || world.inventory.held == .rocket), phase == .ready, settingsPanel.isHidden,
+    guard mode == .onFoot, (world.inventory.held == .sword || world.inventory.held == .blaster || world.inventory.held == .rocket), phase == .ready, settingsPanel.isHidden,
           let avatar, let prop = avatar.root.findEntity(named: "held item"),
           let stage = carAnchor, pulseEffects.acceptShot(at: CACurrentMediaTime()) else { return }
     let emitter = prop.findEntity(named: "Silhouette") ?? prop
@@ -895,19 +907,53 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let facing = avatar.root.transformMatrix(relativeTo: nil).columns.2
     guard let heading = RallyPulseEffects.heading([facing.x,facing.y,facing.z]),
           [origin.x,origin.y,origin.z].allSatisfy({ $0.isFinite }) else { return }
+    let sword = world.inventory.held == .sword
+    let start = sword ? avatar.root.position(relativeTo:nil)+[0,0.009,0] : origin
+    let range: Float = sword ? 0.032 : 2
+    let query = ARRaycastQuery(origin:start,direction:heading,allowing:.existingPlaneGeometry,alignment:.vertical)
+    let limit = arView.session.raycast(query).first.map { hit -> Float in
+      let p = hit.worldTransform.columns.3
+      return min(range,simd_distance(start,[p.x,p.y,p.z]))
+    } ?? range
+    let (target,distance) = district.rocketTarget(origin:start,direction:heading,range:limit)
+    let npc = district.fleet.target(from:start,heading:heading,range:distance)
+    let travel = npc?.1 ?? distance
     if world.inventory.held == .rocket {
-      let query = ARRaycastQuery(origin:origin,direction:heading,allowing:.existingPlaneGeometry,alignment:.vertical)
-      let limit = arView.session.raycast(query).first.map { hit -> Float in
-        let p = hit.worldTransform.columns.3
-        return min(2,simd_distance(origin,[p.x,p.y,p.z]))
-      } ?? 2
-      let (target,distance) = district.rocketTarget(origin:origin,direction:heading,range:limit)
-      destruction.launch(from:origin,to:origin+heading*distance,target:target,stage:stage)
+      destruction.launch(from:start,to:start+heading*travel,target:npc == nil ? target : nil,stage:stage)
       return
     }
+    if sword {
+      let rest = Transform(scale:prop.scale,rotation:simd_quatf(angle:0,axis:[1,0,0]),translation:.zero)
+      var sweep = rest
+      sweep.rotation = simd_quatf(angle:-1.3,axis:[1,0,0])
+      prop.move(to:sweep,relativeTo:prop.parent,duration:0.09)
+      DispatchQueue.main.asyncAfter(deadline:.now()+0.09) { [weak prop] in
+        guard let prop else { return }
+        prop.move(to:rest,relativeTo:prop.parent,duration:0.12)
+      }
+    }
     play("pulse")
-    pulseEffects.emit(from: origin, heading: heading, stage: stage, session: arView.session)
+    pulseEffects.emit(from:start,heading:heading,stage:stage,session:arView.session,range:travel)
+    if let (car,_) = npc {
+      strike(car,damage:sword ? 50 : 34,stage:stage)
+    }
   }
+
+  @MainActor private func strike(_ car: StreetCar, damage: Int, stage: Entity) {
+    guard car.canBeHit, car.damage.hit(at:CACurrentMediaTime(),amount:damage,cooldown:damage == 100 ? 0 : 0.09) else { return }
+    if car.damage.health > 0 {
+      car.visual.showDamage(car.damage,profile:car.profile)
+      return
+    }
+    let p = car.position
+    district.fleet.destroy(car)
+    physics.removeStaticMesh(car.id)
+    if nearbyCar === car { nearbyCar = nil }
+    if damage < 100 { destruction.explode(at:p,stage:stage,view:arView) }
+    drops.scatter(at:[p.x,car.floorY,p.z],stage:stage)
+    updateMessage()
+  }
+
   @MainActor @objc private func toggleBoost() {
     guard phase == .ready, mode == .driving, world.inventory.remaining > 0 else { return }
     if world.inventory.boosting { world.inventory.stopBoost() } else { world.inventory.boosting = true }
@@ -962,6 +1008,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         let position = avatar.root.position(relativeTo: nil)
         if let shop = district.entry(at: position),
            let route = district.visit(shop, from: position, now: CACurrentMediaTime()) {
+          if let item = district.reward(shop), !world.inventory.collected.contains(item),
+             world.inventory.cash < item.price {
+            message.text = item.title + " · Es fehlen $" + String(item.price-world.inventory.cash)
+            message.isHidden = false
+            return
+          }
           releaseInputs()
           visit = route
           mode = .visiting
@@ -1119,11 +1171,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       if step.done {
         visit = nil
         mode = .onFoot
-        let safeExit = walkingSurface.position(route.exit, from: route.start, vehiclePose: vehiclePose,
-          hasSceneReconstruction: hasSceneReconstruction) ?? route.start
+        let safeExit = district.exitPosition(route) { p in
+          walkingSurface.position(p,from:route.start,vehiclePose:vehiclePose,
+                                  hasSceneReconstruction:hasSceneReconstruction)
+        }
         avatar.root.setPosition(safeExit, relativeTo: nil)
         district.finish(route.index)
-        if let item = district.reward(route.index), world.inventory.pick(item) {
+        if let item = district.reward(route.index), world.inventory.purchase(item) {
           equip(avatar)
           play("pickup")
           updateMessage()
@@ -1206,7 +1260,23 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       diagnosticFrames += 1
     } else { previousCPU = rrProcessCPUSeconds() }
     previousFrameStamp = link.timestamp
+    if let born = arrivalTime, let visual = vehicleVisualRoot {
+      let t = Float(max(0,min(1,(link.timestamp-born)/0.42)))
+      visual.position.y = 0.024 * sin(t * .pi) * (1-t)
+      if t >= 1 { visual.position.y = 0; arrivalTime = nil }
+    }
+    let collected = drops.tick(time:link.timestamp,walker:mode == .onFoot ? avatar?.root.position(relativeTo:nil) : nil)
+    if collected > 0 {
+      for _ in 0..<collected { world.inventory.collectBill() }
+      play("pickup")
+      updateMessage()
+    }
     destruction.tick(time:link.timestamp) { target,point in
+      if let stage = self.carAnchor {
+        for car in self.district.fleet.cars where car.canBeHit && simd_distance(car.position,point) < 0.047 {
+          self.strike(car,damage:100,stage:stage)
+        }
+      }
       self.blast(target,at:point)
     }
     let plan = rrPlanFrame(&gameLoop,link.timestamp)
@@ -1263,7 +1333,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                      throttleButton, brakeButton, boostButton, equipmentButton, cycleButton,
                      steeringPad, speed, message, inputDiagnostics])
       } else { directionHUD.hide() }
-      if phase == .ready && lastSpeed.isFinite {
+      if mode == .driving && phase == .ready && lastSpeed.isFinite {
         speed.text = (world.inventory.wings ? "◇ " : "") + String(format:"%.2f m/s",lastSpeed) + "\n" + damageText
       }
     }

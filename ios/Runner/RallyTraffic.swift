@@ -1,3 +1,4 @@
+import QuartzCore
 import ARKit
 import RealityKit
 
@@ -43,6 +44,9 @@ final class StreetCar {
   var floorY: Float
   var damage = RallyCarDamage()
   var gear = RallyInstalledGear()
+  var canBeHit: Bool {
+    model != nil && departed == nil && (control == .parked || control == .waiting || control == .driving)
+  }
   var position: SIMD3<Float> { pose.position(relativeTo: nil) }
   var yaw: Float {
     let forward = pose.orientation(relativeTo: nil).act(SIMD3<Float>(0,0,1))
@@ -78,6 +82,48 @@ final class RallyTraffic {
   private let probe = ShapeResource.generateBox(size: [0.021,0.011,0.035])
 
 
+  func target(from origin: SIMD3<Float>, heading: SIMD3<Float>, range: Float) -> (StreetCar,Float)? {
+    var closest: (StreetCar,Float)?
+    for car in cars where car.canBeHit {
+      let p = car.pose.convert(position:origin,from:nil)
+      let v = car.pose.convert(direction:heading,from:nil)
+      guard abs(p.y) < 0.023 else { continue }
+      var near: Float = 0, far = closest?.1 ?? range
+      for axis in [0,2] {
+        let half = car.half[axis]+0.002
+        if abs(v[axis]) < 0.00001 {
+          if abs(p[axis]) > half { far = -1; break }
+        } else {
+          let a = (-half-p[axis])/v[axis], b = (half-p[axis])/v[axis]
+          near = max(near,min(a,b))
+          far = min(far,max(a,b))
+        }
+      }
+      if near <= far { closest = (car,near) }
+    }
+    return closest
+  }
+
+  private var replacements = 0
+  private var replaceAfter = 0.0
+  var needsTraffic: Bool { hasFloorStopCapacity || replacements > 0 }
+
+  func replaceDestroyed(at point: SIMD3<Float>, in parent: Entity, yaw: Float) -> Bool {
+    guard replacements > 0, CACurrentMediaTime() >= replaceAfter,
+          !bays.isEmpty, cars.filter({ $0.model != nil }).count < Self.carLimit else { return false }
+    addCar(in:parent,local:parent.convert(position:point,from:nil),floorY:point.y,yaw:yaw)
+    replacements -= 1
+    replaceAfter = CACurrentMediaTime()+3
+    return true
+  }
+
+  func destroy(_ car: StreetCar) {
+    if replacements == 0 { replaceAfter = CACurrentMediaTime()+12 }
+    replacements = min(Self.carLimit,replacements+1)
+    cars.removeAll { $0 === car }
+    car.pose.removeFromParent()
+  }
+
   func trimDistant(from camera: SIMD3<Float>, keeping protected: [StreetCar]) -> [UUID] {
     prototypes.removeAll()
     let unused = cars.filter { car in
@@ -97,6 +143,7 @@ final class RallyTraffic {
     }
     cars.removeAll()
     bays.removeAll()
+    replacements = 0
     floorStopCount = 0
     nextLocalPlan = 0
     nextFloorPlan = 0
@@ -144,6 +191,7 @@ final class RallyTraffic {
     pose.orientation = simd_quatf(angle:yaw,axis:[0,1,0])
     let visual = RallyVehicleVisual.street(model, cache: &prototypes)
     pose.addChild(visual.root)
+    RallyArrival.fade(visual.root)
     let car = StreetCar(pose:pose, visual:visual, model:model, profile:model.rawValue, floorY:floorY)
     car.driver = visual.root.findEntity(named:"driver")
     car.goal = bays.count - 1

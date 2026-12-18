@@ -118,7 +118,7 @@ final class RallyDistrict {
     lastFrame = time
     let obstacles = [walkerPosition, parkedCar?.position(relativeTo:nil)].compactMap { $0 }
       + traffic.map { $0.entity.position(relativeTo:nil) } + raceCars
-    if time >= pressureUntil, time >= nextTrafficSample, fleet.hasFloorStopCapacity,
+    if time >= pressureUntil, time >= nextTrafficSample, fleet.needsTraffic,
        case .normal = view.session.currentFrame?.camera.trackingState {
       nextTrafficSample = time + 0.45
       let player = walkerPosition ?? parkedCar?.position(relativeTo:nil) ?? camera
@@ -215,6 +215,7 @@ final class RallyDistrict {
         scenery[i].stage = buildBlock(lot.style,district:lot.district,kind:lot.kind,center:lot.center,
           anchor:lot.parent,front:model,lotIndex:i,firstLoad:false)
         hideRuins(i)
+        RallyArrival.fade(lot.parent)
         break
       }
     }
@@ -251,7 +252,10 @@ final class RallyDistrict {
         floorTrafficAnchor = anchor
       }
       let yaw = Float(cell.seed % 360) * .pi / 180
-      if let anchor = floorTrafficAnchor, fleet.addFloorStop(point,in:anchor,yaw:yaw) { return }
+      if let anchor = floorTrafficAnchor {
+        if fleet.replaceDestroyed(at:point,in:anchor,yaw:yaw) { return }
+        if fleet.addFloorStop(point,in:anchor,yaw:yaw) { return }
+      }
     }
   }
 
@@ -557,6 +561,7 @@ final class RallyDistrict {
         publishBuildings()
         scenery.append(LotRender(parent:lot,center:center,style:index,district:district,kind:kind,front:model,stage:stage,
           facadeBounds:model.visualBounds(relativeTo:lot),entryZ:facade,collisionBoxes:range,colliderID:id))
+        RallyArrival.fade(lot)
         installBoxes(range,id:id,install:install)
         RallyLog.record("Grundstück \(anchors.count) Viertel=\(district) NPC=\(fleet.cars.count) phys_footprintMiB=\(RallyLog.memoryMB)")
         return true
@@ -807,6 +812,17 @@ final class RallyDistrict {
     return RallyVisit(index:index,start:start,entry:entry,exit:exit,began:now)
   }
 
+  func exitPosition(_ route: RallyVisit, surface: (SIMD3<Float>) -> SIMD3<Float>?) -> SIMD3<Float> {
+    let lot = scenery[route.index]
+    for depth: Float in [0.014,0.022,0.032,0.043] {
+      for side: Float in [0,-0.012,0.012,-0.024,0.024] {
+        let p = lot.parent.convert(position:[side,0,lot.entryZ+depth],to:nil)
+        if permits(p), let floor = surface(p), permits(floor) { return floor }
+      }
+    }
+    return route.start
+  }
+
   func finish(_ index: Int) {
     RallyLog.record("Gebäudebesuch \(index)")
     highlight(nil)
@@ -826,8 +842,19 @@ final class RallyDistrict {
       if abs(local.x) < actor.half.x + 0.002 && abs(local.z) < actor.half.z + 0.002 &&
          abs(local.y - actor.half.y) < actor.half.y + 0.003 { return false }
     }
-    for box in buildings where p.x > box.min.x - 0.002 && p.x < box.max.x + 0.002 &&
-      p.z > box.min.z - 0.002 && p.z < box.max.z + 0.002 { return false }
+    for index in originalBoxes.indices where !destroyed.contains(index) {
+      let box = originalBoxes[index]
+      guard p.x > box.min.x-0.002, p.x < box.max.x+0.002,
+            p.z > box.min.z-0.002, p.z < box.max.z+0.002 else { continue }
+      // A rotated shop's world-aligned box can extend beyond its door.
+      if let lot = scenery.first(where:{ $0.collisionBoxes.upperBound-2 == index }) {
+        let local = lot.parent.convert(position:p,from:nil)
+        let bounds = lot.facadeBounds
+        if local.z >= bounds.max.z+0.002 || local.z <= bounds.min.z-0.002 ||
+           local.x >= bounds.max.x+0.002 || local.x <= bounds.min.x-0.002 { continue }
+      }
+      return false
+    }
     return true
   }
 }
