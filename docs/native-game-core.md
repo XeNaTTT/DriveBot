@@ -79,7 +79,7 @@ ARKit-Verfolgung, RealityKit-Rendering, Metal-Residenz, iOS-Build und Langzeitst
 
 ## Raketenwerfer und Schaden
 
-Der fünfte erzeugte Sammelladen trägt das Schild ROCKET CLUB und verwendet Shop4. Nach dem Besuch hält die Figur den Raketenwerfer (Item4). Zu Fuß wechselt die Pfeiltaste zwischen eingesammelten Waffen. Die Flammentaste feuert in Blickrichtung der Figur. Es gibt keine Munitionsgrenze. Ein Projektil gleichzeitig, mindestens 0,85 s Abstand, Reichweite 2 AR-Meter. Die Flugbahn endet am nächsten Gebäudekasten oder einer erkannten vertikalen AR-Ebene. Freie AR-Dreiecke und NPCs sind keine Raketenziele.
+Der fünfte erzeugte Sammelladen trägt das Schild ROCKET CLUB und verwendet Shop4. Nach dem Kauf für 300 Dollar hält die Figur den Raketenwerfer (Item4). Zu Fuß wechselt die Pfeiltaste zwischen eingesammelten Waffen. Die Flammentaste feuert in Blickrichtung der Figur. Es gibt keine Munitionsgrenze. Ein Projektil gleichzeitig, mindestens 0,85 s Abstand, Reichweite 2 AR-Meter. Die Flugbahn endet am nächsten Gebäudekasten oder einer erkannten vertikalen AR-Ebene. Freie AR-Dreiecke und NPCs sind keine Raketenziele.
 
 Jolt meldet den stärksten seitlichen Chassiskontakt eines Simulationspakets. Die normale Annäherungsgeschwindigkeit in AR-m/s bestimmt den Schaden (68 Punkte pro m/s, 0,65 s Trefferpause). Unter 70 Health folgt dented, unter 40 Rauch und unter 30 wreck. Ab 0,48 m/s lösen sich Haube und Stoßstange. Ab 0,70 m/s kann der Wagen ein Wohnhaus zerstören. Diese Startwerte brauchen eine Abstimmung auf dem iPhone.
 
@@ -90,3 +90,10 @@ Shop0 bis Shop4 sind eigene Sculta-Modelle in AR-Metern. DistantFacade dient als
 Nach der Basisgenerierung mit build_sculta_assets.py immer auch python ios/scripts/build_damage_assets.py <Ausgabeordner> ausführen. Sculta erzeugt Grundmodelle und Schnittkörper. Der Python-Export verformt die Karosserien und gruppiert dieselben Hausdreiecke in ein intaktes Mesh oder zwölf benannte Shard-Objekte. Im App-Bundle behalten intakte Häuser ihren bisherigen Namen ohne Suffix. Die Räder bleiben separate bewegliche Teile im Spiel.
 
 Auf dem iPhone alle fünf Läden besuchen, Waffen wechseln, nach Fahrzeugübernahme erneut schießen und die Treffer an gedrehten Häusern prüfen. Bei schnellen Kollisionen Haptik, Rauch, Trümmer, Bodenhöhe und den 0,2-s-Bildimpuls kontrollieren. Nach 6,6 s sowie nach Speicherwarnung und Neustart die Zahl der Effektkörper prüfen. Ladezeit der USDZ-Dateien beim ersten Einschlag in Instruments messen.
+
+
+## Geld und Startausrüstung
+
+Jede neue Spielwelt startet mit Gewehr, Lichtschwert und 0 Dollar. Der Waffenwechsel ist zu Fuß verfügbar. Zwei Schwerttreffer oder drei Gewehrtreffer zerstören ein Verkehrsauto. Raketen wirken im Umkreis von 4,7 AR-Zentimetern. Das Spielerauto, übernommene leere Wagen und Renngegner bleiben geschützt. Drei grüne Scheine pro Auto sind zu Fuß je 50 Dollar wert. Bis zu 48 Scheine bleiben liegen. Ersatzverkehr erscheint frühestens nach zwölf Sekunden auf freiem Boden. NOS kostet 50, Flügel 150 und der Raketenwerfer 300. Der Kauf wird erst bei abgeschlossenem Besuch abgerechnet. Ein Weltreset löscht Geld und Käufe.
+
+Auf dem Gerät den NOS-Laden aus mehreren Winkeln prüfen, nach dem Verlassen in alle Richtungen laufen und beim Drehen der Kamera das Dach beobachten. Spielerfahrzeug und Einblendungen berücksichtigen die iOS-Einstellung Bewegung reduzieren. Vor iOS 18 blenden nur die unterstützten PBR-Materialien ein.

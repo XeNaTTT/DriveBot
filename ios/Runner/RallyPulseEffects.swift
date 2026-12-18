@@ -26,8 +26,7 @@ final class RallyPulseEffects {
     return true
   }
 
-  func emit(from origin: SIMD3<Float>, heading: SIMD3<Float>, stage: Entity, session: ARSession) {
-    let range: Float = 2
+  func emit(from origin: SIMD3<Float>, heading: SIMD3<Float>, stage: Entity, session: ARSession, range: Float = 2) {
     let query = ARRaycastQuery(origin: origin, direction: heading,
                                allowing: .existingPlaneGeometry, alignment: .vertical)
     let hit = session.raycast(query).first.flatMap { result -> ARRaycastResult? in
@@ -64,7 +63,7 @@ final class RallyPulseEffects {
         spark.position = offset + [0,0,distance-0.001]
         group.addChild(spark)
       }
-    } else { distance = min(range,0.35) }
+    } else { distance = range < 2 ? range : 0.35 }
     let trace = ModelEntity(mesh: line, materials: [glow])
     trace.position.z = distance / 2
     trace.scale = [0.00035,0.00035,distance]

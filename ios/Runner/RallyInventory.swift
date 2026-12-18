@@ -3,6 +3,14 @@ import UIKit
 
 enum RallyItem: Int, CaseIterable {
   case nos, sword, blaster, wings, rocket
+  var price: Int {
+    switch self {
+    case .rocket: return 300
+    case .nos: return 50
+    case .wings: return 150
+    case .sword, .blaster: return 0
+    }
+  }
   var symbol: String { ["bolt.fill","sparkles","scope","wind","flame.fill"][rawValue] }
   var title: String { ["NOS-Booster", "Laserschwert", "Virtuelles Gewehr", "Cessna-Tragflächen","Raketenwerfer"][rawValue] }
   @MainActor func model() -> Entity? {
@@ -39,6 +47,22 @@ struct RallyInventory {
   private(set) var remaining: Float = 0
   var boosting = false
   private var previous: SIMD2<Float>?
+
+  static func starter() -> Self {
+    var bag = Self()
+    _ = bag.pick(.sword)
+    _ = bag.pick(.blaster)
+    return bag
+  }
+
+  private(set) var cash = 0
+  mutating func collectBill() { cash += 50 }
+
+  mutating func purchase(_ item: RallyItem) -> Bool {
+    guard cash >= item.price, pick(item) else { return false }
+    cash -= item.price
+    return true
+  }
 
   mutating func pick(_ item: RallyItem) -> Bool {
     guard collected.insert(item).inserted else { return false }

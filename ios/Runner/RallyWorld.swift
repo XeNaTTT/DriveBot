@@ -8,7 +8,7 @@ struct RallyGameWorld {
 
   var phase = Phase.scanning
   var mode = PlayMode.driving
-  var inventory = RallyInventory()
+  var inventory = RallyInventory.starter()
   var damage = RallyCarDamage()
 }
 
@@ -26,8 +26,8 @@ struct RallyCarDamage {
     return hit(at:time,amount:max(1,Int((min(speed,1.5)*68).rounded())))
   }
 
-  mutating func hit(at time: TimeInterval, amount: Int = 17) -> Bool {
-    guard percent < 100, time - lastHit >= 0.65 else { return false }
+  mutating func hit(at time: TimeInterval, amount: Int = 17, cooldown: Double = 0.65) -> Bool {
+    guard percent < 100, time - lastHit >= cooldown else { return false }
     lastHit = time
     percent = min(100, percent + amount)
     return true

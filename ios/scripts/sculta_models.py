@@ -295,7 +295,7 @@ def storefront(i, distant=False):
     paint = ["17a79c","f57874","336999","e9d8b6","38314f","e9aa81"][i]
     neon = [BRASS,"ffd7a1",AQUA,"fe644a","ff7142",AQUA][i]
     edge = [24.477,27.5,24.923,24.477,24.923,25][i]
-    s.box(paint,(0,2,12),(62,44,24),3)
+    s.box(paint,(0,2,11.25),(62,44,22.5),3)
     s.box(GLASS,(0,-20,10),(56,1,18))
     s.box(IVORY,(0,0,23),(63.84,48.46,2),3)
     s.box(neon,(0,1-edge,20),(60,2,1))

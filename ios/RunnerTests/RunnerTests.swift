@@ -116,6 +116,36 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testStarterWalletAndOneTimePurchase() {
+    var bag = RallyGameWorld().inventory
+    XCTAssertEqual(bag.weapons,[.sword,.blaster])
+    XCTAssertEqual(bag.held,.blaster)
+    for _ in 0..<5 { bag.collectBill() }
+    XCTAssertFalse(bag.purchase(.rocket))
+    XCTAssertEqual(bag.cash,250)
+    bag.collectBill()
+    XCTAssertTrue(bag.purchase(.rocket))
+    XCTAssertEqual(bag.cash,0)
+    XCTAssertEqual(bag.held,.rocket)
+    for _ in 0..<6 { bag.collectBill() }
+    XCTAssertFalse(bag.purchase(.rocket))
+    XCTAssertEqual(bag.cash,300)
+  }
+
+  @MainActor func testAngledShopExitAvoidsBlockedSurface() throws {
+    let district = RallyDistrict()
+    let view = ARView(frame:.zero,cameraMode:.nonAR,automaticallyConfigureSession:false)
+    XCTAssertTrue(district.addLot(center:.zero,angle:.pi/4,district:0,kind:0,item:.nos,in:view,install:{ _,_,_ in }))
+    let route = RallyVisit(index:0,start:[0,0,0.2],entry:.zero,exit:.zero,began:0)
+    var probes = 0
+    let exit = district.exitPosition(route) { p in
+      probes += 1
+      return probes == 1 ? nil : p
+    }
+    XCTAssertNotEqual(exit,route.start)
+    XCTAssertTrue(district.permits(exit))
+  }
+
   @MainActor func testLauncherPickupCyclesAndSurvivesTransfer() {
     var bag = RallyInventory()
     XCTAssertNotNil(RallyItem.rocket.model())
