@@ -544,6 +544,18 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(bag.held, .sword)
   }
 
+  func testStoppedCarOffersReverseWithoutPriorBraking() {
+    var pedals = RacingPedals()
+    pedals.observe(standstillHeld:true)
+    XCTAssertTrue(pedals.showsReverse)
+    XCTAssertEqual(pedals.throttle,0)
+    pedals.pressBrake()
+    XCTAssertEqual(pedals.throttle,-1)
+    pedals.releaseBrake()
+    pedals.observe(standstillHeld:false)
+    XCTAssertFalse(pedals.showsReverse)
+  }
+
   func testReverseRequiresReleasingBrakeAfterStandstillAndPressingAgain() {
     var pedals = RacingPedals()
     pedals.setGas(pressed: true)
@@ -553,12 +565,13 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(pedals.brake, 1)
     pedals.setGas(pressed: false)
 
-    pedals.observe(speed: 0.2, appliedBrake: 1)
+    pedals.observe(standstillHeld:false)
     pedals.releaseBrake()
     pedals.pressBrake()
     XCTAssertEqual(pedals.brake, 1)
 
-    pedals.observe(speed: 0.005, appliedBrake: 1)
+    pedals.observe(standstillHeld:true)
+    XCTAssertTrue(pedals.showsReverse)
     pedals.pressBrake()
     XCTAssertFalse(pedals.isReversing)
     XCTAssertEqual(pedals.brake, 1)
@@ -572,7 +585,7 @@ class RunnerTests: XCTestCase {
     pedals.releaseBrake()
     XCTAssertFalse(pedals.isReversing)
     XCTAssertEqual(pedals.throttle, 0)
-    pedals.observe(speed: 0.2, appliedBrake: 0)
+    pedals.observe(standstillHeld:false)
     pedals.pressBrake()
     XCTAssertEqual(pedals.brake, 1)
   }
@@ -580,12 +593,12 @@ class RunnerTests: XCTestCase {
   func testCancelledBrakePressAndResumingGasDisarmReverse() {
     var pedals = RacingPedals()
     pedals.pressBrake()
-    pedals.observe(speed: 0, appliedBrake: 1)
+    pedals.observe(standstillHeld:true)
     pedals.releaseBrake(cancelled: true)
     pedals.pressBrake()
     XCTAssertEqual(pedals.brake, 1)
 
-    pedals.observe(speed: 0, appliedBrake: 1)
+    pedals.observe(standstillHeld:true)
     pedals.releaseBrake()
     pedals.setGas(pressed: true)
     pedals.setGas(pressed: false)
@@ -638,12 +651,20 @@ class RunnerTests: XCTestCase {
     XCTAssertLessThan(coasting.speedMetersPerSecond, justReleased.speedMetersPerSecond)
     XCTAssertLessThan(coasting.speedMetersPerSecond, accelerating.speedMetersPerSecond)
     world.setThrottle(1, brake: 1, steering: 0)
-    let stopped = advance(30)
+    let onset = advance(1)
+    XCTAssertGreaterThan(onset.appliedBrake,0)
+    XCTAssertLessThan(onset.appliedBrake,0.1)
+    let stopped = advance(59)
+    XCTAssertTrue(stopped.standstillHeld)
+    XCTAssertEqual(stopped.speedMetersPerSecond,0)
     XCTAssertEqual(stopped.appliedThrottle, 0)
     XCTAssertEqual(stopped.appliedBrake, 1)
     XCTAssertLessThan(stopped.speedMetersPerSecond, coasting.speedMetersPerSecond * 0.5)
     world.setThrottle(0, brake: 0, steering: 0)
-    let released = advance(30)
+    let released = advance(120)
+    XCTAssertTrue(released.standstillHeld)
+    XCTAssertEqual(released.speedMetersPerSecond,0)
+    XCTAssertEqual(try XCTUnwrap(released.chassis).positionZ,try XCTUnwrap(stopped.chassis).positionZ,accuracy:0.0001)
     XCTAssertEqual(released.appliedBrake, 0)
     XCTAssertLessThan(released.speedMetersPerSecond, 0.01)
     XCTAssertEqual(released.groundedWheelCount, 4)

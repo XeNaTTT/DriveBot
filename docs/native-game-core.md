@@ -103,3 +103,11 @@ Auf dem Gerät den NOS-Laden aus mehreren Winkeln prüfen, nach dem Verlassen in
 Mit NOS-Vorrat gibt die linke Pedalhälfte Gas mit Schub, die rechte normales Gas. Verschieben wechselt die Funktion. Bremsen unterbricht NOS, Loslassen beendet den Schub. Bei leerem Vorrat gibt die ganze Fläche normales Gas.
 
 Platz eins bringt einmal pro Rennstart 250 Dollar in die aktuelle Spielwelt. Die Startaufstellung erhält bei einer Wiederholung eine neue ID. Die vier Gegner zielen auf Geraden auf 0,02 m/s mehr Geschwindigkeit. Bei kleinem Lenkwinkelfehler, wenig Schlupf und freier Strecke beschleunigen sie stärker. Kurvenlimits und Sicherheitsabstände bleiben erhalten. Die Abstimmung erfordert Vergleichsfahrten auf dem Gerät.
+
+## Bremsen und Rückwärtsfahrt
+
+Die Spielerbremse baut ihren Druck in den festen Jolt-Schritten über 0,22 s auf. Das maximale Drehmoment je Rad richtet sich nach Masse und Radradius. Die Handbremse bleibt beim normalen Bremsen frei. Die Renngegner behalten ihre bisherigen Bremswerte.
+
+Unter 0,01 m/s beim Bremsen oder 0,004 m/s beim Ausrollen hält Jolt das Fahrzeug horizontal an. Dafür müssen mindestens drei Räder Kontakt haben, die Karosserie aufrecht stehen und die vertikale Geschwindigkeit gering sein. Der Haltezustand bleibt nach Loslassen bestehen. Er endet bei Antrieb, verlorenem Halt oder einem hinreichend großen horizontalen Stoß. Die Anzeige REVERSE folgt dem Haltezustand. Eine laufende Bremsbetätigung wechselt nie selbstständig die Fahrtrichtung. Erst ein neuer Druck fährt rückwärts.
+
+Auf dem iPhone Bremswege mit und ohne NOS, Stillstand auf leicht geneigtem Boden, Übergang zu Reverse und erneutes Anfahren für alle Fahrzeugprofile prüfen.
