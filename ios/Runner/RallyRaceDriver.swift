@@ -4,10 +4,10 @@ import RealityKit
 struct RallyDrivingStyle {
   let cruise, corner, braking, headway, passing, line: Float
   static let opponents = [
-    RallyDrivingStyle(cruise:0.34, corner:0.14, braking:0.40, headway:0.21, passing:0.90, line:-0.65), // aggressive
-    RallyDrivingStyle(cruise:0.31, corner:0.16, braking:0.55, headway:0.26, passing:0.65, line:0.34), // technical
-    RallyDrivingStyle(cruise:0.29, corner:0.13, braking:0.42, headway:0.32, passing:0.55, line:-0.30), // balanced
-    RallyDrivingStyle(cruise:0.25, corner:0.10, braking:0.34, headway:0.42, passing:0.35, line:0.65)  // cautious
+    RallyDrivingStyle(cruise:0.36, corner:0.14, braking:0.40, headway:0.21, passing:0.90, line:-0.65), // aggressive
+    RallyDrivingStyle(cruise:0.33, corner:0.16, braking:0.55, headway:0.26, passing:0.65, line:0.34), // technical
+    RallyDrivingStyle(cruise:0.31, corner:0.13, braking:0.42, headway:0.32, passing:0.55, line:-0.30), // balanced
+    RallyDrivingStyle(cruise:0.27, corner:0.10, braking:0.34, headway:0.42, passing:0.35, line:0.65)  // cautious
   ]
 
   func targetSpeed(bend: Float, distance: Float, headingError: Float) -> Float {

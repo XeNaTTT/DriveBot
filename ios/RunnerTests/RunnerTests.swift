@@ -116,6 +116,32 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testSplitGasPedalAndBrakePriority() {
+    var pedal = RacingPedals()
+    pedal.setGas(pressed:true,nos:true)
+    XCTAssertEqual(pedal.throttle,1)
+    XCTAssertTrue(pedal.requestsNOS)
+    pedal.pressBrake()
+    XCTAssertFalse(pedal.requestsNOS)
+    pedal.releaseBrake()
+    XCTAssertTrue(pedal.requestsNOS)
+    pedal.setGas(pressed:true)
+    XCTAssertEqual(pedal.throttle,1)
+    XCTAssertFalse(pedal.requestsNOS)
+    pedal.setGas(pressed:false)
+    XCTAssertEqual(pedal.throttle,0)
+    XCTAssertFalse(pedal.requestsNOS)
+  }
+
+  func testVictoryPaidOncePerRaceIncludingReplay() {
+    var bag = RallyInventory.starter()
+    let race = UUID()
+    for _ in 0..<120 { bag.awardVictory(race) }
+    XCTAssertEqual(bag.cash,250)
+    bag.awardVictory(UUID())
+    XCTAssertEqual(bag.cash,500)
+  }
+
   func testStarterWalletAndOneTimePurchase() {
     var bag = RallyGameWorld().inventory
     XCTAssertEqual(bag.weapons,[.sword,.blaster])

@@ -162,6 +162,7 @@ final class RallyRace: NSObject {
   private var rankingPending = false
   private var distances: [(gate:Int,remaining:Float)] = []
   private var finalRank: Int?
+  var winningRaceID: UUID? { phase == .results && finalRank == 1 ? generation : nil }
   private var flashUntil = 0.0
   private var previousPhysicsClock: Double?
   private var replayRequested = false
@@ -406,7 +407,10 @@ final class RallyRace: NSObject {
       let longitudinal = simd_dot(brain.velocity,forward)
       let slip = longitudinal > 0.045 ? atan2(simd_dot(brain.velocity,right),longitudinal) : 0
       var steer = max(-1,min(1,-(error+0.55*slip)/0.62))
-      var gas = min(0.68,max(0,(desired-rival.speed)*3.5))
+      // Accelerate harder only on a clear exit. Keep the existing turn and traffic limits.
+      let clearExit = abs(error) < 0.26 && following >= cornerSpeed && abs(slip) < 0.18
+      let gain: Float = clearExit ? 4.1 : 3.5
+      var gas = min(clearExit ? 0.76 : 0.68,max(0,(desired-rival.speed)*gain))
       var brake = min(1,max(0,(rival.speed-desired)*6))
       if desired <= 0.002 { brake = max(brake,0.5) }
 
@@ -424,7 +428,7 @@ final class RallyRace: NSObject {
         let diff = rearPoint-peer.position
         return hypot(diff.x,diff.z) < rival.half.z+peer.radius+0.002
       }
-      if brain.stalled > 1.25 && i == scheduled {
+      if brain.stalled > 1.05 && i == scheduled {
         brain.stalled = 0; brain.nextPlan = 0
         brain.lane = brain.lane >= 0 ? -0.85 : 0.85
         if rearFree && open(back,length:0.045) {
@@ -555,7 +559,7 @@ final class RallyRace: NSObject {
         progress[0] += 1
         if progress[0] == track.gates.count {
           let crossingTime = max(0,clock-delta*(1-Double(fraction)))
-          finish[0] = crossingTime; phase = .results; buttons.isHidden = false
+          finish[0] = crossingTime; phase = .results; nextHUD = clock; buttons.isHidden = false
           if time < pressureUntil { gate.detach() } else { gate.celebrate(at:clock) }
           let key = "rally.best."+track.key, best = UserDefaults.standard.double(forKey:key)
           UserDefaults.standard.set(best == 0 ? crossingTime : min(best,crossingTime),forKey:key)
@@ -585,6 +589,7 @@ final class RallyRace: NSObject {
     label.textColor = clock < flashUntil ? .systemGreen : .white
     label.text = String(format:"Platz %d/5   ·   Tor %d/%d\n%02d:%05.2f", finalRank ?? rank, progress[0],track.gates.count, Int(finish[0] ?? clock)/60,(finish[0] ?? clock).truncatingRemainder(dividingBy:60))
     if phase == .results {
+      if finalRank == 1 { label.text! += "   +$\(RallyInventory.victoryPrize)" }
       label.text! += String(format:"\nBestzeit %.2f s",UserDefaults.standard.double(forKey:"rally.best."+track.key))
       for i in 1...4 { label.text! += "\nNPC \(i)  "+(finish[i].map { String(format:"%.2f s",$0) } ?? "unterwegs") }
       if replayRequested { label.text! += "\nStartaufstellung belegt" }

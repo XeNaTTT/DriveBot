@@ -97,3 +97,9 @@ Auf dem iPhone alle fünf Läden besuchen, Waffen wechseln, nach Fahrzeugüberna
 Jede neue Spielwelt startet mit Gewehr, Lichtschwert und 0 Dollar. Der Waffenwechsel ist zu Fuß verfügbar. Zwei Schwerttreffer oder drei Gewehrtreffer zerstören ein Verkehrsauto. Raketen wirken im Umkreis von 4,7 AR-Zentimetern. Das Spielerauto, übernommene leere Wagen und Renngegner bleiben geschützt. Drei grüne Scheine pro Auto sind zu Fuß je 50 Dollar wert. Bis zu 48 Scheine bleiben liegen. Ersatzverkehr erscheint frühestens nach zwölf Sekunden auf freiem Boden. NOS kostet 50, Flügel 150 und der Raketenwerfer 300. Der Kauf wird erst bei abgeschlossenem Besuch abgerechnet. Ein Weltreset löscht Geld und Käufe.
 
 Auf dem Gerät den NOS-Laden aus mehreren Winkeln prüfen, nach dem Verlassen in alle Richtungen laufen und beim Drehen der Kamera das Dach beobachten. Spielerfahrzeug und Einblendungen berücksichtigen die iOS-Einstellung Bewegung reduzieren. Vor iOS 18 blenden nur die unterstützten PBR-Materialien ein.
+
+## Gaspedal und Rennprämie
+
+Mit NOS-Vorrat gibt die linke Pedalhälfte Gas mit Schub, die rechte normales Gas. Verschieben wechselt die Funktion. Bremsen unterbricht NOS, Loslassen beendet den Schub. Bei leerem Vorrat gibt die ganze Fläche normales Gas.
+
+Platz eins bringt einmal pro Rennstart 250 Dollar in die aktuelle Spielwelt. Die Startaufstellung erhält bei einer Wiederholung eine neue ID. Die vier Gegner zielen auf Geraden auf 0,02 m/s mehr Geschwindigkeit. Bei kleinem Lenkwinkelfehler, wenig Schlupf und freier Strecke beschleunigen sie stärker. Kurvenlimits und Sicherheitsabstände bleiben erhalten. Die Abstimmung erfordert Vergleichsfahrten auf dem Gerät.

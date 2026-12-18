@@ -56,6 +56,15 @@ struct RallyInventory {
   }
 
   private(set) var cash = 0
+  static let victoryPrize = 250
+  private var lastPaidRace: UUID?
+
+  mutating func awardVictory(_ race: UUID) {
+    guard lastPaidRace != race else { return }
+    lastPaidRace = race
+    cash += Self.victoryPrize
+  }
+
   mutating func collectBill() { cash += 50 }
 
   mutating func purchase(_ item: RallyItem) -> Bool {

@@ -112,7 +112,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var sounds: [String: AVAudioPlayer] = [:]
   private var stripes: Entity?
   private var plume: Entity?
-  private let boostButton = UIButton(type: .system)
+  private let nosLabel = UILabel()
+  private let gasLabel = UILabel()
   private lazy var district = MainActor.assumeIsolated { RallyDistrict() }
   @MainActor private lazy var walkingSurface = RallyWalkingSurface(view: arView)
   private var currentCar: StreetCar?
@@ -307,14 +308,27 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     cycleButton.setImage(UIImage(systemName: "arrow.triangle.2.circlepath"), for: .normal)
     cycleButton.accessibilityLabel = "Ausrüstung wechseln"
     cycleButton.addTarget(self, action: #selector(cycleEquipment), for: .touchUpInside)
-    style(boostButton, title: "NOS")
-    boostButton.backgroundColor = UIColor.systemPurple.withAlphaComponent(0.82)
-    boostButton.addTarget(self, action: #selector(toggleBoost), for: .touchUpInside)
     style(interaction, title: "Aussteigen")
     interaction.addTarget(self, action: #selector(interact), for: .touchUpInside)
-    style(throttleButton, title: "GAS")
+    style(throttleButton, title: "")
     throttleButton.backgroundColor = UIColor(red: 0.13, green: 0.80, blue: 0.70, alpha: 0.96)
-    throttleButton.setTitleColor(.black, for: .normal)
+    throttleButton.clipsToBounds = true
+    gasLabel.text = "GAS"
+    gasLabel.textColor = .black
+    nosLabel.numberOfLines = 2
+    nosLabel.textColor = .white
+    nosLabel.backgroundColor = UIColor(red:0.48,green:0.11,blue:0.70,alpha:1)
+    let zones = UIStackView(arrangedSubviews:[nosLabel,gasLabel])
+    zones.distribution = .fillEqually
+    zones.isUserInteractionEnabled = false
+    zones.translatesAutoresizingMaskIntoConstraints = false
+    zones.semanticContentAttribute = .forceLeftToRight
+    for label in [nosLabel,gasLabel] {
+      label.textAlignment = .center
+      label.font = .monospacedDigitSystemFont(ofSize:16,weight:.bold)
+    }
+    throttleButton.addSubview(zones)
+    updatePedalLabel()
     style(brakeButton, title: "BREMSE")
     NSLayoutConstraint.activate([
       equipmentButton.trailingAnchor.constraint(equalTo: throttleButton.trailingAnchor),
@@ -323,16 +337,17 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       cycleButton.trailingAnchor.constraint(equalTo: equipmentButton.leadingAnchor, constant: -8),
       cycleButton.bottomAnchor.constraint(equalTo: equipmentButton.bottomAnchor),
       cycleButton.widthAnchor.constraint(equalToConstant: 48), cycleButton.heightAnchor.constraint(equalToConstant: 48),
-      boostButton.trailingAnchor.constraint(equalTo: interaction.leadingAnchor, constant: -8),
-      boostButton.bottomAnchor.constraint(equalTo: throttleButton.topAnchor, constant: -8),
-      boostButton.widthAnchor.constraint(equalToConstant: 105), boostButton.heightAnchor.constraint(equalToConstant: 44)
+      zones.leadingAnchor.constraint(equalTo:throttleButton.leadingAnchor),
+      zones.trailingAnchor.constraint(equalTo:throttleButton.trailingAnchor),
+      zones.topAnchor.constraint(equalTo:throttleButton.topAnchor),
+      zones.bottomAnchor.constraint(equalTo:throttleButton.bottomAnchor)
     ])
     resetButton.addTarget(self, action: #selector(resetCar), for: .touchUpInside)
     diagnosisButton.addTarget(self, action: #selector(shareDiagnosis(_:)), for: .touchUpInside)
     debugButton.addTarget(self, action: #selector(toggleDebug), for: .touchUpInside)
     scanButton.addTarget(self, action: #selector(toggleScan), for: .touchUpInside)
     throttleButton.addTarget(
-      self, action: #selector(throttleDown), for: [.touchDown, .touchDragEnter])
+      self, action: #selector(throttleDown(_:event:)), for: [.touchDown, .touchDragEnter, .touchDragInside])
     throttleButton.addTarget(
       self, action: #selector(throttleUp),
       for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
@@ -420,7 +435,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       interaction.heightAnchor.constraint(equalToConstant: 44),
       throttleButton.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
       throttleButton.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
-      throttleButton.widthAnchor.constraint(equalToConstant: 92),
+      throttleButton.widthAnchor.constraint(equalToConstant: 144),
       throttleButton.heightAnchor.constraint(equalToConstant: 58),
       brakeButton.trailingAnchor.constraint(equalTo: throttleButton.leadingAnchor, constant: -12),
       brakeButton.centerYAnchor.constraint(equalTo: throttleButton.centerYAnchor),
@@ -463,7 +478,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     equipmentButton.setImage(UIImage(systemName:rocket ? "flame.fill" : sword ? "bolt.fill" : "scope"),for:.normal)
     equipmentButton.accessibilityLabel = rocket ? "Rakete abfeuern" : sword ? "Schlagen" : "Energieimpuls"
     cycleButton.isHidden = !playing || mode != .onFoot || world.inventory.weapons.count < 2
-    boostButton.isHidden = !playing || mode != .driving || world.inventory.remaining <= 0
+    updatePedalLabel()
     speed.accessibilityValue = world.inventory.wings ? "Glider Wings installiert" : nil
     if mode == .driving && world.inventory.wings {
       speed.layer.borderWidth = 1
@@ -748,32 +763,47 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.sendInput()
     }
   }
-  @objc private func throttleDown() {
+  private func updatePedalLabel() {
+    let percent = Int(ceil(world.inventory.remaining*10))
+    nosLabel.isHidden = percent <= 0
+    nosLabel.text = "NOS\n\(percent)%"
+    throttleButton.accessibilityLabel = percent > 0 ? "Links Gas mit NOS, rechts Gas" : "Gas"
+    throttleButton.accessibilityValue = percent > 0 ? "\(percent) Prozent NOS" : nil
+  }
+
+  @MainActor @objc private func throttleDown(_ button: UIButton, event: UIEvent) {
     guard phase == .ready, mode == .driving, settingsPanel.isHidden else { return }
-    pedals.setGas(pressed: true)
+    let touch = event.touches(for:button)?.first
+    let x = touch?.location(in:button).x ?? button.bounds.width
+    pedals.setGas(pressed:true, nos:x < button.bounds.midX)
+    setPedalBoost(pedals.requestsNOS && world.inventory.remaining > 0)
     sendInput()
   }
 
-  @objc private func throttleUp() {
-    pedals.setGas(pressed: false)
+  @MainActor @objc private func throttleUp() {
+    pedals.setGas(pressed:false)
+    setPedalBoost(false)
     sendInput()
   }
 
-  @objc private func brakeDown() {
+  @MainActor @objc private func brakeDown() {
     guard phase == .ready, mode == .driving, settingsPanel.isHidden else { return }
     pedals.pressBrake()
+    setPedalBoost(pedals.requestsNOS && world.inventory.remaining > 0)
     updateBrakeButton()
     sendInput()
   }
 
-  @objc private func brakeUp() {
+  @MainActor @objc private func brakeUp() {
     pedals.releaseBrake()
+    setPedalBoost(pedals.requestsNOS && world.inventory.remaining > 0)
     updateBrakeButton()
     sendInput()
   }
 
-  @objc private func brakeCancelled() {
+  @MainActor @objc private func brakeCancelled() {
     pedals.releaseBrake(cancelled: true)
+    setPedalBoost(pedals.requestsNOS && world.inventory.remaining > 0)
     updateBrakeButton()
     sendInput()
   }
@@ -954,12 +984,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     updateMessage()
   }
 
-  @MainActor @objc private func toggleBoost() {
-    guard phase == .ready, mode == .driving, world.inventory.remaining > 0 else { return }
-    if world.inventory.boosting { world.inventory.stopBoost() } else { world.inventory.boosting = true }
-    if world.inventory.boosting { play("boost") }
+  @MainActor private func setPedalBoost(_ enabled: Bool) {
+    guard enabled != world.inventory.boosting else { return }
+    if enabled {
+      world.inventory.boosting = true
+      play("boost")
+    } else {
+      world.inventory.stopBoost()
+    }
     refreshBoostVisuals()
-    physics.boost(world.inventory.boosting)
+    physics.boost(enabled)
   }
 
   @MainActor private func equip(_ walker: RallyWalker) {
@@ -1330,7 +1364,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           vehicle: visual.convert(position: carModelCenter, to: nil), vehicleRadius: carRadius,
           walker: walker, walkerRadius: height * 0.56, checkpoint: checkpointRace.target,
           avoiding: [checkpointRace.overlay, resetButton, diagnosisButton, debugButton, scanButton, interaction,
-                     throttleButton, brakeButton, boostButton, equipmentButton, cycleButton,
+                     throttleButton, brakeButton, equipmentButton, cycleButton,
                      steeringPad, speed, message, inputDiagnostics])
       } else { directionHUD.hide() }
       if mode == .driving && phase == .ready && lastSpeed.isFinite {
@@ -1353,6 +1387,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           checkpointRace.tick(view: arView, district: district, car: pose.position(relativeTo: nil),
                               playerForward: forward, speed: lastSpeed,
                               playerHalfWidth: currentCar?.half.x ?? 0.013, time: link.timestamp, decisionDelta:plan.decide ? plan.decisionDelta : nil)
+          if let winner = checkpointRace.winningRaceID {
+            world.inventory.awardVictory(winner)
+          }
         }
       } else { checkpointRace.pause() }
       for id in checkpointRace.drainRemoved() { physics.removeStaticMesh(id) }
@@ -1487,7 +1524,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       if self.world.inventory.boosting {
         let p = chassisTransform.columns.3
         self.world.inventory.sample([p.x,p.z], elapsed: Float(dt), speed: state.speedMetersPerSecond)
-        self.boostButton.setTitle("NOS " + String(Int(ceil(self.world.inventory.remaining * 10))) + "%", for: .normal)
+        self.updatePedalLabel()
         if !self.world.inventory.boosting { self.physics.boost(false); self.refreshBoostVisuals(); self.updateMessage() }
       }
       self.lastSuccessfulOperation = state.operation
@@ -1959,6 +1996,8 @@ struct RacingPedals {
 
   private static let standstillSpeed: Float = 0.01
   private var gasPressed = false
+  private var nosPressed = false
+  var requestsNOS: Bool { nosPressed && throttle > 0 }
   private var brakePress: BrakePress = .released
   private var reverseArmed = false
 
@@ -1972,8 +2011,9 @@ struct RacingPedals {
     }
   }
 
-  mutating func setGas(pressed: Bool) {
+  mutating func setGas(pressed: Bool, nos: Bool = false) {
     gasPressed = pressed
+    nosPressed = pressed && nos
     if pressed && brakePress == .released { reverseArmed = false }
   }
 
