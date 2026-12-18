@@ -3,6 +3,31 @@
 #include <cmath>
 
 namespace RallyTires {
+// SI units. Size the four service brakes for the miniature chassis and wheels.
+inline float serviceTorque(float mass, float radius) {
+  return (mass + .010f) * radius * 3.8f / 4.f;
+}
+
+struct ServiceBrake {
+  float pressure = 0;
+  bool holding = false;
+
+  float step(float request, float throttle, float dt) {
+    if (throttle != 0) holding = false;
+    pressure = std::min(request, pressure + dt / .22f);
+    return holding ? 1.f : pressure;
+  }
+
+  bool settle(float horizontal, float vertical, float up, int contacts, float throttle) {
+    // Hysteresis keeps suspension jitter from releasing a stop. A collision,
+    // a jump or either drive direction must still be able to move the car.
+    const float limit = holding ? .018f : (pressure > 0 ? .010f : .004f);
+    holding = throttle == 0 && contacts >= 3 && up > .90f &&
+              std::abs(vertical) < .035f && horizontal <= limit;
+    return holding;
+  }
+};
+
 inline float lateralFactor(float speedSquared, float steering, float wheelbase, float longitudinalSlip,
                            float sideSlip, bool rear) {
   if (!std::isfinite(wheelbase) || wheelbase <= 0 || !std::isfinite(speedSquared) ||

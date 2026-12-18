@@ -775,7 +775,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard phase == .ready, mode == .driving, settingsPanel.isHidden else { return }
     let touch = event.touches(for:button)?.first
     let x = touch?.location(in:button).x ?? button.bounds.width
+    let wasReverse = pedals.showsReverse
     pedals.setGas(pressed:true, nos:x < button.bounds.midX)
+    if wasReverse != pedals.showsReverse { updateBrakeButton() }
     setPedalBoost(pedals.requestsNOS && world.inventory.remaining > 0)
     sendInput()
   }
@@ -809,8 +811,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   private func updateBrakeButton() {
-    let reversing = pedals.isReversing
-    brakeButton.setTitle(reversing ? "R" : "BREMSE", for: .normal)
+    let reversing = pedals.showsReverse
+    brakeButton.setTitle(reversing ? "REVERSE" : "BREMSE", for: .normal)
     brakeButton.accessibilityLabel = reversing ? "Rückwärtsfahren" : "Bremse"
     brakeButton.backgroundColor = reversing
       ? UIColor(red: 0.76, green: 0.07, blue: 0.11, alpha: 1)
@@ -1515,7 +1517,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       let wasStopped = self.lastSpeed <= 0.01
       self.lastSpeed = state.speedMetersPerSecond
       if wasStopped != (self.lastSpeed <= 0.01) { self.updateMessage() }
-      self.pedals.observe(speed: state.speedMetersPerSecond, appliedBrake: state.appliedBrake)
+      let wasReverse = self.pedals.showsReverse
+      self.pedals.observe(standstillHeld:state.standstillHeld)
+      if wasReverse != self.pedals.showsReverse { self.updateBrakeButton() }
       if state.collided { self.handleImpact(state) }
       if self.world.damage.percent == 100 {
         self.finishWasted()
@@ -1994,7 +1998,6 @@ struct RallyRecoveryBudget {
 struct RacingPedals {
   private enum BrakePress { case released, braking, reversing }
 
-  private static let standstillSpeed: Float = 0.01
   private var gasPressed = false
   private var nosPressed = false
   var requestsNOS: Bool { nosPressed && throttle > 0 }
@@ -2002,6 +2005,7 @@ struct RacingPedals {
   private var reverseArmed = false
 
   var isReversing: Bool { brakePress == .reversing }
+  var showsReverse: Bool { isReversing || reverseArmed }
   var brake: Float { brakePress == .braking ? 1 : 0 }
   var throttle: Float {
     switch brakePress {
@@ -2028,12 +2032,9 @@ struct RacingPedals {
     if cancelled || gasPressed { reverseArmed = false }
   }
 
-  mutating func observe(speed: Float, appliedBrake: Float) {
-    if speed > Self.standstillSpeed {
-      reverseArmed = false
-    } else if brakePress == .braking && appliedBrake > 0 {
-      reverseArmed = true
-    }
+  mutating func observe(standstillHeld: Bool) {
+    // Change the label at rest, never the direction of an ongoing press.
+    reverseArmed = standstillHeld && !gasPressed && !isReversing
   }
 }
 

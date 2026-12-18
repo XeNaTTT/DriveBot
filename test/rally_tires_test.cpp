@@ -3,6 +3,26 @@
 
 int main() {
   using namespace RallyTires;
+  ServiceBrake pedal;
+  constexpr float dt = 1.f/60;
+  assert(serviceTorque(.085f,.0045f) < .001f);
+  assert(!pedal.settle(.009f,0,1,4,0));
+  for (int step=1; step<=14; ++step) {
+    float pressure = pedal.step(1,0,dt);
+    assert(std::abs(pressure-std::min(1.f,step*dt/.22f)) < .00001f);
+  }
+  assert(pedal.settle(.009f,0,1,4,0));
+  for (int i=0; i<120; ++i) {
+    assert(pedal.step(0,0,dt)==1);
+    assert(pedal.settle(.001f,0,1,4,0));
+  }
+  assert(pedal.step(0,-1,dt)==0 && !pedal.holding);
+  assert(!pedal.settle(0,0,1,4,-1));
+  assert(!pedal.settle(0,0,1,0,0));
+  assert(!pedal.settle(0,0,-1,4,0));
+  assert(!pedal.settle(0,.1f,1,4,0));
+  assert(pedal.settle(.003f,0,1,4,0));
+  assert(!pedal.settle(.04f,0,1,4,0));
   const auto grip = [](float speed, float angle, float slip, bool rear) {
     return lateralFactor(speed * speed, angle, .033f, slip, .25f, rear);
   };

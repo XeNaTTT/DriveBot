@@ -163,7 +163,7 @@ static Profile ProfileNamed(NSString *name) {
   return {.085f, .0085f, 28, .0018f, .0055f, 4.6f, .76f};
 }
 static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float heading, NSString *name,
-                              BodyID &_car, Ref<VehicleConstraint> &_vehicle, NSError **error) {
+                              BodyID &_car, Ref<VehicleConstraint> &_vehicle, NSError **error, bool player = false) {
   const Profile profile = ProfileNamed(name);
   // ARKit and Jolt both use metres and +Y up, with the car's longitudinal axis
   // on Z. Visible length is 0.050 m; the simpler collider is 0.046 m long.
@@ -208,7 +208,8 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
     wheel->mSuspensionSpring.mFrequency = profile.frequency;
     wheel->mSuspensionSpring.mDamping = profile.damping;
     wheel->mMaxSteerAngle = index < 2 ? DegreesToRadians(profile.steer) : 0;
-    wheel->mMaxBrakeTorque = [name isEqualToString:@"pickup"] ? .020f :
+    wheel->mMaxBrakeTorque = player ? RallyTires::serviceTorque(profile.mass, radius) :
+                             [name isEqualToString:@"pickup"] ? .020f :
                              [name isEqualToString:@"convertible"] ? .014f : .018f;
     wheel->mMaxHandBrakeTorque = index >= 2 ? .022f : 0;
     settings.mWheels.push_back(wheel);
@@ -303,6 +304,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   std::unordered_map<std::string, RaceOpponent> _opponents;
   std::unordered_map<std::string, BodyID> _movingActors;
   float _throttle, _brake, _steering;
+  RallyTires::ServiceBrake _serviceBrake;
   double _accumulator;
   BOOL _paused;
   float _baseTorque, _vehicleMass, _baseFinalDrive, _boostSpeedLimit, _streetSpeedLimit;
@@ -368,6 +370,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
          _physics != nullptr;
 }
 - (void)removeVehicle {
+  _serviceBrake = {};
   _paused = YES;
   [self setThrottle:0 brake:0 steering:0];
   if (!_vehicle) return;
@@ -394,7 +397,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
     SetError(error, 1, @"Die Platzierungstransformation ist nicht endlich.");
     return NO;
   }
-  if (!CreateRallyVehicle(_physics, p, heading, name, _car, _vehicle, error)) return NO;
+  if (!CreateRallyVehicle(_physics, p, heading, name, _car, _vehicle, error, true)) return NO;
   _impacts.supports[0].surface.store(BodyID::cInvalidBodyID);
   _impacts.supports[0].chassis.store(_car.GetIndexAndSequenceNumber());
   _impacts.player.store(_car.GetIndexAndSequenceNumber());
@@ -434,7 +437,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
 }
 - (void)setPaused:(BOOL)paused {
   _paused = paused;
-  if (paused) { _accumulator = 0; [self setThrottle:0 brake:0 steering:0]; }
+  if (paused) { _serviceBrake = {}; _accumulator = 0; [self setThrottle:0 brake:0 steering:0]; }
 }
 - (void)replaceStaticMesh:(NSUUID *)identifier vertices:(NSData *)vertexData
                   indices:(NSData *)indexData {
@@ -642,7 +645,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
         const float limit = _boostEnabled ? _boostSpeedLimit : _streetSpeedLimit;
         drive *= std::clamp((limit - std::hypot(v.GetX(), v.GetZ())) / .015f, 0.f, 1.f);
       }
-      controller->SetDriverInput(drive, _steering * steeringLimit, _brake, _brake);
+      const float brake = _serviceBrake.step(_brake, _throttle, (float)timeStep);
+      const RVec3 before = bodyInterface.GetPosition(_car);
+      controller->SetDriverInput(drive, _steering * steeringLimit, brake, 0.f);
       if (_throttle != 0 || _steering != 0 || _brake != 0)
         _physics->GetBodyInterface().ActivateBody(_car);
       if (_wingsInstalled && _simulationStep > 0) {
@@ -686,6 +691,23 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       if (updateError != EPhysicsUpdateError::None)
         return failure(kUpdateFailed, [NSString stringWithFormat:
           @"Jolt Update meldete EPhysicsUpdateError=%u.", (unsigned)updateError]);
+      auto &bodies = _physics->GetBodyInterface();
+      const Vec3 v = bodies.GetLinearVelocity(_car);
+      const auto &wheels = _vehicle->GetWheels();
+      const int contacts = (int)std::count_if(wheels.begin(), wheels.end(),
+        [](const Wheel *wheel) { return wheel && wheel->HasContact(); });
+      const float up = (bodies.GetRotation(_car) * Vec3::sAxisY()).GetY();
+      const bool held = _serviceBrake.holding;
+      if (_serviceBrake.settle(std::hypot(v.GetX(), v.GetZ()), v.GetY(), up, contacts, _throttle)) {
+        // Preserve suspension motion and collision corrections. Only cancel
+        // sub-millimetre horizontal drift on consecutive resting steps.
+        const RVec3 after = bodies.GetPosition(_car);
+        if (held && IsFinite(after) && std::hypot(after.GetX()-before.GetX(), after.GetZ()-before.GetZ()) < .00031f &&
+            (before.GetX() != after.GetX() || before.GetZ() != after.GetZ()))
+          bodies.SetPosition(_car, RVec3(before.GetX(),after.GetY(),before.GetZ()), EActivation::DontActivate);
+        if (v.GetX() != 0 || v.GetZ() != 0)
+          bodies.SetLinearVelocity(_car, Vec3(0,v.GetY(),0));
+      }
       // A target velocity from MoveKinematic is valid for exactly one fixed step.
       for (const auto &actor : _movingActors)
         _physics->GetBodyInterface().SetLinearAndAngularVelocity(actor.second, Vec3::sZero(), Vec3::sZero());
@@ -714,7 +736,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.engineLimitRPM = static_cast<WheeledVehicleController *>(_vehicle->GetController())->GetEngine().mMaxRPM;
   state.speedMetersPerSecond = std::hypot(velocity.GetX(), velocity.GetZ());
   state.appliedThrottle = _throttle;
-  state.appliedBrake = _brake;
+  state.appliedBrake = _serviceBrake.pressure;
+  state.standstillHeld = _serviceBrake.holding;
   const float steeringLimit = std::max(.45f, 1.f - state.speedMetersPerSecond / 2.f);
   state.appliedSteering = _steering * steeringLimit;
   state.vehicleCount = 1 + _opponents.size();

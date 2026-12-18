@@ -29,6 +29,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) float engineLimitRPM;
 @property(nonatomic) float appliedThrottle;
 @property(nonatomic) float appliedBrake;
+@property(nonatomic) BOOL standstillHeld;
 @property(nonatomic) float appliedSteering;
 @property(nonatomic) BOOL collided;
 @property(nonatomic) float impactSpeed;
