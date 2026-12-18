@@ -1401,7 +1401,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       RallyPerformance.measure("Traffic and scenery") {
         district.updateDetail(view: arView, camera: camera, time: link.timestamp,
                               walkerPosition: avatar?.root.position(relativeTo: nil),
-                              parkedCar: pose, raceCars: checkpointRace.trafficObstacles,
+                              parkedCar: pose, raceCars: checkpointRace.trafficObstacles + checkpointRace.reservedLaunchLane,
                               install:replaceCollider,unload:physics.removeStaticMesh) { id, point, half, yaw in
           if publish { actors.append((id,point,half,yaw)) }
         }

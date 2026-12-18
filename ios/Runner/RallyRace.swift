@@ -32,12 +32,20 @@ struct RallyCourse {
   func gridPosition(_ lane: Int) -> Point {
     let n = normals[0]
     guard lane != 0 else { return start }
-    let row: Float = abs(lane) == 2 ? 0.068 : -0.018
+    // Leave the central approach and the entire launch ahead of the player clear.
+    let row: Float = abs(lane) == 2 ? -0.088 : -0.018
     let side: Float = lane < 0 ? -0.053 : 0.053
     return start+Point(n.z,0,-n.x)*side+n*row
   }
+  var launchLane: [Point] {
+    [Float(0.045),0.085,0.125].map { start + normals[0] * $0 }
+  }
+
   func gridIsClear(_ clear: (Point)->Bool) -> Bool {
     let n = normals[0], right = Point(n.z,0,-n.x)
+    guard launchLane.allSatisfy({ center in
+      [Float(-0.02),0,0.02].allSatisfy { clear(center + right * $0) }
+    }) else { return false }
     return (-2...2).allSatisfy { lane in
       let center = gridPosition(lane)
       return [Float(-0.029),0,0.029].allSatisfy { longitudinal in
@@ -67,12 +75,14 @@ struct RallyCourse {
       for i in 0..<12 {
         let directions = [Point(0,0,1),Point(1,0,0),Point(0,0,-1),Point(-1,0,0)]
         var chosen: (Point,Point,Float)?
-        for k in 0..<4 {
-          let n = directions[(i+k+Int(cell.seed%4))%4]
-          if let previous = normals.last, simd_dot(n,previous) < -0.9 { continue }
-          for distance: Float in [0.48,0.32,0.20] {
+        // Try every legal direction before shortening the next leg.
+        for distance: Float in [0.72,0.56,0.40,0.32] {
+          for k in 0..<4 {
+            let n = directions[(i+k+Int(cell.seed%4))%4]
+            if let previous = normals.last, simd_dot(n,previous) < -0.9 { continue }
             let end = cursor+n*distance
-            guard !gates.contains(where:{ simd_distance($0,end)<0.09 }),
+            guard simd_distance(start,end) >= 0.30,
+              !gates.contains(where:{ simd_distance($0,end)<0.30 }),
               RallyFloorMap.validStrip([cursor,end],clear:pass),
               let width = [Self.gateHalfWidth,0.062].first(where: {
                 fitsGate(at:end,normal:n,halfWidth:$0,map:map,clear:clear)
@@ -178,6 +188,10 @@ final class RallyRace: NSObject {
     return course.gates[i]+[0,RallyCourse.gateHeight*0.55,0]
   }
   var overlay: UIView { panel }
+  var reservedLaunchLane: [Point] {
+    guard phase == .waiting || phase == .countdown, let course else { return [] }
+    return course.launchLane
+  }
   var trafficObstacles: [Point] { cars.map { $0.position } }
   var hasEvent: Bool { course != nil }
   var holding: Bool { phase == .countdown }
