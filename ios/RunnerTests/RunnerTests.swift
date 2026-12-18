@@ -1120,6 +1120,19 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(state.appliedBrake,0)
   }
 
+  func testRaceStartKeepsFourOpponentsBehindPlayerAndLaneOpen() {
+    for n: SIMD3<Float> in [[0,0,1],[0,0,-1],[1,0,0],[-1,0,0]] {
+      let course = RallyCourse(start:.zero,gates:[n*0.72],normals:[n])
+      let slots = [-2,-1,1,2].map { course.gridPosition($0) }
+      for (i,p) in slots.enumerated() {
+        XCTAssertLessThan(simd_dot(p,n),0)
+        XCTAssertGreaterThan(abs(simd_dot(p,[n.z,0,-n.x])),0.04)
+        for q in slots.dropFirst(i+1) { XCTAssertGreaterThan(simd_distance(p,q),0.06) }
+      }
+      XCTAssertFalse(course.gridIsClear { simd_distance($0,n*0.085) > 0.01 })
+    }
+  }
+
   func testRacePlansOnConnectedFloorWithoutBuildings() throws {
     var map = RallyFloorMap()
     XCTAssertNil(RallyCourse.plan(near:.zero,map:map,clear:{ _ in true }))
@@ -1129,6 +1142,12 @@ class RunnerTests: XCTestCase {
     } }
     let course = try XCTUnwrap(RallyCourse.plan(near:.zero,map:map,clear:{ _ in true }))
     XCTAssertGreaterThanOrEqual(course.gates.count,8)
+    var previous = course.start
+    for gate in course.gates {
+      XCTAssertGreaterThanOrEqual(simd_distance(previous,gate),0.319)
+      previous = gate
+    }
+    XCTAssertEqual(simd_distance(course.start,course.gates[0]),0.72,accuracy:0.001)
     XCTAssertLessThanOrEqual(course.gates.count,15)
     XCTAssertTrue(course.gates.allSatisfy { map.covers($0,radius:0.048) })
     XCTAssertNil(RallyCourse.plan(near:.zero,map:map,clear:{ _ in false }))
