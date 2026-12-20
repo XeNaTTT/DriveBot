@@ -195,7 +195,9 @@ final class RallyRace: NSObject {
   var trafficObstacles: [Point] { cars.map { $0.position } }
   var hasEvent: Bool { course != nil }
   var holding: Bool { phase == .countdown }
-  init(root: UIView, telemetry: UIView) {
+  private let coordinator: RallySceneCoordinator
+  init(root: UIView, telemetry: UIView, coordinator: RallySceneCoordinator? = nil) {
+    self.coordinator = coordinator ?? RallySceneCoordinator()
     super.init()
     buttons.distribution = .fillEqually
     let buttonHeight = buttons.heightAnchor.constraint(greaterThanOrEqualToConstant:44)
@@ -239,23 +241,24 @@ final class RallyRace: NSObject {
   }
   func reset() {
     removals += cars.map { $0.id }
-    anchor?.removeFromParent()
-    gate.detach(); anchor = nil; course = nil; lamps.removeAll(); generation = UUID()
+    // Keep the worker slot occupied until the outstanding plan returns.
+    gate.detach()
+    coordinator.remove(anchor)
+    anchor = nil; course = nil; lamps.removeAll(); generation = UUID()
     cars.removeAll(); commands.removeAll(); previous = nil; previousTime = nil
     replayRequested = false; nextGridCheck = 0
     nextPlan = 0; phase = .waiting; panel.isHidden = true; dismissed = nil
   }
   func drainRemoved() -> [UUID] { defer { removals.removeAll() }; return removals }
-  func apply(_ poses: [String:DBJoltTransform]) {
+  func apply(_ poses: [String:RallyPose]) {
     guard let track = course else { return }
     let preceding = previousPhysicsClock ?? clock
     previousPhysicsClock = clock
     for (i,rival) in cars.enumerated() {
-      guard let pose = poses[rival.id.uuidString] else { continue }
+      guard let pose = poses[rival.id.uuidString], let matrix = pose.matrix, pose.speed.isFinite, rival.pose.parent === anchor else { continue }
       let old = rival.position
       let next = Point(pose.positionX,pose.positionY,pose.positionZ)
-      rival.pose.position = next
-      rival.pose.orientation = simd_quatf(ix:pose.rotationX,iy:pose.rotationY,iz:pose.rotationZ,r:pose.rotationW)
+      rival.pose.transform.matrix = matrix
       rival.speed = pose.speed
       let dt = Float(clock-preceding)
       if dt > 0.001 && dt < 0.15 {
@@ -286,7 +289,8 @@ final class RallyRace: NSObject {
   }
   private func stage(_ track: RallyCourse) {
     guard let anchor else { return }
-    for child in Array(anchor.children) { child.removeFromParent() }
+    gate.detach()
+    for child in Array(anchor.children) { coordinator.remove(child) }
     removals += cars.map { $0.id }; cars.removeAll(); commands.removeAll()
     generation = UUID(); distances.removeAll(); finalRank = nil; nextRanking = 0; flashUntil = 0
     drivers = RallyDrivingStyle.opponents.map(RallyRaceDriver.init)
@@ -352,6 +356,7 @@ final class RallyRace: NSObject {
   private func showGate(_ track: RallyCourse) {
     guard let anchor else { return }
     let i = progress[0]
+    coordinator.record("gate.place.\(i)",anchor)
     gate.place(in:anchor,at:track.gates[i],normal:track.normals[i],halfWidth:track.halfWidth(at:i),
                final:i == track.gates.count-1)
   }
@@ -499,6 +504,7 @@ final class RallyRace: NSObject {
       planSerial &+= 1
       planning = true
       let map = district.map, boxes = district.buildings, token = generation
+      let sceneGeneration = coordinator.generation, request = planSerial
       planner.async { [weak self] in
         let plan = RallyCourse.plan(near:car,map:map) { p in
           !boxes.contains { p.x > $0.min.x-0.022 && p.x < $0.max.x+0.022 &&
@@ -506,19 +512,24 @@ final class RallyRace: NSObject {
         }
         DispatchQueue.main.async { [weak self, weak view, weak district] in
           guard let self else { return }
+          guard request == self.planSerial else { return }
           self.planning = false
-          guard self.generation == token, let plan, let view, let district,
-            plan.gridIsClear({ district.map.covers($0,radius:0.006) && district.permits($0) }),
-            plan.gates.indices.allSatisfy({ index in
-              RallyCourse.fitsGate(at:plan.gates[index],normal:plan.normals[index],
-                halfWidth:plan.halfWidth(at:index),map:district.map) { p in
-                  !district.buildings.contains { p.x > $0.min.x-0.022 && p.x < $0.max.x+0.022 &&
-                                                p.z > $0.min.z-0.022 && p.z < $0.max.z+0.022 }
-                }
-            }) else { return }
-          let root = AnchorEntity(world:SIMD3<Float>.zero)
-          root.name = "diag.race"
-          view.scene.addAnchor(root); self.anchor = root; self.course = plan; self.stage(plan)
+          guard self.generation == token, self.coordinator.generation == sceneGeneration else { return }
+          self.coordinator.submit("race",generation:sceneGeneration) { [weak self,weak view,weak district] in
+            guard let self, self.planSerial == request else { return }
+            guard self.generation == token, let plan, let view, let district,
+              plan.gridIsClear({ district.map.covers($0,radius:0.006) && district.permits($0) }),
+              plan.gates.indices.allSatisfy({ index in
+                RallyCourse.fitsGate(at:plan.gates[index],normal:plan.normals[index],
+                  halfWidth:plan.halfWidth(at:index),map:district.map) { p in
+                    !district.buildings.contains { p.x > $0.min.x-0.022 && p.x < $0.max.x+0.022 &&
+                                                  p.z > $0.min.z-0.022 && p.z < $0.max.z+0.022 }
+                  }
+              }) else { return }
+            let root = AnchorEntity(world:SIMD3<Float>.zero)
+            root.name = "diag.race"
+            self.coordinator.mount(root,in:view); self.anchor = root; self.course = plan; self.stage(plan)
+          }
         }
       }
       return

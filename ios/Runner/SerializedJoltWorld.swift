@@ -17,7 +17,7 @@ final class SerializedJoltWorld {
 
   func prepareVehicle(
     at position: SIMD3<Float>, heading: Float, profile: String,
-    completion: @escaping (Result<DBJoltVehicleState, Error>) -> Void
+    completion: @escaping @MainActor (Result<RallyPhysicsFrame, Error>) -> Void
   ) {
     queue.async { [world] in
       guard world.isOperational() else {
@@ -44,7 +44,7 @@ final class SerializedJoltWorld {
         {
           throw PlacementContactError()
         }
-        let result = Self.decode(state)
+        let result = Self.decode(state).map(RallyPhysicsFrame.init)
         if case .failure = result { world.removeVehicle() }
         DispatchQueue.main.async { completion(result) }
       } catch {
@@ -58,20 +58,23 @@ final class SerializedJoltWorld {
   func wings(_ enabled: Bool) { queue.async { [world] in world.setWingsInstalled(enabled) } }
   func boost(_ enabled: Bool) { queue.async { [world] in world.setBoostEnabled(enabled) } }
   func setPaused(_ paused: Bool) { queue.async { [world] in world.setPaused(paused) } }
-  func step(_ elapsed: Double, input: SIMD3<Float> = .zero, opponents: [RaceDriverInput], completion: @escaping (Result<DBJoltVehicleState, Error>) -> Void) {
+  func step(_ elapsed: Double, input: SIMD3<Float> = .zero, opponents: [RaceDriverInput], completion: @escaping @MainActor (Result<RallyPhysicsFrame, Error>) -> Void) {
     queue.async { [world] in
       world.setThrottle(input.x,brake:input.y,steering:input.z)
       for cmd in opponents {
         world.driveOpponent(cmd.id,from:cmd.spawn,heading:cmd.heading,profile:cmd.profile,throttle:cmd.throttle,steering:cmd.steer,brake:cmd.brake)
       }
       let state = RallyPerformance.measure("Jolt step and encode") { world.step(elapsed) }
-      let result = Self.decode(state)
+      let result = Self.decode(state).map(RallyPhysicsFrame.init)
       DispatchQueue.main.async { completion(result) }
     }
   }
   static func decode(_ state: DBJoltVehicleState) -> Result<DBJoltVehicleState, Error> {
     if state.success {
       guard state.chassis?.matrix != nil, state.speedMetersPerSecond.isFinite,
+            state.speedMetersPerSecond >= 0, (0...4).contains(state.groundedWheelCount),
+            state.timeStep.isFinite, state.timeStep >= 0, state.supportHeight.isFinite,
+            !state.collided || (state.impactSpeed.isFinite && simd_length(state.impactPoint).isFinite),
             state.wheels.count == 4, state.wheels.enumerated().allSatisfy({ $0.offset == $0.element.wheelIndex && $0.element.matrix != nil }),
             state.opponents.values.allSatisfy({ $0.matrix != nil && $0.speed.isFinite }) else {
         return .failure(PhysicsFailure.invalidDecodedState(state))
@@ -116,7 +119,7 @@ func isFiniteTransform(_ transform: simd_float4x4) -> Bool {
 extension DBJoltTransform {
   var matrix: simd_float4x4? {
     let values = [positionX, positionY, positionZ, rotationX, rotationY, rotationZ, rotationW]
-    guard values.allSatisfy(\.isFinite) else { return nil }
+    guard values.allSatisfy(\.isFinite), max(abs(positionX),abs(positionY),abs(positionZ)) <= 1000 else { return nil }
     let length = sqrt(rotationX * rotationX + rotationY * rotationY + rotationZ * rotationZ + rotationW * rotationW)
     guard length > 0.999, length < 1.001 else { return nil }
     var value = simd_float4x4(simd_quatf(ix: rotationX, iy: rotationY, iz: rotationZ, r: rotationW))
@@ -136,9 +139,64 @@ struct PhysicsFailure: LocalizedError {
   let transformsFinite: Bool
   var errorDescription: String? { description }
 
+  static func invalidDecodedState(_ state:RallyPhysicsFrame) -> PhysicsFailure {
+    PhysicsFailure(code:15,description:"Ungültige Darstellung des Fahrzeugzustands",
+      operation:"render.validate",simulationStep:state.simulationStep,timeStep:state.timeStep,
+      expectedWheels:4,outputWheels:state.wheels.count,transformsFinite:false)
+  }
+
   static func invalidDecodedState(_ state: DBJoltVehicleState) -> PhysicsFailure {
     PhysicsFailure(code: 15, description: "Swift-Dekodierung ergab keinen vollständigen, eindeutig zugeordneten Fahrzeugzustand.",
       operation: "step.decode-state", simulationStep: state.simulationStep, timeStep: state.timeStep,
       expectedWheels: 4, outputWheels: state.wheels.count, transformsFinite: false)
+  }
+}
+
+// Copy bridge objects on the Jolt queue. No mutable Objective-C pose crosses into a scene.
+struct RallyPose: Sendable {
+  let matrix: simd_float4x4?
+  let wheelIndex: Int
+  let positionX,positionY,positionZ,speed: Float
+  init(_ value:DBJoltTransform) {
+    matrix = value.matrix
+    wheelIndex = value.wheelIndex
+    positionX = value.positionX
+    positionY = value.positionY
+    positionZ = value.positionZ
+    speed = value.speed
+  }
+}
+
+struct RallyPhysicsFrame: Sendable {
+  let chassis: RallyPose?
+  let wheels: [RallyPose]
+  let opponents: [String:RallyPose]
+  let speedMetersPerSecond, supportHeight, impactSpeed: Float
+  let impactPoint: SIMD3<Float>
+  let impactCollider: String?
+  let operation: String
+  let simulationStep, groundedWheelCount, bodyCount, vehicleCount, floorCount, actorCount: Int
+  let collided, standstillHeld: Bool
+  let timeStep: Double
+
+  init(_ state:DBJoltVehicleState) {
+    chassis = state.chassis.map(RallyPose.init)
+    wheels = state.wheels.map(RallyPose.init)
+    opponents = state.opponents.mapValues(RallyPose.init)
+    speedMetersPerSecond = state.speedMetersPerSecond
+    supportHeight = state.supportHeight
+    impactSpeed = state.impactSpeed
+    impactPoint = state.impactPoint
+    impactCollider = state.impactCollider
+    operation = state.operation
+    simulationStep = state.simulationStep
+    groundedWheelCount = state.groundedWheelCount
+    bodyCount = Int(state.bodyCount)
+    vehicleCount = Int(state.vehicleCount)
+    floorCount = Int(state.floorCount)
+    actorCount = Int(state.actorCount)
+    collided = state.collided
+    standstillHeld = state.standstillHeld
+    timeStep = state.timeStep
   }
 }

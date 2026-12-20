@@ -36,7 +36,9 @@ final class RallyGateVisual {
   }
 
   func place(in anchor: AnchorEntity, at point: Point, normal: Point, halfWidth: Float, final: Bool) {
-    if root.parent == nil { anchor.addChild(root) }
+    guard simd_length(point).isFinite, simd_length(normal).isFinite,
+          simd_length(normal) > 0.001, halfWidth.isFinite, halfWidth > 0, halfWidth < 2 else { return }
+    if root.parent !== anchor { detach(); anchor.addChild(root) }
     active?.removeFromParent()
     if final {
       if finish == nil { finish = buildFinish() }

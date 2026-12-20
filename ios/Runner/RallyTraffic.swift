@@ -70,6 +70,8 @@ final class StreetCar {
 
 @preconcurrency @MainActor
 final class RallyTraffic {
+  private let coordinator:RallySceneCoordinator
+  init(coordinator: RallySceneCoordinator? = nil) { self.coordinator = coordinator ?? RallySceneCoordinator() }
   static let carLimit = 12
   var cars: [StreetCar] = []
   private var bays: [SIMD3<Float>] = []
@@ -120,8 +122,11 @@ final class RallyTraffic {
   func destroy(_ car: StreetCar) {
     if replacements == 0 { replaceAfter = CACurrentMediaTime()+12 }
     replacements = min(Self.carLimit,replacements+1)
+    car.departed?.stop()
+    coordinator.remove(car.departed?.root)
+    car.departed = nil
     cars.removeAll { $0 === car }
-    car.pose.removeFromParent()
+    coordinator.remove(car.pose)
   }
 
   func trimDistant(from camera: SIMD3<Float>, keeping protected: [StreetCar]) -> [UUID] {
@@ -131,15 +136,17 @@ final class RallyTraffic {
         car.control != .vacant && simd_distance(car.position,camera)>1.8 && !protected.contains { $0 === car }
     }
     let ids = Set(unused.map { $0.id })
-    for car in unused { car.pose.removeFromParent() }
+    for car in unused { coordinator.remove(car.pose) }
     cars.removeAll { ids.contains($0.id) }
     return Array(ids)
   }
 
   func reset() {
     for car in cars {
-      car.departed?.root.removeFromParent()
-      if car.model != nil { car.pose.removeFromParent() }
+      car.departed?.stop()
+      coordinator.remove(car.departed?.root)
+      car.departed = nil
+      if car.model != nil { coordinator.remove(car.pose) }
     }
     cars.removeAll()
     bays.removeAll()
@@ -181,6 +188,7 @@ final class RallyTraffic {
   }
 
   private func addCar(in parent: Entity, local: SIMD3<Float>, floorY: Float, yaw: Float) {
+    guard RallyIsolation.enabled("traffic") else { return }
     let population = cars.filter { $0.model != nil }.count
     guard population < Self.carLimit else { return }
     let model = StreetModel.allCases[population % StreetModel.allCases.count]
@@ -191,7 +199,8 @@ final class RallyTraffic {
     pose.orientation = simd_quatf(angle:yaw,axis:[0,1,0])
     let visual = RallyVehicleVisual.street(model, cache: &prototypes)
     pose.addChild(visual.root)
-    RallyArrival.fade(visual.root)
+    coordinator.record("traffic.add",pose)
+    coordinator.fade(visual.root)
     let car = StreetCar(pose:pose, visual:visual, model:model, profile:model.rawValue, floorY:floorY)
     car.driver = visual.root.findEntity(named:"driver")
     car.goal = bays.count - 1
@@ -202,14 +211,22 @@ final class RallyTraffic {
   func walkAway(dt: Float, surface: RallyWalkingSurface, reconstruction: Bool,
                 allowed: (SIMD3<Float>) -> Bool) {
     for car in cars where car.walkingAway > 0 {
-      guard let walker = car.departed else { continue }
+      guard let walker = car.departed else { car.walkingAway = 0; continue }
+      defer {
+        if car.walkingAway <= 0 {
+          walker.stop()
+          coordinator.remove(walker.root)
+          car.departed = nil
+        }
+      }
       car.walkingAway = max(0,car.walkingAway-dt)
+      guard car.walkingAway > 0 else { continue }
       let p = walker.root.position(relativeTo: nil)
       let velocity = car.awayDirection * 0.012
       if let next = surface.position(p+velocity*dt,from: p,vehiclePose: nil,hasSceneReconstruction: reconstruction),
          allowed(next) {
         walker.root.setPosition(next,relativeTo: nil)
-        walker.animate(dt: dt,velocity: car.walkingAway > 0 ? velocity : .zero)
+        walker.animate(dt: dt,velocity:velocity)
       } else {
         car.walkingAway = 0
         walker.animate(dt: dt,velocity: .zero)

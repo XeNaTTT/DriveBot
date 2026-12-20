@@ -18,10 +18,12 @@ func rallyWheelModelTransform(chassisLocal: simd_float4x4, visualScale: Float) -
 @preconcurrency @MainActor
 enum RallyRenderSystem {
   @discardableResult
-  static func apply(_ state: DBJoltVehicleState, wheels: [Entity], chassisTransform: simd_float4x4,
+  static func apply(_ state: RallyPhysicsFrame, wheels: [Entity], chassisTransform: simd_float4x4,
                     pose: Entity, visualRoot: Entity) -> Bool {
     let scale = visualRoot.scale.x
     guard scale.isFinite, scale > 0, isFiniteTransform(chassisTransform),
+          abs(simd_determinant(chassisTransform)-1) < 0.01,
+          visualRoot.parent === pose, wheels.allSatisfy({ $0.parent === visualRoot }),
           wheels.count == 4, state.wheels.count == wheels.count else { return false }
     let inverseChassis = chassisTransform.inverse
     var locals: [simd_float4x4] = []

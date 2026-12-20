@@ -68,7 +68,13 @@ final class RallyDistrict {
     return model
   }
 
-  let fleet = RallyTraffic()
+  let fleet: RallyTraffic
+  let coordinator: RallySceneCoordinator
+  init(coordinator: RallySceneCoordinator? = nil) {
+    let owner = coordinator ?? RallySceneCoordinator()
+    self.coordinator = owner
+    fleet = RallyTraffic(coordinator:owner)
+  }
   private var floorTrafficAnchor: AnchorEntity?
   private var floorTrafficCursor = 0
   private var nextTrafficSample: TimeInterval = 0
@@ -85,7 +91,7 @@ final class RallyDistrict {
     hideSamples()
     blockedCells.removeAll()
     fleet.reset()
-    floorTrafficAnchor?.removeFromParent()
+    coordinator.remove(floorTrafficAnchor)
     floorTrafficAnchor = nil
     floorTrafficCursor = 0
     nextTrafficSample = 0
@@ -97,7 +103,8 @@ final class RallyDistrict {
     nextSample = 0
     scanCursor = 0
     builtCounts.removeAll()
-    for anchor in anchors { anchor.removeFromParent() }
+    for actor in traffic { actor.walker?.stop() }
+    for anchor in anchors { coordinator.remove(anchor) }
     anchors.removeAll()
     details.removeAll()
     traffic.removeAll()
@@ -118,7 +125,7 @@ final class RallyDistrict {
     lastFrame = time
     let obstacles = [walkerPosition, parkedCar?.position(relativeTo:nil)].compactMap { $0 }
       + traffic.map { $0.entity.position(relativeTo:nil) } + raceCars
-    if time >= pressureUntil, time >= nextTrafficSample, fleet.needsTraffic,
+    if RallyIsolation.enabled("traffic"), time >= pressureUntil, time >= nextTrafficSample, fleet.needsTraffic,
        case .normal = view.session.currentFrame?.camera.trackingState {
       nextTrafficSample = time + 0.45
       let player = walkerPosition ?? parkedCar?.position(relativeTo:nil) ?? camera
@@ -195,17 +202,17 @@ final class RallyDistrict {
         lot.parent.addChild(shell)
         scenery[i].silhouette = shell
       } else if distance >= unloadRange {
-        lot.silhouette?.removeFromParent()
+        coordinator.remove(lot.silhouette)
         scenery[i].silhouette = nil
       }
       if distance > detailedRange, let front = lot.front {
-        front.removeFromParent()
-        lot.stage?.removeFromParent()
+        coordinator.remove(front)
+        coordinator.remove(lot.stage)
         scenery[i].front = nil
         scenery[i].stage = nil
         details[i].parts.removeAll()
       } else if distance < (time < pressureUntil ? 0.85 : 2.6), lot.front == nil {
-        lot.silhouette?.removeFromParent()
+        coordinator.remove(lot.silhouette)
         scenery[i].silhouette = nil
         let model = rewards[i].map { storefront($0) } ?? residence(floors:floorsForLot(lot.kind),kind:lot.kind)
         lot.parent.addChild(model)
@@ -215,7 +222,7 @@ final class RallyDistrict {
         scenery[i].stage = buildBlock(lot.style,district:lot.district,kind:lot.kind,center:lot.center,
           anchor:lot.parent,front:model,lotIndex:i,firstLoad:false)
         hideRuins(i)
-        RallyArrival.fade(lot.parent)
+        coordinator.fade(lot.parent)
         break
       }
     }
@@ -248,7 +255,7 @@ final class RallyDistrict {
             !fleet.cars.contains(where: { simd_distance(point,$0.position) < 0.075 }) else { continue }
       if floorTrafficAnchor == nil {
         let anchor = AnchorEntity(world: SIMD3<Float>.zero)
-        view.scene.addAnchor(anchor)
+        coordinator.mount(anchor,in:view)
         floorTrafficAnchor = anchor
       }
       let yaw = Float(cell.seed % 360) * .pi / 180
@@ -309,17 +316,17 @@ final class RallyDistrict {
   private func hideRuins(_ i: Int) {
     let lot = scenery[i], rear = lot.collisionBoxes.upperBound-1
     if destroyed.contains(rear) {
-      lot.stage?.findEntity(named:"Rear building")?.removeFromParent()
+      coordinator.remove(lot.stage?.findEntity(named:"Rear building"))
       for sign in Array(lot.stage?.children.map { $0 } ?? []) where sign.name == "Rear sign" {
-        sign.removeFromParent()
+        coordinator.remove(sign)
       }
     }
     if destroyed.contains(rear-1) {
-      lot.front?.removeFromParent()
-      lot.silhouette?.removeFromParent()
+      coordinator.remove(lot.front)
+      coordinator.remove(lot.silhouette)
       scenery[i].silhouette = nil
       scenery[i].front = Entity()
-      lot.parent.findEntity(named:"Entrance light")?.removeFromParent()
+      coordinator.remove(lot.parent.findEntity(named:"Entrance light"))
       details[i].parts.removeAll()
     }
   }
@@ -333,6 +340,7 @@ final class RallyDistrict {
     let name = "House_\(Self.houseStyles[lot.kind])_\(floors)_fractured"
     guard let url = Bundle.main.url(forResource:name,withExtension:"usdz",subdirectory:"RallyAssets"),
           let pieces = try? Entity.load(contentsOf:url) else { return false }
+    coordinator.record("house.fracture",lot.parent)
     let parts = (0..<12).compactMap { pieces.findEntity(named:String(format:"Shard%02d",$0)) }
     guard parts.count == 12 else { return false }
     lot.parent.addChild(pieces)
@@ -388,7 +396,7 @@ final class RallyDistrict {
   private var sampleOverlay: AnchorEntity?
   private var candidateCount = 0
   private var rejection = "Boden wird vermessen"
-  func hideSamples() { sampleOverlay?.removeFromParent(); sampleOverlay = nil }
+  func hideSamples() { coordinator.remove(sampleOverlay); sampleOverlay = nil }
   func showSamples(near camera: SIMD3<Float>,in view: ARView) {
     hideSamples()
     guard [camera.x,camera.z].allSatisfy({ $0.isFinite && abs($0)<1000 }) else { return }
@@ -403,7 +411,7 @@ final class RallyDistrict {
       tile.position = cell.point(y+0.002)
       overlay.addChild(tile)
     }
-    view.scene.addAnchor(overlay); sampleOverlay = overlay
+    coordinator.mount(overlay,in:view); sampleOverlay = overlay
   }
   private var lastFloor: Float = 0
   var scanSummary: String {
@@ -425,7 +433,7 @@ final class RallyDistrict {
   func explore(in view: ARView, time: Double, floorY: Float, player: SIMD3<Float>, car: SIMD3<Float>,
                install: (UUID,[SIMD3<Float>],[UInt32])->Void) {
     let camera = view.cameraTransform.translation
-    guard time >= pressureUntil else { return }
+    guard time >= pressureUntil, RallyIsolation.enabled("city") else { return }
     lastFloor = floorY
     guard time >= nextSample, case .normal = view.session.currentFrame?.camera.trackingState,
           camera.x.isFinite, camera.z.isFinite, abs(camera.x)<1000, abs(camera.z)<1000, floorY.isFinite else { return }
@@ -552,7 +560,7 @@ final class RallyDistrict {
         marker.isEnabled = item != nil
         lot.addChild(marker)
         details.append((anchor,facadeDetails(in:model),true))
-        view.scene.addAnchor(anchor)
+        coordinator.mount(anchor,in:view)
         anchors.append(anchor)
         let firstBox = originalBoxes.count
         let stage = buildBlock(index,district:district,kind:kind,center:center,anchor:lot,front:model,
@@ -561,7 +569,7 @@ final class RallyDistrict {
         publishBuildings()
         scenery.append(LotRender(parent:lot,center:center,style:index,district:district,kind:kind,front:model,stage:stage,
           facadeBounds:model.visualBounds(relativeTo:lot),entryZ:facade,collisionBoxes:range,colliderID:id))
-        RallyArrival.fade(lot)
+        coordinator.fade(lot)
         installBoxes(range,id:id,install:install)
         RallyLog.record("Grundstück \(anchors.count) Viertel=\(district) NPC=\(fleet.cars.count) phys_footprintMiB=\(RallyLog.memoryMB)")
         return true
@@ -826,7 +834,7 @@ final class RallyDistrict {
   func finish(_ index: Int) {
     RallyLog.record("Gebäudebesuch \(index)")
     highlight(nil)
-    anchors[index].findEntity(named: "collectible")?.removeFromParent()
+    coordinator.remove(anchors[index].findEntity(named: "collectible"))
     if let light = anchors[index].findEntity(named: "Entrance light") as? ModelEntity {
       light.model?.materials = [UnlitMaterial(color: .systemGreen)]
       light.isEnabled = true

@@ -183,6 +183,17 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
       if state == "background" { DispatchQueue.main.async(execute:finish) }
     }
   }
+  // Backpressure: a slow filesystem can never queue successive scene dumps.
+  private let sceneSlot = DispatchSemaphore(value:1)
+  func sceneSample(_ text:String, session:UUID) {
+    guard sceneSlot.wait(timeout:.now()) == .success else { return }
+    queue.async {
+      defer { self.sceneSlot.signal() }
+      guard self.journal.live?.id == session else { return }
+      self.append(text,critical:true)
+    }
+  }
+
   func event(_ text: String, critical: Bool = false) { queue.async { self.append(text,critical:critical) } }
   private func append(_ text: String, critical: Bool) {
     guard journal.live != nil else {

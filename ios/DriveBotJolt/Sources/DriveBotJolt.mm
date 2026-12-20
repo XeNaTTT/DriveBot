@@ -269,6 +269,7 @@ struct RaceOpponent { BodyID body; Ref<VehicleConstraint> constraint; float mass
 static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   world->RemoveStepListener(racer.constraint);
   world->RemoveConstraint(racer.constraint);
+  racer.constraint = nullptr;
   auto &bodies = world->GetBodyInterface();
   bodies.RemoveBody(racer.body);
   bodies.DestroyBody(racer.body);
@@ -351,15 +352,17 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   return self;
 }
 - (void)dealloc {
-  for (auto &racer : _opponents) DestroyOpponent(_physics,racer.second);
-  _opponents.clear();
-  [self removeVehicle];
-  BodyInterface &bodies = _physics->GetBodyInterface();
-  for (const auto &entry : _meshes) {
-    bodies.RemoveBody(entry.second);
-    bodies.DestroyBody(entry.second);
+  if (_physics) {
+    for (auto &racer : _opponents) DestroyOpponent(_physics,racer.second);
+    _opponents.clear();
+    [self removeVehicle];
+    BodyInterface &bodies = _physics->GetBodyInterface();
+    for (const auto &entry : _meshes) {
+      bodies.RemoveBody(entry.second);
+      bodies.DestroyBody(entry.second);
+    }
+    _meshes.clear();
   }
-  _meshes.clear();
   delete _physics; delete _jobs; delete _temp;
   delete _objectBroad; delete _pairs; delete _broad;
 }
@@ -376,12 +379,15 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   if (!_vehicle) return;
   _physics->RemoveStepListener(_vehicle);
   _physics->RemoveConstraint(_vehicle);
+  _vehicle = nullptr;
+  _impacts.player.store(BodyID::cInvalidBodyID);
+  _impacts.supports[0].chassis.store(BodyID::cInvalidBodyID);
+  _impacts.supports[0].surface.store(BodyID::cInvalidBodyID);
   if (!_car.IsInvalid()) {
     BodyInterface &bodies = _physics->GetBodyInterface();
     bodies.RemoveBody(_car);
     bodies.DestroyBody(_car);
   }
-  _vehicle = nullptr;
   _car = BodyID();
   _accumulator = 0;
   _simulationStep = 0;
@@ -566,6 +572,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
 - (void)removeStaticMesh:(NSUUID *)identifier {
   auto racer = _opponents.find(identifier.UUIDString.UTF8String);
   if (racer != _opponents.end()) {
+    auto &support = _impacts.supports[racer->second.slot];
+    support.chassis.store(BodyID::cInvalidBodyID);
+    support.surface.store(BodyID::cInvalidBodyID);
     DestroyOpponent(_physics,racer->second);
     _opponents.erase(racer);
     return;

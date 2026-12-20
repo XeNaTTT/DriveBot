@@ -7,6 +7,88 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  @MainActor func testSpeedometerSwitchesBetweenDrivingAndWalking() {
+    let hud = RallySpeedometer(frame:.zero)
+    hud.showSpeed(1,text:RallyWalking.speedText(1),damage:42,wings:true)
+    XCTAssertEqual(hud.intrinsicContentSize,CGSize(width:112,height:112))
+    XCTAssertEqual(hud.accessibilityValue,"3.6 km/h, Schaden 42 %, Glider Wings installiert")
+    hud.showInventory(cash:250,item:"Gewehr")
+    XCTAssertEqual(hud.intrinsicContentSize.height,46)
+    XCTAssertEqual(hud.accessibilityValue,"250 Dollar, Gewehr")
+    hud.showSpeed(0,text:RallyWalking.speedText(0),damage:0,wings:false)
+    XCTAssertEqual(hud.accessibilityValue,"0.0 km/h, Schaden 0 %")
+  }
+
+  @MainActor func testSceneRejectsLateAndNestedWork() {
+    let owner = RallySceneCoordinator()
+    var applied = [Int]()
+    for i in 0..<100 {
+      let late: @MainActor (Int) -> Void = owner.delivery("step") { applied.append($0) }
+      late(i)
+      owner.invalidate()
+      late(i)
+      owner.frame(time:Double(i)) {
+        owner.frame(time:Double(i)) { XCTFail("reentrant frame") }
+      }
+      XCTAssertEqual(owner.pendingCount,0)
+    }
+    for i in 0..<50 {
+      owner.submit("step",generation:owner.generation) { applied.append(i) }
+    }
+    owner.frame(time:101) {}
+    XCTAssertEqual(applied,[49])
+    owner.submit("a",generation:owner.generation) { [weak owner] in owner?.invalidate() }
+    owner.submit("b",generation:owner.generation) { XCTFail("stale batch") }
+    owner.frame(time:102) { XCTFail("invalidated update") }
+  }
+
+  @MainActor func testSceneReleasesAnchorsAndDepartedDrivers() throws {
+    let view = ARView(frame:.zero,cameraMode:.nonAR,automaticallyConfigureSession:false)
+    let owner = RallySceneCoordinator()
+    let fleet = RallyTraffic(coordinator:owner)
+    let floor = RallyWalkingSurface(view:view)
+    for _ in 0..<12 {
+      let anchor = AnchorEntity(world:SIMD3<Float>.zero)
+      owner.mount(anchor,in:view)
+      for i in 0..<3 {
+        XCTAssertTrue(fleet.addFloorStop([Float(i)*0.18,0,0],in:anchor,yaw:0))
+      }
+      let car = try XCTUnwrap(fleet.cars.first)
+      let driver = RallyWalker()
+      anchor.addChild(driver.root)
+      car.departed = driver
+      car.walkingAway = 0.01
+      fleet.walkAway(dt:0.02,surface:floor,reconstruction:false,allowed:{ _ in false })
+      XCTAssertNil(car.departed)
+      XCTAssertNil(driver.root.parent)
+      fleet.reset()
+      owner.remove(anchor)
+      owner.invalidate()
+      owner.frame(time:CACurrentMediaTime()+1) {}
+      XCTAssertTrue(view.scene.anchors.isEmpty)
+      XCTAssertTrue(fleet.cars.isEmpty)
+      XCTAssertEqual(owner.pendingCount,0)
+    }
+  }
+
+  @MainActor func testSceneSnapshotSurvivesBridgeMutationAndRejectsDetachedWheel() throws {
+    let world = DBJoltWorld()
+    installGround(in:world)
+    try world.prepareVehicle(at:.zero,heading:0,profile:"offroad")
+    let state = world.step(0)
+    let frame = RallyPhysicsFrame(state)
+    let transform = try XCTUnwrap(frame.chassis?.matrix)
+    state.chassis?.rotationW = .nan
+    XCTAssertNil(state.chassis?.matrix)
+    XCTAssertNotNil(frame.chassis?.matrix)
+    let pose = Entity(), visual = Entity()
+    pose.addChild(visual)
+    let wheels = (0..<4).map { _ in Entity() }
+    for wheel in wheels { visual.addChild(wheel) }
+    wheels[0].removeFromParent()
+    XCTAssertFalse(RallyRenderSystem.apply(frame,wheels:wheels,chassisTransform:transform,pose:pose,visualRoot:visual))
+  }
+
   func testSessionJournalRecoversOnlyForegroundSessionsAndCountsOnce() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at:dir) }
@@ -1060,11 +1142,13 @@ class RunnerTests: XCTestCase {
     let transform = try XCTUnwrap(state.chassis?.matrix)
     let pose = Entity(), visual = Entity(), wheels = (0..<4).map { _ in Entity() }
     pose.position = [1,2,3]
+    pose.addChild(visual)
+    for wheel in wheels { visual.addChild(wheel) }
     visual.scale = .zero
-    XCTAssertFalse(RallyRenderSystem.apply(state,wheels:wheels,chassisTransform:transform,pose:pose,visualRoot:visual))
+    XCTAssertFalse(RallyRenderSystem.apply(RallyPhysicsFrame(state),wheels:wheels,chassisTransform:transform,pose:pose,visualRoot:visual))
     XCTAssertEqual(pose.position,[1,2,3])
     visual.scale = SIMD3(repeating:1)
-    XCTAssertTrue(RallyRenderSystem.apply(state,wheels:wheels,chassisTransform:transform,pose:pose,visualRoot:visual))
+    XCTAssertTrue(RallyRenderSystem.apply(RallyPhysicsFrame(state),wheels:wheels,chassisTransform:transform,pose:pose,visualRoot:visual))
     XCTAssertTrue(wheels.allSatisfy { isFiniteTransform($0.transform.matrix) })
   }
 

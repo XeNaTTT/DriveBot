@@ -5,6 +5,12 @@ The race screen is a native iOS island embedded in Flutter as
 rendering and every fixed physics step remain on iOS; no per-frame transforms
 cross a Flutter channel.
 
+The native HUD uses a 112-point circular speedometer while driving. Its arc
+covers 0–7 km/h including NOS. The numeric readout continues above that range.
+The bar fills with accumulated damage and changes color above 30% and 70%,
+matching the body states. On foot the same slot shows cash and equipment.
+The view redraws only when the displayed values change, using the existing HUD tick.
+
 ## Runtime pipeline
 
 - `ArRacingView` runs `ARWorldTrackingConfiguration` with horizontal plane

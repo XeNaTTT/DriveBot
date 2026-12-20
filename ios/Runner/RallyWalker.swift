@@ -43,6 +43,7 @@ enum RallyWalking {
 }
 
 /// Animated pilot with a procedural fallback. The root sits at the soles of the shoes.
+@preconcurrency @MainActor
 final class RallyWalker {
   let root: Entity
   let handAnchor = Entity()
@@ -120,18 +121,31 @@ final class RallyWalker {
     }
   }
 
+  func stop() {
+    gait?.stop()
+    gait = nil
+    root.stopAllAnimations(recursive:true)
+  }
+
   @MainActor func animate(dt: Float, velocity: SIMD3<Float>) {
+    guard dt.isFinite, dt >= 0, dt <= 1, simd_length(velocity).isFinite else { return }
     if let skin, !handChain.isEmpty {
       let joints = skin.jointTransforms
       var hand = matrix_identity_float4x4
       for index in handChain where index < joints.count { hand = hand * joints[index].matrix }
       let p = hand.columns.3
-      handAnchor.position = skin.convert(position: [p.x,p.y,p.z], to: root)
-      handAnchor.orientation = Transform(matrix: skin.transformMatrix(relativeTo: root) * hand).rotation
+      let basis = skin.transformMatrix(relativeTo:root) * hand
+      let position = skin.convert(position:[p.x,p.y,p.z],to:root)
+      guard isFiniteTransform(basis), simd_length(position).isFinite,
+            abs(simd_determinant(basis)) > 1e-14 else { return }
+      let rotation = Transform(matrix:basis).rotation
+      guard abs(simd_length(rotation.vector)-1) < 0.001 else { return }
+      handAnchor.position = position
+      handAnchor.orientation = rotation
     }
     let speed = simd_length(velocity)
     if let pilot {
-      if speed > 0 && gait == nil, let walk = pilot.availableAnimations.first {
+      if RallyIsolation.enabled("gait"), speed > 0 && gait == nil, let walk = pilot.availableAnimations.first {
         gait = pilot.playAnimation(walk.repeat())
       } else if speed == 0 {
         gait?.stop()
