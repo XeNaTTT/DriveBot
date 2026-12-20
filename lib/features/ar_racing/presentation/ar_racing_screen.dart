@@ -89,9 +89,9 @@ class _GarageView extends StatefulWidget {
 class _GarageViewState extends State<_GarageView> {
   static const pink = Color(0xffff4ca6);
   static const cardCrops = {
-    'compact': Rect.fromLTRB(72, 292, 154, 333),
-    'sport': Rect.fromLTRB(184, 291, 265, 332),
-    'offroad': Rect.fromLTRB(296, 291, 380, 332),
+    'compact': Rect.fromLTRB(174, 315, 523, 609),
+    'sport': Rect.fromLTRB(525, 66, 1460, 707),
+    'offroad': Rect.fromLTRB(1454, 278, 1954, 634),
   };
   double drag = 0;
 
@@ -347,33 +347,28 @@ class _GarageViewState extends State<_GarageView> {
   }
 }
 
-// Source rectangles use the reference artwork's 700-unit design grid.
+// Card crops use the original 1961 x 802 artwork coordinates.
 class _SunsetBackdrop extends StatelessWidget {
   const _SunsetBackdrop({super.key});
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      // The JPEG also contains a mock HUD. Sample only the illustrated landscape.
-      const scene = Rect.fromLTRB(24, 0, 676, 238);
-      final artHeight = box.maxWidth * scene.height / scene.width;
+      final artHeight = box.maxWidth * 802 / 1961;
       return Stack(
         fit: StackFit.expand,
         children: [
-          const ColoredBox(color: Color(0xff2e1929)),
-          Positioned(
-            top: artHeight,
-            left: 0,
-            right: 0,
-            height: artHeight,
-            child: Transform.flip(flipY: true, child: const _ArtCrop(scene)),
-          ),
+          const ColoredBox(color: Color(0xff171129)),
           Positioned(
             top: 0,
             left: 0,
             right: 0,
             height: artHeight,
-            child: const _ArtCrop(scene),
+            child: Image.asset(
+              'assets/showroom/sunset.jpg',
+              fit: BoxFit.fill,
+              excludeFromSemantics: true,
+            ),
           ),
           const DecoratedBox(
             decoration: BoxDecoration(
@@ -414,8 +409,8 @@ class _ArtCrop extends StatelessWidget {
               Positioned(
                 left: -region.left,
                 top: -region.top,
-                width: 700,
-                height: 367.5,
+                width: 1961,
+                height: 802,
                 child: Image.asset(
                   'assets/showroom/sunset.jpg',
                   fit: BoxFit.fill,

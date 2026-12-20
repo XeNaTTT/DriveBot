@@ -113,3 +113,11 @@ Unter 0,01 m/s beim Bremsen oder 0,004 m/s beim Ausrollen hält Jolt das Fahrzeu
 Auf dem iPhone Bremswege mit und ohne NOS, Stillstand auf leicht geneigtem Boden, Übergang zu Reverse und erneutes Anfahren für alle Fahrzeugprofile prüfen.
 
 Die vier Gegner stehen beim Start und Neustart paarweise 1,8 und 8,8 cm hinter der Spielermarkierung. Die mittlere Anfahrt bleibt frei. Während der Aufstellung und des Countdowns berücksichtigt der Verkehr die Ausfahrt als Hindernis. Die Planung prüft pro Abschnitt zuerst 72 cm in allen erlaubten Richtungen, danach 56, 40 und 32 cm. Auch zu früheren Toren und zum Start bleiben mindestens 30 cm Abstand. Auf sehr kleinen Bodenflächen kann dafür mehr Scanfläche nötig sein.
+
+## Platzierung und Spieleranzeige
+
+Der Scanring prüft alle 120 ms die Bildschirmmitte und acht Randpunkte auf derselben horizontalen ARKit-Fläche. Zum Platzieren braucht es normales Tracking, eine freie Mitte, eine Ausdehnung über 30 cm entlang beider Achsen und mindestens sechs passende Randpunkte. Drei aufeinanderfolgende Messungen müssen innerhalb von je 4,5 cm bleiben. Ein Pfeil markiert eine fehlende Richtung. Beim Tippen prüft die App den Treffer erneut. Das ist eine lokale Platzierungsprüfung, keine Aussage über die Vollständigkeit des gesamten Raums.
+
+Die Kameraansicht enthält keine Mesh-, Steuerungs- oder Diagnoseeinblendungen. Support in den Einstellungen öffnet die bestehenden Diagnosefunktionen. Der Tacho zeigt die tatsächliche Geschwindigkeit des Miniaturfahrzeugs in km/h (m/s mal 3,6). Intern bleibt die Physik in SI-Einheiten.
+
+Zu Fuß SPRINT bei Bewegung halten. Der Faktor beträgt 1,85. Fünf Sekunden Sprint leeren den Balken. Im Gehen oder Stehen lädt er in acht Sekunden vollständig auf. Nach Erschöpfung ist ab 30 Prozent ein neuer Druck möglich. Auf dem iPhone die Scanrichtung, Flächenwechsel, Unterbrechungen, den Platzierungstipp und gleichzeitiges Lenken und Sprinten prüfen.

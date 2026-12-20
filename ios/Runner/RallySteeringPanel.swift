@@ -44,7 +44,7 @@ final class RallySteeringPanel: UIStackView {
     slider.addTarget(self, action: #selector(changeSensitivity(_:)), for: .valueChanged)
     sensitivityLabel.text = String(format: "Lenkempfindlichkeit %.1f", slider.value)
     let share = UIButton(type: .system)
-    share.setTitle("Diagnose & Stabilität", for: .normal)
+    share.setTitle("Support", for: .normal)
     share.addAction(UIAction { [weak share] _ in if let share { export(share) } }, for: .touchUpInside)
     let close = UIButton(type: .system)
     close.setTitle("Fertig", for: .normal)

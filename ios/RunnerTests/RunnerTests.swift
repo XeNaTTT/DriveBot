@@ -116,6 +116,30 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testScanRequiresStableGroundAndResetsAfterLoss() {
+    var scan = RallyScanCoverage()
+    for _ in 0..<4 { XCTAssertFalse(scan.sample(center:.zero,mask:0x1f)) }
+    XCTAssertFalse(scan.sample(center:.zero,mask:0xff))
+    XCTAssertFalse(scan.sample(center:[0.2,0,0],mask:0xff))
+    XCTAssertFalse(scan.sample(center:[0.2,0,0],mask:0x3f))
+    XCTAssertTrue(scan.sample(center:[0.2,0,0],mask:0x3f))
+    XCTAssertFalse(scan.sample(center:nil,mask:0xff))
+    XCTAssertFalse(scan.sample(center:.zero,mask:0xff))
+  }
+
+  func testSprintFatigueRecoveryAndSpeedUnit() {
+    var stamina = RallyStamina()
+    for _ in 0..<100 { stamina.advance(dt:0.05,running:true) }
+    XCTAssertTrue(stamina.exhausted)
+    XCTAssertEqual(stamina.level,0)
+    stamina.advance(dt:.nan,running:false)
+    XCTAssertEqual(stamina.level,0)
+    for _ in 0..<160 { stamina.advance(dt:0.05,running:false) }
+    XCTAssertFalse(stamina.exhausted)
+    XCTAssertEqual(stamina.level,1,accuracy:0.0001)
+    XCTAssertEqual(RallyWalking.speedText(1),"3.6 km/h")
+  }
+
   func testSplitGasPedalAndBrakePriority() {
     var pedal = RacingPedals()
     pedal.setGas(pressed:true,nos:true)
@@ -875,7 +899,7 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(restored.inverted)
     XCTAssertEqual(restored.sensitivity, 2)
     let buttons = panel.arrangedSubviews.compactMap { $0 as? UIButton }
-    try XCTUnwrap(buttons.first { $0.currentTitle == "Diagnosebericht exportieren" }).sendActions(for: .touchUpInside)
+    try XCTUnwrap(buttons.first { $0.currentTitle == "Support" }).sendActions(for: .touchUpInside)
     XCTAssertTrue(exported)
     let done = try XCTUnwrap(buttons.first { $0.currentTitle == "Fertig" })
     done.sendActions(for: .touchUpInside)
