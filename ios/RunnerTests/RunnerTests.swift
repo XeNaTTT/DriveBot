@@ -7,6 +7,18 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  @MainActor func testSpeedometerSwitchesBetweenDrivingAndWalking() {
+    let hud = RallySpeedometer(frame:.zero)
+    hud.showSpeed(1,text:RallyWalking.speedText(1),damage:42,wings:true)
+    XCTAssertEqual(hud.intrinsicContentSize,CGSize(width:112,height:112))
+    XCTAssertEqual(hud.accessibilityValue,"3.6 km/h, Schaden 42 %, Glider Wings installiert")
+    hud.showInventory(cash:250,item:"Gewehr")
+    XCTAssertEqual(hud.intrinsicContentSize.height,46)
+    XCTAssertEqual(hud.accessibilityValue,"250 Dollar, Gewehr")
+    hud.showSpeed(0,text:RallyWalking.speedText(0),damage:0,wings:false)
+    XCTAssertEqual(hud.accessibilityValue,"0.0 km/h, Schaden 0 %")
+  }
+
   @MainActor func testSceneRejectsLateAndNestedWork() {
     let owner = RallySceneCoordinator()
     var applied = [Int]()

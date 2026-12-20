@@ -43,7 +43,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     private let placementPhysicsMode: PlacementPhysicsMode = .fullJolt
   #endif
   private let message = UILabel()
-  private let speed = UILabel()
+  private let speed = RallySpeedometer(frame:.zero)
   private let raceEvents: FlutterMethodChannel
   private lazy var drops = MainActor.assumeIsolated { RallyCashDrops() }
   private var arrivalTime: Double?
@@ -55,7 +55,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
   private var smokeTime: TimeInterval = 0
   private var smoke: [(entity: ModelEntity, born: TimeInterval, radius: Float)] = []
-  private var damageText: String { "Schaden " + String(world.damage.percent) + " %" }
+
   private let resetButton = UIButton(type: .system)
   private let settingsButton = UIButton(type: .system)
   private let steeringPad = UIView()
@@ -254,6 +254,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     startDisplayLink()
   }
 
+  private func updateSpeedometer(stopped: Bool = false) {
+    let lastSpeed = stopped || !self.lastSpeed.isFinite ? 0 : max(0,self.lastSpeed)
+    speed.showSpeed(lastSpeed,text:RallyWalking.speedText(lastSpeed),
+                    damage:world.damage.percent,wings:world.inventory.wings)
+  }
+
   private func configureHUD() {
     func style(_ button: UIButton, title: String) {
       button.setTitle(title, for: .normal)
@@ -275,17 +281,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     message.clipsToBounds = true
     message.translatesAutoresizingMaskIntoConstraints = false
     root.addSubview(message)
-    speed.font = .monospacedDigitSystemFont(ofSize: 18, weight: .bold)
-    speed.textColor = .white
-    speed.text = "0.0 km/h"
-    speed.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-    speed.adjustsFontSizeToFitWidth = true
-    speed.minimumScaleFactor = 0.7
-    speed.numberOfLines = 2
-    speed.adjustsFontSizeToFitWidth = true
-    speed.textAlignment = .center
-    speed.layer.cornerRadius = 14
-    speed.clipsToBounds = true
     speed.translatesAutoresizingMaskIntoConstraints = false
     root.addSubview(speed)
     style(resetButton, title: "")
@@ -424,10 +419,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       resetButton.trailingAnchor.constraint(equalTo: settingsButton.trailingAnchor),
       resetButton.widthAnchor.constraint(equalToConstant: 44),
       resetButton.heightAnchor.constraint(equalToConstant: 44),
-      speed.centerYAnchor.constraint(equalTo: settingsButton.centerYAnchor),
+      speed.topAnchor.constraint(equalTo: settingsButton.topAnchor),
       speed.trailingAnchor.constraint(equalTo: settingsButton.leadingAnchor, constant: -8),
       speed.widthAnchor.constraint(equalToConstant: 112),
-      speed.heightAnchor.constraint(equalToConstant: 46),
       steeringPad.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
       steeringPad.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
       steeringPad.widthAnchor.constraint(equalToConstant: 120),
@@ -487,12 +481,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     equipmentButton.accessibilityLabel = rocket ? "Rakete abfeuern" : sword ? "Schlagen" : "Energieimpuls"
     cycleButton.isHidden = !playing || mode != .onFoot || world.inventory.weapons.count < 2
     updatePedalLabel()
-    speed.accessibilityValue = world.inventory.wings ? "Glider Wings installiert" : nil
-    if mode == .driving && world.inventory.wings {
-      speed.layer.borderWidth = 1
-      speed.layer.borderColor = UIColor.systemTeal.cgColor
-    } else { speed.layer.borderWidth = 0 }
-
     let shop = avatar.flatMap { district.entry(at: $0.root.position(relativeTo: nil)) }
     let canReturnToCar = mode == .onFoot && nearDoor
     nearbyCar = mode == .onFoot ? avatar.flatMap { district.fleet.nearby($0.root.position(relativeTo: nil)) } : nil
@@ -510,8 +498,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
     interaction.setTitle(mode == .onFoot ? (canUseShop ? shopTitle : nearbyCar != nil ? "Fahrzeug übernehmen" : "Einsteigen") : "Aussteigen", for: .normal)
 
-    if mode != .driving { speed.text = "$"+String(world.inventory.cash)+"\n"+(world.inventory.held?.title ?? "Zu Fuß") }
-    else if mode == .driving && phase == .ready && lastSpeed.isFinite { speed.text = RallyWalking.speedText(lastSpeed) + "\n" + damageText }
+    if mode != .driving {
+      speed.showInventory(cash:world.inventory.cash,item:world.inventory.held?.title ?? "Zu Fuß")
+    } else if phase == .ready {
+      updateSpeedometer()
+    }
     resetButton.isHidden = phase != .ready && !physicsFailed
   }
 
@@ -1280,7 +1271,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           physics.wings(true)
         }
         mode = .driving
-        if let model = currentCar?.model { speed.accessibilityValue = model.title + ", " + RallyWalking.speedText(model.topSpeed) }
         calibrateSteering()
         physics.setPaused(false)
       } else { mode = .onFoot }
@@ -1416,7 +1406,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                      steeringPad, speed, message, sprintButton, staminaBar])
       } else { directionHUD.hide() }
       if mode == .driving && phase == .ready && lastSpeed.isFinite {
-        speed.text = (world.inventory.wings ? "◇ " : "") + RallyWalking.speedText(lastSpeed) + "\n" + damageText
+        updateSpeedometer()
       }
     }
     if phase == .ready, let pose = vehiclePose {
@@ -1663,7 +1653,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     label.textAlignment = .center
     label.text = "WASTED"
     root.addSubview(label)
-    speed.text = "0.0 km/h\n" + damageText
+    updateSpeedometer(stopped:true)
     let token = coordinator.generation
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self,weak label] in
       guard self?.coordinator.generation == token else { label?.removeFromSuperview(); return }
