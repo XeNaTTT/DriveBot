@@ -21,6 +21,7 @@
 		DB6300000000000000000001 /* RallyFloorColliders.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6300000000000000000101 /* RallyFloorColliders.swift */; };
 		DB6400000000000000000001 /* RallyDestruction.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6400000000000000000101 /* RallyDestruction.swift */; };
 		DB6900000000000000000001 /* RallyScanGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6900000000000000000101 /* RallyScanGuide.swift */; };
+		DB7100000000000000000001 /* RallySceneCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB7100000000000000000101 /* RallySceneCoordinator.swift */; };
 		DB5400000000000000000001 /* RallyCrashCapture.m in Sources */ = {isa = PBXBuildFile; fileRef = DB5400000000000000000101 /* RallyCrashCapture.m */; };
 		DB5100000000000000000001 /* RallySessionJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5100000000000000000101 /* RallySessionJournal.swift */; };
 		DB5200000000000000000001 /* RallyDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5200000000000000000101 /* RallyDiagnostics.swift */; };
@@ -88,6 +89,7 @@
 		DB6300000000000000000101 /* RallyFloorColliders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyFloorColliders.swift; sourceTree = "<group>"; };
 		DB6400000000000000000101 /* RallyDestruction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyDestruction.swift; sourceTree = "<group>"; };
 		DB6900000000000000000101 /* RallyScanGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyScanGuide.swift; sourceTree = "<group>"; };
+		DB7100000000000000000101 /* RallySceneCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallySceneCoordinator.swift; sourceTree = "<group>"; };
 		DB5400000000000000000101 /* RallyCrashCapture.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RallyCrashCapture.m; sourceTree = "<group>"; };
 		DB5100000000000000000101 /* RallySessionJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallySessionJournal.swift; sourceTree = "<group>"; };
 		DB5200000000000000000101 /* RallyDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyDiagnostics.swift; sourceTree = "<group>"; };
@@ -191,6 +193,7 @@
 				DB6300000000000000000101 /* RallyFloorColliders.swift */,
 				DB6400000000000000000101 /* RallyDestruction.swift */,
 				DB6900000000000000000101 /* RallyScanGuide.swift */,
+				DB7100000000000000000101 /* RallySceneCoordinator.swift */,
 				DB5400000000000000000101 /* RallyCrashCapture.m */,
 				DB5100000000000000000101 /* RallySessionJournal.swift */,
 				DB5200000000000000000101 /* RallyDiagnostics.swift */,
@@ -379,6 +382,7 @@
 				DB6300000000000000000001 /* RallyFloorColliders.swift in Sources */,
 				DB6400000000000000000001 /* RallyDestruction.swift in Sources */,
 				DB6900000000000000000001 /* RallyScanGuide.swift in Sources */,
+				DB7100000000000000000001 /* RallySceneCoordinator.swift in Sources */,
 				DB5400000000000000000001 /* RallyCrashCapture.m in Sources */,
 				DB5100000000000000000001 /* RallySessionJournal.swift in Sources */,
 				DB5200000000000000000001 /* RallyDiagnostics.swift in Sources */,

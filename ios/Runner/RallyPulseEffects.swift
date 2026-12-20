@@ -6,7 +6,7 @@ import UIKit
 /// no collision shapes, gesture recognizers or references to the player controller.
 @preconcurrency @MainActor
 final class RallyPulseEffects {
-  private var transient: [Entity] = []
+  private var transient: [(entity:Entity, expires:Double)] = []
   private var marks: [Entity] = []
   private var nextShot: TimeInterval = 0
   private lazy var dot = MeshResource.generateSphere(radius: 1)
@@ -27,11 +27,15 @@ final class RallyPulseEffects {
   }
 
   func emit(from origin: SIMD3<Float>, heading: SIMD3<Float>, stage: Entity, session: ARSession, range: Float = 2) {
+    guard simd_length(origin).isFinite, abs(simd_length(heading)-1) < 0.001,
+          range.isFinite, range > 0 else { return }
     let query = ARRaycastQuery(origin: origin, direction: heading,
                                allowing: .existingPlaneGeometry, alignment: .vertical)
     let hit = session.raycast(query).first.flatMap { result -> ARRaycastResult? in
       guard let plane = result.anchor as? ARPlaneAnchor, plane.alignment == .vertical,
-            plane.classification == .wall else { return nil }
+            plane.classification == .wall,
+            isFiniteTransform(result.worldTransform), isFiniteTransform(plane.transform),
+            abs(simd_length(plane.transform.columns.1)-1) < 0.001 else { return nil }
       let p = result.worldTransform.columns.3
       let distance = simd_dot(SIMD3(p.x,p.y,p.z) - origin, heading)
       return distance > 0 && distance <= range ? result : nil
@@ -68,17 +72,18 @@ final class RallyPulseEffects {
     trace.position.z = distance / 2
     trace.scale = [0.00035,0.00035,distance]
     group.addChild(trace)
-    transient.append(group)
-    if transient.count > 3 { transient.removeFirst().removeFromParent() }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.075) { [weak self, weak group] in
-      guard let group else { return }
-      group.removeFromParent()
-      self?.transient.removeAll { $0 === group }
+    transient.append((group,CACurrentMediaTime()+0.075))
+    if transient.count > 3 { transient.removeFirst().entity.removeFromParent() }
+  }
+
+  func advance(time: Double) {
+    while let first = transient.first, first.expires <= time {
+      transient.removeFirst().entity.removeFromParent()
     }
   }
 
   func reset() {
-    for effect in transient + marks { effect.removeFromParent() }
+    for effect in transient.map({ $0.entity }) + marks { effect.removeFromParent() }
     transient.removeAll()
     marks.removeAll()
     nextShot = 0

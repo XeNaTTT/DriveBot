@@ -62,6 +62,7 @@ final class RallyDestruction {
   }
 
   func explode(at point: SIMD3<Float>, stage: Entity, view: ARView) {
+    guard simd_length(point).isFinite, RallyIsolation.enabled("bursts") else { return }
     if bursts.count >= 3 { bursts.removeFirst().root.removeFromParent() }
     let root = Entity()
     stage.addChild(root)
@@ -84,16 +85,21 @@ final class RallyDestruction {
   }
 
   func eject(_ part: Entity, from hit: SIMD3<Float>, stage: Entity, lift: Float = 0.42) {
+    guard RallyIsolation.enabled("debris"), lift.isFinite,
+          isFiniteTransform(part.transformMatrix(relativeTo:nil)),
+          isFiniteTransform(stage.transformMatrix(relativeTo:nil)) else { return }
+    let orientation = part.orientation(relativeTo:nil)
+    guard abs(simd_length(orientation.vector)-1) < 0.01 else { return }
     let bounds = part.visualBounds(relativeTo:part)
     let center = part.convert(position:bounds.center,to:nil)
     let scale = part.scale(relativeTo:nil)
     let size = bounds.extents * SIMD3(abs(scale.x),abs(scale.y),abs(scale.z))
-    guard simd_length(size).isFinite, simd_distance(center,hit).isFinite else { return }
+    guard simd_min(size) > 0, simd_length(size).isFinite, simd_distance(center,hit).isFinite else { return }
     if fragments.count >= 48 { fragments.removeFirst().body.removeFromParent() }
     let body = ModelEntity()
     stage.addChild(body)
     body.setPosition(center,relativeTo:nil)
-    body.setOrientation(part.orientation(relativeTo:nil),relativeTo:nil)
+    body.setOrientation(orientation,relativeTo:nil)
     body.addChild(part,preservingWorldTransform:true)
     let shape = ShapeResource.generateBox(size:simd_max(size,SIMD3(repeating:0.001)))
     ensureFloor(on:stage)
@@ -156,45 +162,6 @@ final class RallyDestruction {
       floor?.removeFromParent()
       floor = nil
     }
-  }
-}
-
-@MainActor
-enum RallyArrival {
-  static func fade(_ entity: Entity) {
-    guard !UIAccessibility.isReduceMotionEnabled else { return }
-    if #available(iOS 18.0, *) {
-      entity.components.set(OpacityComponent(opacity:0))
-      Task { @MainActor [weak entity] in
-        for i in 1...14 {
-          try? await Task.sleep(nanoseconds:25_000_000)
-          guard let entity else { return }
-          entity.components.set(OpacityComponent(opacity:Float(i)/14))
-        }
-        entity?.components.remove(OpacityComponent.self)
-      }
-    } else {
-      fadeMaterials(entity)
-    }
-  }
-
-  private static func fadeMaterials(_ entity: Entity) {
-    if let model = entity as? ModelEntity, let originals = model.model?.materials,
-       originals.contains(where:{ $0 is PhysicallyBasedMaterial }) {
-      Task { @MainActor [weak model] in
-        for i in 0..<8 {
-          guard let model else { return }
-          model.model?.materials = originals.map { source -> RealityKit.Material in
-            guard var material = source as? PhysicallyBasedMaterial else { return source }
-            material.blending = .transparent(opacity:.init(floatLiteral:Float(i)/8))
-            return material
-          }
-          try? await Task.sleep(nanoseconds:40_000_000)
-        }
-        model?.model?.materials = originals
-      }
-    }
-    for child in entity.children { fadeMaterials(child) }
   }
 }
 

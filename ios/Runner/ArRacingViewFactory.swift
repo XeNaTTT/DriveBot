@@ -20,10 +20,10 @@ final class ArRacingViewFactory: NSObject, FlutterPlatformViewFactory {
     let session = UUID()
     let vehicle = parameters?["vehicleID"] as? String ?? "compact"
     RallyDiagnostics.shared.begin(session,vehicle:vehicle)
-    return ArRacingView(
+    return MainActor.assumeIsolated { ArRacingView(
       frame: frame,
       viewIdentifier: viewId, messenger: messenger,
-      vehicleID:vehicle, diagnosticSession:session)
+      vehicleID:vehicle, diagnosticSession:session) }
   }
 }
 
@@ -60,10 +60,16 @@ private final class RallyShowroom: NSObject, FlutterPlatformView {
     key.look(at: .zero, from: [2,3,2], relativeTo: nil)
     anchor.addChild(key)
     stage.scene.addAnchor(anchor)
-    rotation = stage.scene.subscribe(to: SceneEvents.Update.self) { [weak model] tick in
-      model?.orientation *= simd_quatf(angle: Float(tick.deltaTime) * 0.18, axis: [0,1,0])
+    rotation = stage.scene.subscribe(to: SceneEvents.Update.self) { [weak model, weak anchor] tick in
+      guard Thread.isMainThread, tick.deltaTime.isFinite, tick.deltaTime > 0 else { return }
+      MainActor.assumeIsolated {
+        guard let model, model.parent === anchor, model.scene != nil else { return }
+        model.orientation = (model.orientation * simd_quatf(
+          angle: Float(min(tick.deltaTime,0.1)) * 0.18, axis: [0,1,0])).normalized
+      }
     }
   }
 
+  deinit { rotation?.cancel() }
   func view() -> UIView { stage }
 }

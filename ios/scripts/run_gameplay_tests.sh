@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-logs="$CM_BUILD_DIR/build/native-logs"
+mode=${RALLY_SANITIZER:-default}
+case "$mode" in
+  default) flags=(-enableAddressSanitizer NO -enableThreadSanitizer NO); suffix="" ;;
+  address) flags=(-enableAddressSanitizer YES); suffix="-asan" ;;
+  thread) flags=(-enableThreadSanitizer YES); suffix="-tsan" ;;
+  *) echo "Use default, address or thread" >&2; exit 2 ;;
+esac
+logs="$CM_BUILD_DIR/build/native-logs$suffix"
 mkdir -p "$logs"
 udid=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -18,7 +25,8 @@ boot_pid=$!
 trap 'kill "$boot_pid" 2>/dev/null || true' EXIT
 xcode=(xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner
   -configuration Debug -destination "platform=iOS Simulator,id=$udid"
-  -derivedDataPath "$CM_BUILD_DIR/build/gameplay-derived-data"
+  -derivedDataPath "$CM_BUILD_DIR/build/gameplay-derived-data$suffix"
+  "${flags[@]}"
   COMPILATION_CACHE_ENABLE_CACHING=YES CODE_SIGNING_ALLOWED=NO)
 
 (time "${xcode[@]}" -showBuildTimingSummary build-for-testing) 2>&1 | tee "$logs/gameplay-build.log"
