@@ -2,7 +2,27 @@ import RealityKit
 import UIKit
 import simd
 
+struct RallyStamina {
+  private(set) var level: Float = 1
+  private(set) var exhausted = false
+
+  mutating func advance(dt: Float, running: Bool) {
+    guard dt.isFinite, dt > 0 else { return }
+    if running && !exhausted {
+      level = max(0,level-dt/5)
+      if level < 0.0001 { level = 0; exhausted = true }
+    } else {
+      level = min(1,level+dt/8)
+      if level >= 0.30 { exhausted = false }
+    }
+  }
+}
+
 enum RallyWalking {
+  static func speedText(_ metresPerSecond: Float) -> String {
+    String(format:"%.1f km/h",metresPerSecond * 3.6)
+  }
+
   static func canEnter(distance: Float, localX: Float) -> Bool {
     localX < -0.012 && distance < 0.032
   }

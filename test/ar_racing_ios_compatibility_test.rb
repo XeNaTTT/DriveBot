@@ -136,13 +136,15 @@ class ArRacingIosCompatibilityTest < Minitest::Test
   end
 
   def test_scan_and_driving_hud_follow_real_state
-    assert_includes SOURCE, 'arView.debugOptions.insert(.showSceneUnderstanding)'
+    refute_includes SOURCE, '.showSceneUnderstanding'
+    refute_includes SOURCE, 'inputDiagnostics'
+    assert_includes SOURCE, 'scanGuide.sample(arView,free:district.permits)'
     assert_includes SOURCE, 'allowing: .existingPlaneGeometry'
     assert_includes SOURCE, 'speed.isHidden = phase != .ready'
     assert_includes SOURCE, 'steeringPad.isHidden = !playing'
     assert_includes SOURCE, 'mode == .onFoot && nearDoor'
     assert_includes SOURCE, 'physics.setPaused(mode != .driving)'
-    refute_match(/scan.*percent|scan.*progress/i, SOURCE)
+    assert_includes SOURCE, 'case .normal = frame.camera.trackingState'
   end
 
   def test_five_centimetre_hierarchy_is_bounds_normalized_once
@@ -152,13 +154,14 @@ class ArRacingIosCompatibilityTest < Minitest::Test
     assert_equal 1, SOURCE.scan(/visualRoot\.scale =/).size
   end
 
-  def test_independent_pedals_motion_calibration_and_debug_hud
+  def test_independent_pedals_motion_calibration_and_player_hud
     assert_match(/throttleButton\.addTarget.*touchDown.*touchDragEnter/m, SOURCE)
     assert_match(/throttleButton\.addTarget.*touchUpInside.*touchUpOutside.*touchCancel/m, SOURCE)
     assert_match(/brakeButton\.addTarget.*touchUpInside.*touchUpOutside.*touchCancel/m, SOURCE)
     assert_includes SOURCE, 'drivingInput = [pedals.throttle,pedals.brake,requestedAngle]'
     assert_includes SOURCE, 'case .landscapeLeft: return -gravity.y'
     assert_includes SOURCE, 'case .landscapeRight: return gravity.y'
-    assert_includes SOURCE, 'Gas %+.1f | Bremse %.1f | Lenkung %+.2f'
+    assert_includes SOURCE, 'RallyWalking.speedText(lastSpeed)'
+    assert_includes SOURCE, 'stamina.advance(dt:dt,running:moved && sprinting)'
   end
 end
