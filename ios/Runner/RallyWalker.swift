@@ -59,16 +59,19 @@ final class RallyWalker {
   private var boots: [Entity] = []
   private var gloves: [Entity] = []
 
-  private static let driverTemplate: Entity? = {
-    guard let url = Bundle.main.url(forResource:"SunsetDriver",withExtension:"usdz",
+  private static let driverTemplate = loadTemplate("SunsetDriver")
+  private static let streetTemplate = loadTemplate("StreetDriver")
+
+  private static func loadTemplate(_ name:String) -> Entity? {
+    guard let url = Bundle.main.url(forResource:name,withExtension:"usdz",
                                     subdirectory:"RallyAssets") else { return nil }
     return try? Entity.load(contentsOf:url)
-  }()
+  }
 
   // Pivot translations are authored in metres. Only the model is scaled.
   // Keep the grip in root space so equipped objects retain their original size.
-  private func installDriver() -> Bool {
-    guard let driver = Self.driverTemplate?.clone(recursive:true) else { return false }
+  private func installDriver(_ template: Entity?) -> Bool {
+    guard let driver = template?.clone(recursive:true) else { return false }
     let bounds = driver.visualBounds(relativeTo:driver)
     guard (1.79...1.82).contains(bounds.extents.y), bounds.min.y.isFinite else { return false }
     func pair(_ name:String) -> [Entity] {
@@ -113,7 +116,7 @@ final class RallyWalker {
     return try? Entity.load(contentsOf: url)
   }()
 
-  @MainActor init() {
+  @MainActor init(background: Bool = false) {
     root = Entity()
     handAnchor.name = "RightHandGrip"
     handAnchor.position = [0.0035,0.006,0.001]
@@ -121,7 +124,7 @@ final class RallyWalker {
     hips = Entity()
     root.addChild(hips)
     hips.position.y = 0.008
-    if installDriver() { return }
+    if installDriver(background ? Self.streetTemplate : Self.driverTemplate) { return }
     if let model = Self.pilotTemplate?.clone(recursive: true) {
       let bounds = model.visualBounds(relativeTo: model)
       if bounds.extents.y > 0 {

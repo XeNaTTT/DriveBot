@@ -29,7 +29,7 @@ target by 50% and doubles the rate of pedal response. AI keeps its own pacing.
 Rebuild the nine-mesh driver with `python ios/scripts/build_rally_driver.py OUTPUT_DIRECTORY`
 using the same Sculta, USD and Pillow environment as the building assets. The
 template is cloned per walker. Hips, knees, shoulders and elbows use authored
-pivots. The grip stays in root space so equipment keeps its size. The previous
+pivots. The grip stays in root space so equipment keeps its size. Pedestrians and displaced NPCs use the lighter StreetDriver template. The previous
 pilot is loaded only on fallback. Walk speed is 0.030 m/s, sprint is 1.85×.
 
 Before release, run RunnerTests and the device protocol in

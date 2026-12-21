@@ -1071,7 +1071,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           transitionTime = 0
           mode = .takingOver
           if let driver = target.driver, driver.isEnabled {
-            let walker = RallyWalker()
+            let walker = RallyWalker(background:true)
             coordinator.record("walker.add",walker.root)
             anchor.addChild(walker.root)
             walker.root.setPosition(driver.position(relativeTo: nil), relativeTo: nil)
@@ -1585,7 +1585,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard let stage = carAnchor else { return }
     if let target {
       _ = district.demolish(target,at:point,stage:stage,effects:destruction,
-                            install:replaceCollider,unload:physics.removeStaticMesh)
+                            unload:physics.removeStaticMesh)
     }
     destruction.explode(at:point,stage:stage,view:arView)
   }

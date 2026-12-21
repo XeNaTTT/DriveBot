@@ -321,18 +321,23 @@ class RunnerTests: XCTestCase {
     var lengths: [Int] = []
     let install: (UUID,[SIMD3<Float>],[UInt32])->Void = { _,_,i in lengths.append(i.count) }
     XCTAssertTrue(district.addLot(center:.zero,angle:0,district:0,kind:0,item:.rocket,in:view,install:install))
+    XCTAssertEqual(district.buildings.count,1)
+    XCTAssertTrue(district.addLot(center:[0.094,0,0],angle:0,district:0,kind:1,item:nil,slot:1,floors:7,in:view,install:install))
+    XCTAssertEqual(district.buildings.count,2)
     let point = try XCTUnwrap(district.buildings.last?.center)
-    let id = try XCTUnwrap(district.colliderIDs.first)
+    let id = try XCTUnwrap(district.colliderIDs.last)
     let index = try XCTUnwrap(district.contactBox(collider:id,point:point))
     XCTAssertEqual(district.rocketTarget(origin:point-[0,0,0.12],direction:[0,0,1],range:1).0,index)
-    XCTAssertTrue(district.demolish(index,at:point,stage:stage,effects:effects,install:install,unload:{ _ in }))
-    XCTAssertEqual(lengths,[72,36])
+    var retired: [UUID] = []
+    XCTAssertTrue(district.demolish(index,at:point,stage:stage,effects:effects,unload:{ retired.append($0) }))
+    XCTAssertEqual(retired,[id])
+    XCTAssertEqual(lengths,[36,36])
     XCTAssertEqual(stage.children.filter { ($0 as? ModelEntity)?.physicsBody?.mode == .dynamic }.count,12)
     district.updateScenery(camera:[8,0,0],time:1)
     district.updateScenery(camera:.zero,time:2)
     XCTAssertEqual(district.buildings.count,1)
     XCTAssertEqual(district.reward(0),.rocket)
-    XCTAssertFalse(district.demolish(0,at:point,stage:stage,effects:effects,install:install,unload:{ _ in }))
+    XCTAssertFalse(district.demolish(0,at:point,stage:stage,effects:effects,unload:{ _ in }))
     effects.tick(time:CACurrentMediaTime()+7) { _,_ in XCTFail() }
     XCTAssertTrue(stage.children.isEmpty)
   }
@@ -503,6 +508,49 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(map.path(from:a,to:b,clear:{ _ in true }))
   }
 
+  func testStreetPlansRespectFootprintsAndReservations() {
+    var map = RallyFloorMap()
+    for x in -8...8 {
+      for z in -8...8 {
+        for t in [1.0,2.0] { map.observe(RallyCell(x,z),floor:0,time:t) }
+      }
+    }
+    for count in 3...7 {
+      let row = RallyNeighborhood(cell:RallyCell(0,0),floor:0,ordinal:1,count:count)
+      XCTAssertEqual(row.lots.count,count)
+      XCTAssertNotEqual(row.angles.first,row.angles.last)
+      XCTAssertTrue(row.fits(map:map,existing:[],available:{ _ in true }))
+      XCTAssertFalse(row.fits(map:map,existing:[row],available:{ _ in true }))
+      XCTAssertFalse(row.fits(map:map,existing:[],available:{ $0 != row.lots[1] }))
+      for i in 1..<count {
+        XCTAssertEqual(simd_distance(row.lots[i-1],row.lots[i]),RallyNeighborhood.spacing,accuracy:0.002)
+        XCTAssertFalse(row.isShop(i-1) && row.isShop(i))
+        func vertex(_ slot:Int,_ k:Int) -> SIMD3<Float> {
+          let rotation = simd_quatf(angle:row.angles[slot],axis:[0,1,0])
+          return row.lots[slot] + rotation.act(row.paving(slot)[k])
+        }
+        XCTAssertLessThan(simd_distance(vertex(i-1,2),vertex(i,0)),0.00001)
+        XCTAssertLessThan(simd_distance(vertex(i-1,3),vertex(i,1)),0.00001)
+      }
+    }
+    let straight = RallyNeighborhood(cell:RallyCell(0,0),floor:0,ordinal:0,count:5)
+    XCTAssertEqual(Set(straight.angles).count,1)
+    map.observe(RallyCell(straight.sidewalk(2)),floor:nil,time:3)
+    XCTAssertFalse(straight.fits(map:map,existing:[],available:{ _ in true }))
+  }
+
+  func testStreetStylesReachAllSeventeenHouseAssets() {
+    var variants = Set<Int>()
+    for ordinal in 0..<6 {
+      let row = RallyNeighborhood(cell:RallyCell(ordinal,0),floor:0,ordinal:ordinal,count:7)
+      for i in row.lots.indices {
+        let style = row.style(i)
+        variants.insert(style.kind*10+style.floors)
+      }
+    }
+    XCTAssertEqual(variants.count,17)
+  }
+
   func testSeededLotsRemainStableWithoutRoadConnections() throws {
     let cell = RallyCell(-7,12)
     let original = RallyNeighborhood(cell:cell,floor:0,ordinal:1)
@@ -563,7 +611,7 @@ class RunnerTests: XCTestCase {
   }
 
   @MainActor func testBundledArtLoadsWithPositiveBounds() throws {
-    for name in ["compact","sport","offroad","RallyPilot","SunsetDriver","Shop0","Shop1","Shop2","Shop3","Shop4","DistantFacade","Item0","Item1","Item2","Item3","Item4"] {
+    for name in ["compact","sport","offroad","RallyPilot","SunsetDriver","StreetDriver","Shop0","Shop1","Shop2","Shop3","Shop4","DistantFacade","Item0","Item1","Item2","Item3","Item4"] {
       let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "RallyAssets"))
       let entity = try Entity.load(contentsOf: url)
       XCTAssertGreaterThan(entity.visualBounds(relativeTo: entity).extents.y, 0, name)
