@@ -239,6 +239,71 @@ class RunnerTests: XCTestCase {
     XCTAssertFalse(pedal.requestsNOS)
   }
 
+  @MainActor func testRoomBudgetFollowsCameraAndRemainsBounded() {
+    let rows = (0..<12).map { RallyNeighborhood(cell:RallyCell($0-6,0),floor:0,ordinal:$0) }
+    XCTAssertEqual(RallyDistrict.remainingLots(near:.zero,streets:rows),0)
+    XCTAssertEqual(RallyDistrict.remainingLots(near:[4,0,0],streets:rows),36)
+    XCTAssertEqual(RallyDistrict.remainingLots(near:[8,0,0],streets:rows+rows+rows),0)
+  }
+
+  func testVehicleAccessAroundBodyAndSirenClearance() throws {
+    let half = SIMD3<Float>(0.013,0.012,0.025)
+    for p:SIMD3<Float> in [[0.03,0,0],[-0.03,0,0],[0,0,0.041],[0,0,-0.041],[0.022,0,0.033]] {
+      XCTAssertTrue(StreetMotion.inReach(p,half:half))
+    }
+    XCTAssertFalse(StreetMotion.inReach([0,0,0.065],half:half))
+    XCTAssertFalse(StreetMotion.inReach([0,0.05,0],half:half))
+    let lane = RallyPriorityLane(origin:.zero,yaw:0)
+    XCTAssertLessThan(try XCTUnwrap(lane.escape(from:[-0.01,0,0.25])).x,0)
+    XCTAssertGreaterThan(try XCTUnwrap(lane.escape(from:[0.02,0,0.25])).x,0)
+    XCTAssertEqual(lane.escape(from:[0.09,0,0.25]),SIMD3<Float>.zero)
+    XCTAssertNil(lane.escape(from:[0,0,-0.20]))
+    XCTAssertNil(lane.escape(from:[0,0.1,0.20]))
+  }
+
+  @MainActor func testShopUnlocksPreserveFreeWeaponsAndWheelSelection() throws {
+    var bag = RallyInventory.starter()
+    XCTAssertFalse(bag.purchase(.motorcycle))
+    bag.toggleSiren()
+    XCTAssertFalse(bag.sirenActive)
+    for _ in 0..<8 { bag.collectBill() }
+    XCTAssertTrue(bag.purchase(.siren))
+    XCTAssertTrue(bag.sirenActive)
+    XCTAssertFalse(bag.purchase(.siren))
+    bag.toggleSiren()
+    XCTAssertFalse(bag.sirenActive)
+    XCTAssertTrue(bag.purchase(.motorcycle))
+    XCTAssertEqual(bag.cash,0)
+    XCTAssertEqual(bag.held,.blaster)
+    XCTAssertEqual(bag.weapons,[.sword,.blaster])
+    let wheel = RallyWeaponWheel(frame:CGRect(x:0,y:0,width:650,height:320))
+    wheel.present(bag) { item in if let item { bag.select(item) } }
+    let buttons = wheel.subviews.compactMap { $0 as? UIButton }
+    XCTAssertEqual(buttons.count,3)
+    let sword = try XCTUnwrap(buttons.first { $0.accessibilityLabel == RallyItem.sword.title })
+    sword.sendActions(for:.touchUpInside)
+    XCTAssertEqual(bag.held,.sword)
+    bag.select(.rocket)
+    XCTAssertEqual(bag.held,.sword)
+    XCTAssertNotNil(Bundle.main.url(forResource:"siren",withExtension:"wav",subdirectory:"RallyAssets"))
+  }
+
+  @MainActor func testMotorcycleHasTwoVisibleWheelsAndFourJoltContactsAvailable() throws {
+    let bike = RallyVehicleVisual.motorcycle()
+    XCTAssertEqual(bike.wheels.count,4)
+    XCTAssertEqual(bike.wheels.filter { !$0.children.isEmpty }.count,2)
+    XCTAssertNotNil(bike.root.findEntity(named:"rider"))
+    let world = DBJoltWorld()
+    installGround(in:world)
+    try world.prepareVehicle(at:.zero,heading:0,profile:"motorcycle")
+    world.setPaused(false)
+    for _ in 0..<60 { _ = world.step(1.0/60) }
+    let state = world.step(1.0/60)
+    XCTAssertTrue(state.success)
+    XCTAssertEqual(state.wheels.count,4)
+    XCTAssertGreaterThan(state.groundedWheelCount,0)
+  }
+
   func testVictoryPaidOncePerRaceIncludingReplay() {
     var bag = RallyInventory.starter()
     let race = UUID()
