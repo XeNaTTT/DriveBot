@@ -59,7 +59,21 @@ void main() {
         'sport': 'FAMILY CRUISER',
         'offroad': 'EXPEDITION BEAST',
       }.entries) {
-        await tester.tap(find.byKey(Key('caravan-${entry.key}')));
+        final card = find.byKey(Key('caravan-${entry.key}'));
+        final crop = find.descendant(
+          of: card,
+          matching: find.byType(FittedBox),
+        );
+        final size = tester.getSize(card);
+        expect(
+          tester.getSize(crop).width,
+          greaterThanOrEqualTo(size.width - 4),
+        );
+        expect(
+          tester.getSize(crop).height,
+          greaterThanOrEqualTo(size.height - 4),
+        );
+        await tester.tap(card);
         await tester.pumpAndSettle();
         expect(find.text(entry.value), findsOneWidget);
         expect(scroll.position.maxScrollExtent, 0);
