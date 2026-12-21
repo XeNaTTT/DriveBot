@@ -1301,6 +1301,110 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(state.appliedBrake,0)
   }
 
+  func testRoomSweepNeedsMappedSlowPanBeforeFloor() {
+    var sweep = RallyRoomSweep()
+    var time = 0.0
+    func sample(_ degrees: Float, mapped: Bool = true) -> RallyRoomSweep.Cue {
+      time += 0.12
+      // Cross the ±pi boundary midway through the sweep.
+      let a = (179 + degrees) * Float.pi / 180
+      return sweep.sample(time:time,forward:[sin(a),0,-cos(a)],mapped:mapped)
+    }
+    XCTAssertEqual(sample(0),.left)
+    XCTAssertEqual(sample(-35),.slower)
+    for _ in 0..<10 { XCTAssertEqual(sample(-35,mapped:false),.mapping) }
+    XCTAssertEqual(sweep.sectors,0)
+    XCTAssertEqual(sweep.sample(time:time,forward:[0,-1,0],mapped:true),.raise)
+    for i in 0..<8 {
+      let target = Float(i*10-35)
+      for _ in 0..<4 { _ = sample(target) }
+      sweep.pause()
+      time += 3
+      _ = sample(target)
+      XCTAssertEqual(sweep.sectors,i)
+      for _ in 0..<7 { _ = sample(target) }
+      XCTAssertEqual(sweep.sectors,i+1)
+    }
+    XCTAssertEqual(sweep.mask,UInt8.max)
+    XCTAssertEqual(sample(35),.floor)
+  }
+
+  func testContinuousRoomPanAfterLeftTurn() {
+    for speed: Float in [6,10,14,40] {
+      var sweep = RallyRoomSweep()
+      for tick in 0...160 {
+        let t = Float(tick) / 8
+        let turn = 35/speed
+        let degrees = t <= turn+0.75 ? max(-35,-t*speed) : min(35,-35+(t-turn-0.75)*speed)
+        let a = degrees * Float.pi / 180
+        _ = sweep.sample(time:Double(t),forward:[sin(a),0,-cos(a)],mapped:true)
+      }
+      XCTAssertEqual(sweep.complete,speed < 20)
+    }
+  }
+
+  func testRaceUsesShortVerifiedStripWhenDistantGateIsMissing() throws {
+    let course = RallyCourse(start:.zero,gates:[[0,0,0.72]],normals:[[0,0,1]])
+    var map = RallyFloorMap()
+    var driver = RallyRaceDriver(RallyDrivingStyle.opponents[0])
+    let p = SIMD3<Float>(0.053,0,0.08)
+    for x in -2...2 { for z in -2...3 {
+      let cell = RallyCell(x,z)
+      map.observe(cell,floor:0.006,time:0)
+      map.observe(cell,floor:0.006,time:1)
+    } }
+    XCTAssertFalse(course.supports(course.gates[0],radius:0.015,map:map))
+    driver.plan(from:p,gate:0,track:course,half:[0.01,0.008,0.02],neighbors:[],map:map,boxes:[])
+    let next = try XCTUnwrap(driver.waypoint)
+    XCTAssertGreaterThan(next.z,p.z)
+    XCTAssertEqual(simd_distance(p,next),0.09,accuracy:0.001)
+    driver.plan(from:p,gate:0,track:course,half:[0.01,0.008,0.02],neighbors:[],map:RallyFloorMap(),boxes:[])
+    XCTAssertNil(driver.waypoint)
+  }
+
+  func testRivalsLeaveBrakedGridUnderJoltPower() throws {
+    let course = RallyCourse(start:.zero,gates:[[0,0,0.72]],normals:[[0,0,1]])
+    let world = DBJoltWorld()
+    installGround(in:world)
+    try world.prepareVehicle(at:.zero,heading:0,profile:"compact")
+    world.setPaused(false)
+    var inputs = [RaceDriverInput]()
+    for (i,lane) in RallyCourse.lanes.enumerated() {
+      let spawn = course.gridPosition(lane)
+      var driver = RallyRaceDriver(RallyDrivingStyle.opponents[i])
+      XCTAssertTrue(driver.updateLaunch(position:spawn,gate:0,lane:lane,track:course))
+      let aim = try XCTUnwrap(driver.waypoint)
+      XCTAssertEqual(aim.x,spawn.x,accuracy:0.0001)
+      XCTAssertGreaterThan(aim.z,spawn.z)
+      XCTAssertFalse(course.gridIsClear { simd_distance($0,aim) > 0.005 })
+      XCTAssertFalse(driver.updateLaunch(position:aim,gate:0,lane:lane,track:course))
+      inputs.append(RaceDriverInput(id:UUID(),spawn:spawn,heading:0,profile:StreetModel.allCases[i%3].rawValue))
+    }
+    func send(_ input: RaceDriverInput) {
+      world.driveOpponent(input.id,from:input.spawn,heading:0,profile:input.profile,
+        throttle:input.throttle,steering:input.steer,brake:input.brake)
+    }
+    inputs.forEach(send)
+    for _ in 0..<60 { _ = world.step(1.0/60) }
+    let grid = world.step(0)
+    for _ in 0..<15 {
+      for i in inputs.indices {
+        inputs[i].pedals(gas:0.6,braking:0,dt:1.0/15)
+        XCTAssertEqual(inputs[i].brake,0)
+        XCTAssertGreaterThan(inputs[i].throttle,0)
+        send(inputs[i])
+      }
+      for _ in 0..<4 { _ = world.step(1.0/60) }
+    }
+    let moving = world.step(0)
+    for input in inputs {
+      let key = input.id.uuidString
+      let start = try XCTUnwrap(grid.opponents[key])
+      let end = try XCTUnwrap(moving.opponents[key])
+      XCTAssertGreaterThan(end.positionZ,start.positionZ+0.005)
+    }
+  }
+
   func testRaceStartKeepsFourOpponentsBehindPlayerAndLaneOpen() {
     for n: SIMD3<Float> in [[0,0,1],[0,0,-1],[1,0,0],[-1,0,0]] {
       let course = RallyCourse(start:.zero,gates:[n*0.72],normals:[n])

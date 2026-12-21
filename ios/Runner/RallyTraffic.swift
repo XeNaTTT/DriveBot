@@ -253,11 +253,11 @@ final class RallyTraffic {
     }
   }
 
-  func navigable(view: ARView, car: StreetCar, look: SIMD3<Float>, heading: Float) -> Bool {
+  func navigable(view: ARView, car: StreetCar, look: SIMD3<Float>, heading: Float, mappedFloor: Bool = false) -> Bool {
     let p = car.position
     let dir = SIMD3<Float>(sin(heading),0,cos(heading))
     let edge = SIMD3(dir.z,0,-dir.x)*car.half.x
-    guard [look-edge,look+edge].allSatisfy({ point in
+    guard mappedFloor || [look-edge,look+edge].allSatisfy({ point in
       let query = ARRaycastQuery(origin: point + [0,0.035,0], direction: [0,-1,0],
         allowing: .existingPlaneGeometry, alignment: .horizontal)
       guard let hit = view.session.raycast(query).first, let plane = hit.anchor as? ARPlaneAnchor,
@@ -273,8 +273,12 @@ final class RallyTraffic {
       if simd_distance(p,[w.x,w.y,w.z]) < simd_distance(p,look)+car.half.z { return false }
     }
     let q = simd_quatf(angle: heading, axis: [0,1,0])
-    guard view.scene.convexCast(convexShape: probe, fromPosition: p, fromOrientation: q,
-      toPosition: look, toOrientation: q, query: .any, mask: .sceneUnderstanding, relativeTo: nil).isEmpty else { return false }
+    // A settled chassis rides only millimetres above the scanned floor.
+    // Probe the body above the tyres, not the contact patch itself.
+    let lift: Float = mappedFloor ? max(0,car.floorY+0.013-p.y) : 0
+    let offset = SIMD3<Float>(0,lift,0)
+    guard view.scene.convexCast(convexShape: probe, fromPosition: p+offset, fromOrientation: q,
+      toPosition: look+offset, toOrientation: q, query: .any, mask: .sceneUnderstanding, relativeTo: nil).isEmpty else { return false }
 
     return true
   }

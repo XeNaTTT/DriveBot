@@ -37,6 +37,19 @@ struct RallyCourse {
     let side: Float = lane < 0 ? -0.053 : 0.053
     return start+Point(n.z,0,-n.x)*side+n*row
   }
+  // Two parallel files. Keep the outside cars behind their respective leaders.
+  static let lanes = [-2,-1,1,2]
+  func launchTarget(lane:Int) -> Point {
+    let n = normals[0], side = Point(n.z,0,-n.x)
+    let offset: Float = lane < 0 ? -0.053 : 0.053
+    return start + side * offset + n * 0.15
+  }
+  // A plane can shift after staging. Keep the local flatness test strict.
+  func supports(_ p: Point, radius: Float, map: RallyFloorMap) -> Bool {
+    guard abs(p.x) < 1000, abs(p.z) < 1000,
+          let y = map.floor(RallyCell(p)), abs(y-start.y) < 0.015 else { return false }
+    return map.covers([p.x,y,p.z],radius:radius)
+  }
   var launchLane: [Point] {
     [Float(0.045),0.085,0.125].map { start + normals[0] * $0 }
   }
@@ -46,6 +59,13 @@ struct RallyCourse {
     guard launchLane.allSatisfy({ center in
       [Float(-0.02),0,0.02].allSatisfy { clear(center + right * $0) }
     }) else { return false }
+    for lane in [-1,1] {
+      let target = launchTarget(lane:lane)
+      for depth: Float in [0,0.04,0.08,0.12] {
+        let p = target - n*depth
+        for side: Float in [-0.016,0,0.016] where !clear(p+right*side) { return false }
+      }
+    }
     return (-2...2).allSatisfy { lane in
       let center = gridPosition(lane)
       return [Float(-0.029),0,0.029].allSatisfy { longitudinal in
@@ -127,6 +147,17 @@ struct RaceDriverInput {
   var throttle: Float = 0
   var steer: Float = 0
   var brake: Float = 1
+
+  mutating func pedals(gas:Float, braking:Float, dt:Float) {
+    // Release the grid brake before feeding torque to Jolt, including on the first tick.
+    if gas != 0 && braking == 0 {
+      brake = 0
+      throttle = RallyRaceDriver.approach(throttle,gas,rate:3.5,dt:dt)
+    } else {
+      throttle = 0
+      brake = RallyRaceDriver.approach(brake,braking,rate:7,dt:dt)
+    }
+  }
 }
 
 @preconcurrency @MainActor
@@ -139,7 +170,14 @@ final class RallyRace: NSObject {
   private var lamps: [ModelEntity] = []
   private let planner = DispatchQueue(label:"de.drivebot.rally.race-planning",qos:.utility)
   private var planSerial = 0, rankSerial = 0
-  var diagnosticProgress: String { "race=\(phase) checkpoint=\(progress[0])/\(course?.gates.count ?? 0)" }
+  var diagnosticProgress: String {
+    let moving = cars.filter { $0.speed > 0.01 }.count
+    let driving = commands.filter { $0.throttle > 0 && $0.brake == 0 }.count
+    let clear = drivers.filter { $0.clear }.count
+    let routes = drivers.filter { $0.waypoint != nil }.count
+    return "race=\(phase) checkpoint=\(progress[0])/\(course?.gates.count ?? 0) rivals=\(cars.count) routes=\(routes) clear=\(clear) gas=\(driving) moving=\(moving) poses=\(opponentPoses)"
+  }
+  private var opponentPoses = 0
   var diagnosticJobs: Set<String> {
     var jobs = Set<String>()
     if planning { jobs.insert("NPC-course-\(planSerial)") }
@@ -190,7 +228,7 @@ final class RallyRace: NSObject {
   var overlay: UIView { panel }
   var reservedLaunchLane: [Point] {
     guard phase == .waiting || phase == .countdown, let course else { return [] }
-    return course.launchLane
+    return course.launchLane + [-1,1].map { course.launchTarget(lane:$0) }
   }
   var trafficObstacles: [Point] { cars.map { $0.position } }
   var hasEvent: Bool { course != nil }
@@ -245,6 +283,7 @@ final class RallyRace: NSObject {
     gate.detach()
     coordinator.remove(anchor)
     anchor = nil; course = nil; lamps.removeAll(); generation = UUID()
+    opponentPoses = 0
     cars.removeAll(); commands.removeAll(); previous = nil; previousTime = nil
     replayRequested = false; nextGridCheck = 0
     nextPlan = 0; phase = .waiting; panel.isHidden = true; dismissed = nil
@@ -252,10 +291,12 @@ final class RallyRace: NSObject {
   func drainRemoved() -> [UUID] { defer { removals.removeAll() }; return removals }
   func apply(_ poses: [String:RallyPose]) {
     guard let track = course else { return }
+    opponentPoses = 0
     let preceding = previousPhysicsClock ?? clock
     previousPhysicsClock = clock
     for (i,rival) in cars.enumerated() {
       guard let pose = poses[rival.id.uuidString], let matrix = pose.matrix, pose.speed.isFinite, rival.pose.parent === anchor else { continue }
+      opponentPoses += 1
       let old = rival.position
       let next = Point(pose.positionX,pose.positionY,pose.positionZ)
       rival.pose.transform.matrix = matrix
@@ -295,6 +336,7 @@ final class RallyRace: NSObject {
     generation = UUID(); distances.removeAll(); finalRank = nil; nextRanking = 0; flashUntil = 0
     drivers = RallyDrivingStyle.opponents.map(RallyRaceDriver.init)
     nextDriver = 0
+    opponentPoses = 0
     progress = Array(repeating:0,count:5); finish = Array(repeating:nil,count:5)
     phase = .waiting; previous = nil; clock = 0; nextHUD = 0
     gate.detach(); buttons.isHidden = true; panel.isHidden = true
@@ -316,7 +358,7 @@ final class RallyRace: NSObject {
       light.position = [0,Float(y),0.006]; housing.addChild(light); return light
     }
     _ = box([0.003,0.044,0.003],.darkGray,[0.11,0.022,0.025],grid)
-    for (i,lane) in [-2,-1,1,2].enumerated() {
+    for (i,lane) in RallyCourse.lanes.enumerated() {
       let model = StreetModel.allCases[i%3], visual = RallyVehicleVisual.street(model,cache:&cache)
       let pose = Entity()
       anchor.addChild(pose); pose.addChild(visual.root)
@@ -361,7 +403,7 @@ final class RallyRace: NSObject {
                final:i == track.gates.count-1)
   }
   private func driveRivals(track: RallyCourse,view: ARView,district: RallyDistrict,car: Point,
-                           playerForward: Point,playerSpeed: Float,playerHalfWidth: Float,delta: Double) {
+                           playerForward: Point,playerSpeed: Float,playerHalfWidth: Float,delta: Double,green: Bool) {
     RallyDiagnostics.shared.markMainOperation("NPC-Rennnavigation")
     defer { RallyDiagnostics.shared.markMainOperation(nil) }
     let dt = Float(min(0.08,delta))
@@ -380,10 +422,12 @@ final class RallyRace: NSObject {
       let peers = [player] + traffic + rivals.filter { $0.priority != i }
       var brain = drivers[i]
       defer { drivers[i] = brain }
-      if i == scheduled && clock >= brain.nextPlan {
+      let launching = brain.updateLaunch(position:p,gate:gate,lane:RallyCourse.lanes[i],track:track)
+      let needsRoute = !launching && brain.nextPlan == 0
+      if !launching && (needsRoute || i == scheduled) && clock >= brain.nextPlan {
         brain.plan(from:[p.x,track.start.y,p.z],gate:gate,track:track,half:rival.half,
                    neighbors:peers,map:district.map,boxes:district.buildings)
-        brain.nextPlan = clock+0.50+Double(i)*0.045
+        brain.nextPlan = clock + (brain.localOnly ? 0.20 : 0.50+Double(i)*0.045)
       }
       while let waypoint = brain.route.first, brain.route.count > 1,
             hypot(waypoint.x-p.x,waypoint.z-p.z) < 0.018 { brain.route.removeFirst() }
@@ -391,16 +435,20 @@ final class RallyRace: NSObject {
       let aim = brain.waypoint ?? track.gates[gate]
       let heading = atan2(aim.x-p.x,aim.z-p.z)
       func open(_ direction: Point,length: Float) -> Bool {
-        let probe = p+direction*length, floor = Point(probe.x,track.start.y,probe.z)
-        guard district.map.covers(floor,radius:rival.half.x+0.003), district.permits(floor) else { return false }
-        if simd_distance(view.cameraTransform.translation,p)>2.6 { return true }
-        return district.fleet.navigable(view:view,car:rival,look:probe,heading:atan2(direction.x,direction.z))
+        let probe = p+direction*length
+        let floor = Point(probe.x,track.start.y,probe.z)
+        guard district.permits(floor) else { return false }
+        let mapped = track.supports(floor,radius:rival.half.x+0.003,map:district.map)
+        if simd_distance(view.cameraTransform.translation,p)>2.6 { return mapped }
+        return district.fleet.navigable(view:view,car:rival,look:probe,
+          heading:atan2(direction.x,direction.z),mappedFloor:mapped)
       }
-      if i == scheduled && clock >= rival.nextProbe {
+      if green || needsRoute || (i == scheduled && clock >= rival.nextProbe) {
         brain.avoidance = nil; brain.clear = false
         let probeLength = min(0.078,0.036+rival.speed*0.16)
         let side: Float = brain.lane < 0 ? -1 : 1
-        for angle in [Float(0),side*0.55,-side*0.55] {
+        let probes: [Float] = launching ? [0] : [0,side*0.55,-side*0.55]
+        for angle in probes {
           let dir = Point(sin(heading+angle),0,cos(heading+angle))
           if open(dir,length:probeLength) {
             brain.clear = true
@@ -421,7 +469,11 @@ final class RallyRace: NSObject {
       let following = peers.reduce(brain.style.cruise) {
         min($0,$1.followingLimit(from:p,direction:dir,speed:rival.speed,style:brain.style,priority:i))
       }
-      let desired = brain.clear && brain.waypoint != nil ? min(cornerSpeed,following) : 0
+      // A local target may end at a hole in the map. Stop short until
+      // planning verifies the next strip instead of turning back to the old one.
+      let remaining = hypot(aim.x-p.x,aim.z-p.z)
+      let limit = brain.localOnly ? min(cornerSpeed,max(0,remaining-0.015)*2) : cornerSpeed
+      let desired = brain.clear && brain.waypoint != nil ? min(limit,following) : 0
       let forward = rivals[i].forward, right = Point(forward.z,0,-forward.x)
       let longitudinal = simd_dot(brain.velocity,forward)
       let slip = longitudinal > 0.045 ? atan2(simd_dot(brain.velocity,right),longitudinal) : 0
@@ -462,8 +514,7 @@ final class RallyRace: NSObject {
         }
       }
       commands[i].steer = RallyRaceDriver.approach(commands[i].steer,steer,rate:5,dt:dt)
-      commands[i].throttle = RallyRaceDriver.approach(commands[i].throttle,gas,rate:3.5,dt:dt)
-      commands[i].brake = RallyRaceDriver.approach(commands[i].brake,brake,rate:7,dt:dt)
+      commands[i].pedals(gas:gas,braking:brake,dt:dt)
     }
   }
   private func updateDistances(positions: [Point],track: RallyCourse,district: RallyDistrict) {
@@ -556,6 +607,7 @@ final class RallyRace: NSObject {
       }
       clock = 0; lastCount = 0; phase = .countdown; panel.isHidden = false
     } else { clock += delta }
+    let green = phase == .countdown && clock >= 3
     if phase == .countdown {
       let count = max(0,3-Int(clock))
       if count != lastCount {
@@ -569,9 +621,9 @@ final class RallyRace: NSObject {
       guard count == 0 else { return }
       phase = .running; clock = 0; previousPhysicsClock = 0; previous = car; nextHUD = 0.5; showGate(track)
     }
-    if let decisionDelta {
+    if green || decisionDelta != nil {
       driveRivals(track:track,view:view,district:district,car:car,playerForward:playerForward,
-        playerSpeed:speed,playerHalfWidth:playerHalfWidth,delta:decisionDelta)
+        playerSpeed:speed,playerHalfWidth:playerHalfWidth,delta:green ? 1.0/15 : (decisionDelta ?? 0),green:green)
     }
     if phase == .running {
       var lastFraction: Float = -1

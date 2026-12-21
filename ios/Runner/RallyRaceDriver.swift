@@ -66,6 +66,24 @@ struct RallyRaceDriver {
   var route: [Point] = []
   var previousGate = -1
   var realigning = false
+  private var leftGrid = false
+  private(set) var localOnly = false
+
+  // The short launch corridor was validated with the grid. A missing map cell
+  // near a distant gate must not indefinitely hold a car on its starting mark.
+  mutating func updateLaunch(position:Point,gate:Int,lane:Int,track:RallyCourse) -> Bool {
+    guard !leftGrid else { return false }
+    let along = simd_dot(position-track.start,track.normals[0])
+    guard gate == 0, along < 0.075 else {
+      leftGrid = true
+      nextPlan = 0
+      return false
+    }
+    let target = track.launchTarget(lane:lane)
+    if route.first != target { route = [target] }
+    waypoint = target
+    return true
+  }
 
   init(_ style: RallyDrivingStyle) { self.style = style; lane = style.line }
 
@@ -76,7 +94,6 @@ struct RallyRaceDriver {
                      neighbors: [RallyRaceNeighbor], map: RallyFloorMap, boxes: [BoundingBox]) {
     let center = track.gates[gate], n = track.normals[gate], across = Point(n.z,0,-n.x)
     let usable = max(0,track.halfWidth(at:gate)-half.x-0.008)
-    let floor = center.y
     let corner = gate+1 < track.gates.count ? simd_dot(track.normals[gate+1],across) : 0
     let preference = min(0.82,max(-0.82,style.line+0.18*corner))
     let signedDistance = simd_dot(p-center,n)
@@ -85,7 +102,7 @@ struct RallyRaceDriver {
     if signedDistance < -0.03 { realigning = false }
     let clearance = half.x+0.005
     func supported(_ q: Point) -> Bool {
-      map.covers([q.x,floor,q.z],radius:clearance) && !boxes.contains {
+      track.supports(q,radius:clearance,map:map) && !boxes.contains {
         q.x > $0.min.x-clearance && q.x < $0.max.x+clearance &&
         q.z > $0.min.z-clearance && q.z < $0.max.z+clearance
       }
@@ -93,6 +110,7 @@ struct RallyRaceDriver {
     var best = -Float.infinity
     var fallback: Point?
     route.removeAll(keepingCapacity:true)
+    localOnly = false
     let previousLane = lane
     for candidate in [previousLane,preference,-0.88,0,0.88] {
       let opening = center + across*(candidate*usable)
@@ -118,6 +136,19 @@ struct RallyRaceDriver {
       let detour = StreetRoute.plan(from:p,to:fallback,clearance:clearance,
         buildings:boxes,obstacles:neighbors.map { $0.position })
       if !detour.isEmpty, RallyFloorMap.validStrip([p]+detour,clear:supported) { route = detour }
+    }
+    // Continue only as far as the verified local strip while the rest of the
+    // route is being remapped. Never blindly drive through an unknown cell.
+    if route.isEmpty && !realigning {
+      let gap = center-p
+      let length = simd_length(gap)
+      if length > 0.10 {
+        let local = p + gap*(0.09/length)
+        if RallyFloorMap.validStrip([p,local],clear:supported) {
+          route = [local]
+          localOnly = true
+        }
+      }
     }
     waypoint = route.first
   }
