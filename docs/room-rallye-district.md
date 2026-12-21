@@ -14,16 +14,40 @@ One address owns one building and one oriented Jolt box. The fixed lot index
 also addresses the entrance, reward, collision recipe and demolition state.
 Only residences fracture. Unloading the visuals preserves that state. All 17
 residential variants have matching fracture assets. Up to two nonadjacent shop
-slots per row receive the five unique rewards, starting with NOS, wings and
-the rocket launcher. Subsequent slots become houses.
+slots per row rotate through NOS, police siren, motorcycle, wings and rocket
+launcher. A repeated storefront cannot charge twice for an owned item.
 
 Planning considers at most 18 cells and 40 candidate rows per 420 ms. The
-session reserves at most 12 streets and 36 addresses. Each address is checked
+planner counts addresses within 1.5 m of the scan focus against a local budget
+of 36. A separate cap of 108 planned addresses bounds the session. Each address is checked
 again at spawn. Moving traffic, tracking loss, pressure or a new race may
 delay individual addresses. The smallest row needs three supported footprints
 and a clear approach, so a small or fragmented scan can remain empty.
 Check a narrow room, a bend, a race crossing a planned site and a return after
 demolishing a house beside a shop on device.
+
+## Exploration and street interactions
+
+When the camera leaves the player behind, exploration follows the camera and
+queries the floor ahead. The first 49 cells are sampled twice before the outer
+ring. Tracking and the previous district stay in the same AR session. A new
+area needs stable floor measurements and space for at least three addresses.
+
+The 24 mm vehicle interaction band follows all four sides. Traffic waits for
+a nearby pedestrian. A separate car action remains available by shop doors.
+The in-game wheel selects the free sword and rifle or the purchased launcher.
+
+Blue Patrol sells a $150 siren, enabled on entering a vehicle and toggleable
+while driving. The light bar and loop stop on exit or interruption. Ordinary
+traffic ahead pulls toward the nearest clear shoulder. Race competitors keep
+their existing rules. Sunset Moto sells one $250 bike per placement. The bike
+appears outside only with a verified space. Its two visible wheels use four
+narrow Jolt contacts for arcade stability. The siren follows the player.
+
+On device, leave a parked car in the first room, scan the floor through a
+doorway, return, then check shop markers, collision and memory. Test entry
+from each side, blocked bike delivery, riding and parking, siren on/off,
+interruption, reduced motion and a congested street with no safe shoulder.
 
 ## Asset manifest
 

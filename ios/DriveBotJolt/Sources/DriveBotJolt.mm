@@ -157,6 +157,7 @@ static Profile ProfileNamed(NSString *name) {
   // SI values for a 50 mm car. Suspension retains millimetres of travel so it
   // stays above Jolt's numerical tolerances rather than being visually scaled
   // from the former 300 mm setup.
+  if ([name isEqualToString:@"motorcycle"]) return {.050f,.009f,34,.0014f,.0047f,5.1f,.78f,1.30f,.14f};
   if ([name isEqualToString:@"convertible"]) return {.054f, .0086f, 34, .0014f,.0047f,5.1f,.78f,1.18f,.18f};
   if ([name isEqualToString:@"sedan"]) return {.066f,.0077f,30,.0015f,.0050f,4.8f,.76f,.97f,.38f};
   if ([name isEqualToString:@"pickup"]) return {.090f,.0081f,26,.0020f,.0060f,4.3f,.75f,.86f,.62f};
@@ -169,10 +170,11 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
   const Profile profile = ProfileNamed(name);
   // ARKit and Jolt both use metres and +Y up, with the car's longitudinal axis
   // on Z. Visible length is 0.050 m; the simpler collider is 0.046 m long.
-  const float length = [name isEqualToString:@"convertible"] ? .035f :
+  const bool bike = [name isEqualToString:@"motorcycle"];
+  const float length = bike ? .034f : [name isEqualToString:@"convertible"] ? .035f :
                        [name isEqualToString:@"sedan"] ? .039f :
                        [name isEqualToString:@"pickup"] ? .043f : .050f;
-  const float halfWidth = length * .23f, halfHeight = .0035f, halfLength = length * .46f;
+  const float halfWidth = length * (bike ? .15f : .23f), halfHeight = .0035f, halfLength = length * .46f;
   const float radius = length * .09f, axleOffset = length * .33f;
   auto shapeResult = OffsetCenterOfMassShapeSettings(
     Vec3(0, [name isEqualToString:@"sport"] ? .0025f : [name isEqualToString:@"offroad"] ? -.0018f : -.0004f, 0), new BoxShape(Vec3(halfWidth, halfHeight, halfLength), .001f)).Create();
@@ -202,7 +204,7 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
     {halfWidth, -halfHeight, -axleOffset}, {-halfWidth, -halfHeight, -axleOffset}};
   for (int index = 0; index < 4; ++index) {
     auto *wheel = new WheelSettingsWV;
-    wheel->mPosition = positions[index]; wheel->mRadius = radius; wheel->mWidth = .018f;
+    wheel->mPosition = positions[index]; wheel->mRadius = radius; wheel->mWidth = bike ? .003f : .018f;
     // Approximate each miniature wheel as a 5 g solid cylinder.
     wheel->mInertia = .5f * .005f * radius * radius;
     wheel->mSuspensionMinLength = profile.clearance;

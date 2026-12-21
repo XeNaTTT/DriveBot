@@ -111,6 +111,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let interaction = UIButton(type: .system)
   private var avatar: RallyWalker?
   private let equipmentButton = UIButton(type: .system)
+  private let alternateEntry = UIButton(type:.system)
+  private let beaconButton = UIButton(type:.system)
+  private var lightBar: Entity?
+  private var nextFlash = 0.0
+  private var weaponWheel: RallyWeaponWheel?
   private let cycleButton = UIButton(type: .system)
   private lazy var pulseEffects = MainActor.assumeIsolated { RallyPulseEffects() }
   private var walkingRight = SIMD3<Float>(1,0,0)
@@ -200,6 +205,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   deinit {
+    sounds["siren"]?.stop()
     RallyDiagnostics.shared.end(diagnosticSession)
     NotificationCenter.default.removeObserver(self)
     let stage = arView, link = displayLink
@@ -265,13 +271,21 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private func configureHUD() {
     func style(_ button: UIButton, title: String) {
       button.setTitle(title, for: .normal)
-      button.titleLabel?.font = .systemFont(ofSize: 16, weight: .bold)
+      button.titleLabel?.font = .systemFont(ofSize: 15, weight: .heavy)
+      button.titleLabel?.adjustsFontSizeToFitWidth = true
+      button.titleLabel?.minimumScaleFactor = 0.72
+      button.setPreferredSymbolConfiguration(.init(pointSize:19,weight:.bold),forImageIn:.normal)
       button.tintColor = .white
       button.setTitleColor(.white, for: .normal)
-      button.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-      button.layer.cornerRadius = 14
+      button.backgroundColor = UIColor(red:0.035,green:0.058,blue:0.108,alpha:0.82)
+      button.layer.cornerRadius = 22
+      button.layer.cornerCurve = .continuous
+      button.layer.shadowColor = UIColor.black.cgColor
+      button.layer.shadowRadius = 5
+      button.layer.shadowOpacity = 0.35
+      button.layer.shadowOffset = CGSize(width:0,height:2)
       button.layer.borderWidth = 1
-      button.layer.borderColor = UIColor.white.withAlphaComponent(0.3).cgColor
+      button.layer.borderColor = UIColor.white.withAlphaComponent(0.68).cgColor
       button.translatesAutoresizingMaskIntoConstraints = false
       root.addSubview(button)
     }
@@ -300,11 +314,23 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     equipmentButton.setImage(UIImage(systemName: "scope"), for: .normal)
     equipmentButton.accessibilityLabel = "Energieimpuls"
     equipmentButton.addTarget(self, action: #selector(firePulse), for: .touchUpInside)
+    style(alternateEntry,title:"")
+    alternateEntry.setImage(UIImage(systemName:"car.fill"),for:.normal)
+    alternateEntry.accessibilityLabel = "Einsteigen"
+    alternateEntry.addTarget(self,action:#selector(useNearbyCar),for:.touchUpInside)
+    style(beaconButton,title:"")
+    beaconButton.setImage(UIImage(systemName:"light.beacon.max.fill") ?? UIImage(systemName:"speaker.wave.3.fill"),for:.normal)
+    beaconButton.accessibilityLabel = "Polizeisirene"
+    beaconButton.addTarget(self,action:#selector(toggleSiren),for:.touchUpInside)
     style(cycleButton, title: "")
-    cycleButton.setImage(UIImage(systemName: "arrow.triangle.2.circlepath"), for: .normal)
+    cycleButton.setImage(UIImage(systemName: "circle.grid.cross.fill"), for: .normal)
     cycleButton.accessibilityLabel = "Ausrüstung wechseln"
     cycleButton.addTarget(self, action: #selector(cycleEquipment), for: .touchUpInside)
+    equipmentButton.layer.borderColor = UIColor.systemPink.cgColor
+    equipmentButton.layer.borderWidth = 2
+    cycleButton.tintColor = .systemMint
     style(interaction, title: "Aussteigen")
+    interaction.tintColor = .systemMint
     interaction.addTarget(self, action: #selector(interact), for: .touchUpInside)
     style(throttleButton, title: "")
     throttleButton.backgroundColor = UIColor(red: 0.13, green: 0.80, blue: 0.70, alpha: 0.96)
@@ -313,7 +339,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     gasLabel.textColor = .black
     nosLabel.numberOfLines = 2
     nosLabel.textColor = .white
-    nosLabel.backgroundColor = UIColor(red:0.48,green:0.11,blue:0.70,alpha:1)
+    nosLabel.backgroundColor = UIColor(red:0.72,green:0.07,blue:0.40,alpha:1)
     let zones = UIStackView(arrangedSubviews:[nosLabel,gasLabel])
     zones.distribution = .fillEqually
     zones.isUserInteractionEnabled = false
@@ -326,7 +352,17 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     throttleButton.addSubview(zones)
     updatePedalLabel()
     style(brakeButton, title: "BREMSE")
+    brakeButton.layer.borderColor = UIColor.systemPink.cgColor
+    brakeButton.layer.borderWidth = 1.5
     NSLayoutConstraint.activate([
+      alternateEntry.centerXAnchor.constraint(equalTo:beaconButton.centerXAnchor),
+      alternateEntry.centerYAnchor.constraint(equalTo:beaconButton.centerYAnchor),
+      alternateEntry.widthAnchor.constraint(equalToConstant:48),
+      alternateEntry.heightAnchor.constraint(equalToConstant:48),
+      beaconButton.trailingAnchor.constraint(equalTo:interaction.leadingAnchor,constant:-10),
+      beaconButton.centerYAnchor.constraint(equalTo:interaction.centerYAnchor),
+      beaconButton.widthAnchor.constraint(equalToConstant:48),
+      beaconButton.heightAnchor.constraint(equalToConstant:48),
       equipmentButton.trailingAnchor.constraint(equalTo: throttleButton.trailingAnchor),
       equipmentButton.bottomAnchor.constraint(equalTo: throttleButton.bottomAnchor),
       equipmentButton.widthAnchor.constraint(equalToConstant: 54), equipmentButton.heightAnchor.constraint(equalToConstant: 48),
@@ -436,7 +472,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       steeringKnob.heightAnchor.constraint(equalToConstant: 42),
       interaction.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
       interaction.bottomAnchor.constraint(equalTo: throttleButton.topAnchor, constant: -8),
-      interaction.widthAnchor.constraint(equalToConstant: 128),
+      interaction.widthAnchor.constraint(equalToConstant: 170),
       interaction.heightAnchor.constraint(equalToConstant: 44),
       throttleButton.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
       throttleButton.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
@@ -472,6 +508,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     message.isHidden = phase == .ready || !settingsPanel.isHidden
     speed.isHidden = phase != .ready
     let playing = phase == .ready && placementPhysicsMode == .fullJolt && settingsPanel.isHidden
+    if !playing || mode != .onFoot { weaponWheel?.removeFromSuperview(); weaponWheel = nil }
+    beaconButton.isHidden = !playing || mode != .driving || !world.inventory.collected.contains(.siren)
+    refreshSiren(active:!beaconButton.isHidden && world.inventory.sirenActive && !trackingInterrupted)
     throttleButton.isHidden = !playing || mode != .driving
     brakeButton.isHidden = throttleButton.isHidden
     steeringPad.isHidden = !playing || mode != .onFoot
@@ -481,7 +520,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let sword = world.inventory.held == .sword
     let rocket = world.inventory.held == .rocket
     equipmentButton.isHidden = !playing || mode != .onFoot || (!sword && !rocket && world.inventory.held != .blaster)
-    equipmentButton.setImage(UIImage(systemName:rocket ? "flame.fill" : sword ? "bolt.fill" : "scope"),for:.normal)
+    if !equipmentButton.isHidden, let held = world.inventory.held, equipmentButton.tag != held.rawValue {
+      equipmentButton.setImage(RallyWeaponWheel.icon(held),for:.normal)
+      equipmentButton.tag = held.rawValue
+    }
     equipmentButton.accessibilityLabel = rocket ? "Rakete abfeuern" : sword ? "Schlagen" : "Energieimpuls"
     cycleButton.isHidden = !playing || mode != .onFoot || world.inventory.weapons.count < 2
     updatePedalLabel()
@@ -489,6 +531,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let canReturnToCar = mode == .onFoot && nearDoor
     nearbyCar = mode == .onFoot ? avatar.flatMap { district.fleet.nearby($0.root.position(relativeTo: nil)) } : nil
     let canUseShop = mode == .onFoot && shop != nil
+    alternateEntry.isHidden = !playing || !canUseShop || (!canReturnToCar && nearbyCar == nil)
     displayedEntry = canUseShop ? shop : nil
     district.highlight(displayedEntry)
     interaction.isHidden = !playing || !(mode == .driving || canReturnToCar || canUseShop || nearbyCar != nil)
@@ -498,9 +541,14 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     steeringPad.accessibilityLabel = "Gehen"
     var shopTitle = "Betreten"
     if let shop, let item = district.reward(shop), !world.inventory.collected.contains(item) {
-      shopTitle = "Kaufen $"+String(item.price)
+      shopTitle = (item == .siren ? "Sirene" : item == .motorcycle ? "Motorrad" : "Kaufen") + " $" + String(item.price)
     }
-    interaction.setTitle(mode == .onFoot ? (canUseShop ? shopTitle : nearbyCar != nil ? "Fahrzeug übernehmen" : "Einsteigen") : "Aussteigen", for: .normal)
+    let actionIcon = mode == .driving ? "figure.walk" : canUseShop ? "bag.fill" : "car.fill"
+    interaction.setImage(UIImage(systemName:actionIcon),for:.normal)
+    let enterTitle = nearbyCar == nil ? "Einsteigen" : nearbyCar?.isBike == true ? "Aufsteigen" : "Auto nehmen"
+    let actionTitle = mode == .driving ? "Aussteigen" : canUseShop ? shopTitle : enterTitle
+    interaction.setTitle("  " + actionTitle,for:.normal)
+    alternateEntry.accessibilityLabel = enterTitle
 
     if mode != .driving {
       speed.showInventory(cash:world.inventory.cash,item:world.inventory.held?.title ?? "Zu Fuß")
@@ -649,6 +697,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    refreshSiren(active:false)
     coordinator.invalidate()
     placementGeneration += 1
     actorBatchPending = false
@@ -880,24 +929,60 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     vehiclePose?.convert(position: currentCar?.door ?? [-0.017, 0, 0.008], to: nil)
   }
   private var nearDoor: Bool {
-    guard let door, let avatar else { return false }
-    let local = avatar.root.position(relativeTo: vehiclePose)
-    if let car = currentCar, car.model != nil { return local.x < -car.half.x && simd_distance(door,avatar.root.position(relativeTo: nil)) < 0.025 }
-    return RallyWalking.canEnter(distance: simd_distance(door, avatar.root.position(relativeTo: nil)),
-                                 localX: local.x)
+    guard let avatar, let currentCar else { return false }
+    return currentCar.accessible(from:avatar.root.position(relativeTo:nil))
   }
 
   @MainActor @objc private func cycleEquipment() {
-    guard let avatar, mode == .onFoot else { return }
-    world.inventory.cycle()
-    equip(avatar)
+    guard mode == .onFoot, settingsPanel.isHidden, weaponWheel == nil else { return }
+    walkInput = .zero
+    sprintHeld = false
+    let wheel = RallyWeaponWheel(frame:root.bounds)
+    wheel.present(world.inventory) { [weak self] item in
+      guard let self else { return }
+      self.weaponWheel?.removeFromSuperview()
+      self.weaponWheel = nil
+      guard let item, let avatar = self.avatar, self.mode == .onFoot else { return }
+      self.world.inventory.select(item)
+      self.equip(avatar)
+      self.updateMessage()
+    }
+    root.addSubview(wheel)
+    weaponWheel = wheel
+  }
+
+  @objc private func toggleSiren() {
+    world.inventory.toggleSiren()
     updateMessage()
   }
 
-  private func play(_ name: String) {
+  private func refreshSiren(active:Bool) {
+    beaconButton.backgroundColor = active ? .systemBlue : UIColor.black.withAlphaComponent(0.75)
+    beaconButton.accessibilityValue = active ? "An" : "Aus"
+    guard active, let car = currentCar else {
+      sounds["siren"]?.stop()
+      lightBar?.removeFromParent()
+      lightBar = nil
+      district.fleet.priorityLane = nil
+      return
+    }
+    if lightBar?.parent !== car.pose {
+      lightBar?.removeFromParent()
+      let bar = RallyVehicleVisual.lightBar()
+      let top = car.visual.root.visualBounds(relativeTo:car.pose).max.y
+      bar.position = car.isBike ? [0,0.008,0.008] : [0,top.isFinite ? top+0.001 : 0.014,0]
+      car.pose.addChild(bar)
+      lightBar = bar
+    }
+    if sounds["siren"]?.isPlaying != true { play("siren",loops:-1,volume:0.37) }
+  }
+
+  private func play(_ name: String, loops:Int = 0, volume:Float = 1) {
     if sounds[name] == nil, let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "RallyAssets") {
       sounds[name] = try? AVAudioPlayer(contentsOf: url)
     }
+    sounds[name]?.numberOfLoops = loops
+    sounds[name]?.volume = volume
     sounds[name]?.currentTime = 0
     sounds[name]?.play()
   }
@@ -1016,7 +1101,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
   }
 
-  @MainActor @objc private func interact() {
+  @objc private func interact() { performInteraction(preferCar:false) }
+  @objc private func useNearbyCar() { performInteraction(preferCar:true) }
+
+  @MainActor private func performInteraction(preferCar:Bool) {
     guard !recovering, phase == .ready, settingsPanel.isHidden, let pose = vehiclePose else { return }
     switch mode {
     case .driving:
@@ -1042,6 +1130,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         walker.root.setPosition(door, relativeTo: nil)
         equip(walker)
         avatar = walker
+        currentCar?.visual.root.findEntity(named:"rider")?.isEnabled = false
         mode = .exiting
         transitionTime = 0
         updateMessage()
@@ -1052,7 +1141,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     case .onFoot:
       if let avatar {
         let position = avatar.root.position(relativeTo: nil)
-        if let shop = district.entry(at: position),
+        if !preferCar, let shop = district.entry(at: position),
            let route = district.visit(shop, from: position, now: CACurrentMediaTime()) {
           if let item = district.reward(shop), !world.inventory.collected.contains(item),
              world.inventory.cash < item.price {
@@ -1069,6 +1158,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         if let target = district.fleet.nearby(position), let anchor = carAnchor {
           releaseInputs()
           targetCar = target
+          target.speed = 0
           target.previousControl = target.control
           target.control = .reserved
           outsideDoor = position
@@ -1234,12 +1324,33 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                                   hasSceneReconstruction:hasSceneReconstruction)
         }
         avatar.root.setPosition(safeExit, relativeTo: nil)
+        if district.reward(route.index) == .motorcycle, !world.inventory.collected.contains(.motorcycle) {
+          guard let anchor = carAnchor, world.inventory.cash >= RallyItem.motorcycle.price,
+                let spot = district.motorcycleSpot(near:safeExit,in:arView) else {
+            updateMessage()
+            message.text = "Kein freier Stellplatz · Kein Geld abgezogen"
+            message.isHidden = false
+            return
+          }
+          let pose = Entity()
+          let visual = RallyVehicleVisual.motorcycle()
+          anchor.addChild(pose)
+          pose.setPosition(spot+[0,0.009,0],relativeTo:nil)
+          pose.setOrientation(simd_quatf(angle:atan2(spot.x-safeExit.x,spot.z-safeExit.z),axis:[0,1,0]),relativeTo:nil)
+          pose.addChild(visual.root)
+          let bike = StreetCar(pose:pose,visual:visual,model:nil,profile:"motorcycle",floorY:spot.y)
+          bike.control = .vacant
+          district.fleet.cars.append(bike)
+          coordinator.record("motorcycle.add",pose)
+          coordinator.fade(visual.root)
+        }
         district.finish(route.index)
         if let item = district.reward(route.index), world.inventory.purchase(item) {
           equip(avatar)
           play("pickup")
           updateMessage()
-          let confirmation = item.title + " erhalten"
+          let confirmation = item == .motorcycle ? "Motorrad vor dem Laden" :
+            item == .siren ? "Sirene beim Einsteigen aktiv" : item.title + " erhalten"
           message.text = confirmation
           message.isHidden = false
           let token = coordinator.generation
@@ -1265,6 +1376,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         avatar.stop()
         coordinator.remove(avatar.root)
         self.avatar = nil
+        currentCar?.visual.root.findEntity(named:"rider")?.isEnabled = true
         world.inventory.enterVehicle()
         refreshBoostVisuals()
         if world.inventory.wings, wingModel == nil, let wing = RallyItem.wings.model(), let pose = vehiclePose {
@@ -1326,6 +1438,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     if pressurePending {
       pressurePending = false
       reduceQuality(at:CACurrentMediaTime())
+    }
+    if let bar = lightBar, let car = currentCar {
+      district.fleet.priorityLane = RallyPriorityLane(origin:car.position,yaw:car.yaw)
+      if link.timestamp >= nextFlash {
+        nextFlash = link.timestamp+0.22
+        let left = !(bar.children.first?.isEnabled ?? false)
+        for (i,lens) in bar.children.enumerated() {
+          lens.isEnabled = UIAccessibility.isReduceMotionEnabled || (i == 0) == left
+        }
+      }
     }
     pulseEffects.advance(time:link.timestamp)
     os_signpost(.begin,log:RallyPerformance.log,name:"Room Rallye frame")
@@ -1405,7 +1527,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         directionHUD.update(root: root, camera: camera, orientation: orientation,
           vehicle: visual.convert(position: carModelCenter, to: nil), vehicleRadius: carRadius,
           walker: walker, walkerRadius: height * 0.56, checkpoint: checkpointRace.target,
-          avoiding: [checkpointRace.overlay, resetButton, settingsButton, interaction,
+          avoiding: [checkpointRace.overlay, resetButton, settingsButton, interaction, beaconButton, alternateEntry,
                      throttleButton, brakeButton, equipmentButton, cycleButton,
                      steeringPad, speed, message, sprintButton, staminaBar])
       } else { directionHUD.hide() }

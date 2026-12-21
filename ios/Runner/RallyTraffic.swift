@@ -23,8 +23,9 @@ final class StreetCar {
   let visual: RallyVehicleVisual
   let model: StreetModel?
   let profile: String
-  var title: String { model?.title ?? "Wohnmobil" }
-  var half: SIMD3<Float> { model?.half ?? [0.013,0.012,0.025] }
+  var title: String { isBike ? "Sunset Moto" : model?.title ?? "Wohnmobil" }
+  var isBike: Bool { profile == "motorcycle" }
+  var half: SIMD3<Float> { isBike ? [0.006,0.010,0.017] : model?.half ?? [0.013,0.012,0.025] }
   var door: SIMD3<Float> { [-half.x - 0.003,0,half.z * 0.32] }
   var control: StreetControl = .parked
   var speed: Float = 0
@@ -33,6 +34,7 @@ final class StreetCar {
   var waypoints: [SIMD3<Float>] = []
   var nextProbe: TimeInterval = 0
   var desiredYaw: Float = 0
+  var yielding = false
   var clear = false
   var route: [SIMD3<Float>] = []
   var nextFloorRoute: TimeInterval = 0
@@ -63,9 +65,9 @@ final class StreetCar {
   }
 
   func accessible(from point: SIMD3<Float>) -> Bool {
-    guard control == .vacant || control == .parked || control == .waiting, speed < 0.001 else { return false }
+    guard control != .reserved, control != .driving, speed < 0.012 else { return false }
     let local = pose.convert(position: point, from: nil)
-    return local.x < -half.x && simd_distance(local, door) < 0.019
+    return StreetMotion.inReach(local,half:half)
   }
 }
 
@@ -75,6 +77,8 @@ final class RallyTraffic {
   init(coordinator: RallySceneCoordinator? = nil) { self.coordinator = coordinator ?? RallySceneCoordinator() }
   static let carLimit = 12
   var cars: [StreetCar] = []
+  var priorityLane: RallyPriorityLane?
+  var pedestrian: SIMD3<Float>?
   private var bays: [SIMD3<Float>] = []
   private var floorStopCount = 0
   var hasFloorStopCapacity: Bool { floorStopCount < 48 }
@@ -143,11 +147,13 @@ final class RallyTraffic {
   }
 
   func reset() {
+    priorityLane = nil
+    pedestrian = nil
     for car in cars {
       car.departed?.stop()
       coordinator.remove(car.departed?.root)
       car.departed = nil
-      if car.model != nil { coordinator.remove(car.pose) }
+      if car.model != nil || car.isBike { coordinator.remove(car.pose) }
     }
     cars.removeAll()
     bays.removeAll()
@@ -236,7 +242,7 @@ final class RallyTraffic {
   }
 
   func nearby(_ point: SIMD3<Float>) -> StreetCar? {
-    cars.filter { $0.accessible(from: point) }.min {
+    cars.filter { $0.control != .player && $0.accessible(from: point) }.min {
       simd_distance($0.position,point) < simd_distance($1.position,point)
     }
   }
@@ -249,7 +255,8 @@ final class RallyTraffic {
       if simd_distance(camera,look) > 2.6 {
         return mappedFloor([look.x,car.floorY,look.z],car.half.z)
       }
-      return self.navigable(view: view,car: car,look: look,heading: heading)
+      return self.navigable(view: view,car: car,look: look,heading: heading,
+        mappedFloor:car.yielding && mappedFloor([look.x,car.floorY,look.z],car.half.z))
     }
   }
 
@@ -295,6 +302,15 @@ final class RallyTraffic {
       defer { if car.control != .reserved { publish(car.id,car.position,car.half,car.yaw) } }
       guard car.control != .reserved && car.control != .vacant, let model = car.model else { continue }
       guard bays.indices.contains(car.goal) else { continue }
+      // Leave a stopped vehicle available while the player is beside it.
+      if let pedestrian, StreetMotion.inReach(car.pose.convert(position:pedestrian,from:nil),half:car.half) {
+        car.speed = StreetMotion.advance(speed:car.speed,target:0,dt:dt)
+        if car.control == .driving { car.control = .waiting }
+        car.clear = false
+        car.nextProbe = 0
+        continue
+      }
+      if car.control == .parked, priorityLane?.escape(from:car.position) != nil { continue }
       if car.control == .parked {
         car.cooldown -= dt
         guard car.cooldown <= 0, time >= nextFloorPlan else { continue }
@@ -332,7 +348,7 @@ final class RallyTraffic {
       let destination = car.waypoints.first ?? bays[car.goal]
       var delta = destination - p
       delta.y = 0
-      let distance = simd_length(delta)
+      var distance = simd_length(delta)
       if car.waypoints.isEmpty && distance < 0.004 && car.speed < 0.009 {
         car.speed = 0
         car.control = .parked
@@ -350,13 +366,30 @@ final class RallyTraffic {
         car.route.removeFirst()
       }
       if let waypoint = car.route.first { delta = waypoint-p; delta.y = 0 }
+      let pullOver = priorityLane?.escape(from:p)
+      if car.yielding != (pullOver != nil) {
+        car.yielding = pullOver != nil
+        car.nextProbe = 0
+        car.clear = false
+        car.nextRoute = 0
+      }
+      if let pullOver {
+        delta = pullOver
+        distance = simd_length(delta)
+        if distance < 0.002 {
+          car.speed = StreetMotion.advance(speed:car.speed,target:0,dt:dt)
+          car.control = .waiting
+          continue
+        }
+      }
       let yaw = car.yaw
       if time >= car.nextProbe, probes < 2 {
         probes += 1
         car.nextProbe = time + (simd_distance(camera,p) > 0.8 ? 0.32 : 0.14)
         let target = atan2(delta.x,delta.z)
         car.clear = false
-        for offset: Float in [0,0.58,-0.58,1.18,-1.18,1.75,-1.75] {
+        let turns: [Float] = car.yielding ? [0,0.45,-0.45] : [0,0.58,-0.58,1.18,-1.18,1.75,-1.75]
+        for offset in turns {
           let heading = target + offset
           let dir = SIMD3<Float>(sin(heading),0,cos(heading))
           let look = p + dir * min(distance,0.034)
@@ -382,7 +415,7 @@ final class RallyTraffic {
         return abs(d.y) < 0.027 && ahead >= 0 && ahead < car.half.z + 0.032 &&
           abs(d.x*forward.z-d.z*forward.x) < car.half.x + 0.015
       }
-      let targetSpeed: Float = car.clear && time < car.nextProbe+0.12 && !blocked && abs(error) < 0.33 ? min(model.cruise, distance*1.5) : 0
+      let targetSpeed: Float = car.clear && time < car.nextProbe+0.12 && !blocked && abs(error) < 0.33 ? min(car.yielding ? 0.085 : model.cruise, distance*1.5) : 0
       car.speed = StreetMotion.advance(speed: car.speed, target: targetSpeed, dt: dt)
       if car.clear { car.pose.setOrientation(simd_quatf(angle: heading,axis: [0,1,0]), relativeTo: nil) }
       car.pose.setPosition(p + forward * (dt*car.speed), relativeTo: nil)
@@ -392,7 +425,27 @@ final class RallyTraffic {
 }
 
 
+struct RallyPriorityLane {
+  let origin: SIMD3<Float>
+  let yaw: Float
+
+  // A zero vector asks traffic on the shoulder to wait until the player passes.
+  func escape(from p: SIMD3<Float>) -> SIMD3<Float>? {
+    let v = p-origin
+    let forward = SIMD3<Float>(sin(yaw),0,cos(yaw))
+    let right = SIMD3<Float>(forward.z,0,-forward.x)
+    let along = simd_dot(v,forward), lateral = simd_dot(v,right)
+    guard abs(v.y)<0.04, along > -0.035, along < 0.65, abs(lateral)<0.11 else { return nil }
+    let distance = max(0,0.075-abs(lateral))
+    return right * (lateral < 0 ? -distance : distance)
+  }
+}
+
 enum StreetMotion {
+  static func inReach(_ local: SIMD3<Float>, half: SIMD3<Float>) -> Bool {
+    abs(local.y) < 0.026 && hypot(max(0,abs(local.x)-half.x),max(0,abs(local.z)-half.z)) <= 0.024
+  }
+
   static func advance(speed: Float, target: Float, dt: Float) -> Float {
     let step = max(0,min(dt,0.08))
     return max(0,speed + min(step*0.055,max(-step*0.16,target-speed)))

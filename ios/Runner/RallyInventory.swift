@@ -2,18 +2,24 @@ import RealityKit
 import UIKit
 
 enum RallyItem: Int, CaseIterable {
-  case nos, sword, blaster, wings, rocket
+  case nos, sword, blaster, wings, rocket, siren, motorcycle
+  var storefrontID: Int {
+    switch self { case .siren: return 2; case .motorcycle: return 1; default: return rawValue }
+  }
   var price: Int {
     switch self {
     case .rocket: return 300
     case .nos: return 50
-    case .wings: return 150
+    case .wings, .siren: return 150
+    case .motorcycle: return 250
     case .sword, .blaster: return 0
     }
   }
-  var symbol: String { ["bolt.fill","sparkles","scope","wind","flame.fill"][rawValue] }
-  var title: String { ["NOS-Booster", "Laserschwert", "Virtuelles Gewehr", "Cessna-Tragflächen","Raketenwerfer"][rawValue] }
+  var symbol: String { ["bolt.fill","sparkles","scope","wind","flame.fill","light.beacon.max.fill","bicycle"][rawValue] }
+  var title: String { ["NOS-Booster", "Laserschwert", "Virtuelles Gewehr", "Cessna-Tragflächen","Raketenwerfer","Polizeisirene","Motorrad"][rawValue] }
   @MainActor func model() -> Entity? {
+    if self == .siren { return RallyVehicleVisual.lightBar() }
+    if self == .motorcycle { return RallyVehicleVisual.motorcycle().root }
     guard let url = Bundle.main.url(forResource: "Item" + String(rawValue), withExtension: "usdz", subdirectory: "RallyAssets"),
           let model = try? Entity.load(contentsOf: url) else { return nil }
     if self == .sword {
@@ -45,6 +51,13 @@ struct RallyInventory {
   private var installed: Set<RallyItem> = []
   private(set) var wings = false
   private(set) var remaining: Float = 0
+  private(set) var sirenActive = false
+  mutating func toggleSiren() {
+    if collected.contains(.siren) { sirenActive.toggle() }
+  }
+  mutating func select(_ item: RallyItem) {
+    if weapons.contains(item) { held = item }
+  }
   var boosting = false
   private var previous: SIMD2<Float>?
 
@@ -75,7 +88,8 @@ struct RallyInventory {
 
   mutating func pick(_ item: RallyItem) -> Bool {
     guard collected.insert(item).inserted else { return false }
-    held = item
+    if item == .siren { sirenActive = true }
+    else if item != .motorcycle { held = item }
     return true
   }
 

@@ -52,7 +52,7 @@ final class RallyDistrict {
   }
 
   private func storefront(_ item: RallyItem) -> Entity {
-    let id = item.rawValue
+    let id = item.storefrontID
     let name = "Shop"+String(id)
     if let template = shopTemplates[id] { return template.clone(recursive:true) }
     if let url = Bundle.main.url(forResource:name,withExtension:"usdz",subdirectory:"RallyAssets"),
@@ -97,9 +97,11 @@ final class RallyDistrict {
     map = RallyFloorMap()
     RallyLog.record("Viertel entfernt: \(neighborhoods.count)")
     neighborhoods.removeAll()
+    visited.removeAll()
     rewards.removeAll()
     scenery.removeAll()
     nextSample = 0
+    samplingCenter = nil
     scanCursor = 0
     planCursor = 0
     for actor in traffic { actor.walker?.stop() }
@@ -131,6 +133,7 @@ final class RallyDistrict {
       let focus = hypot(camera.x-player.x,camera.z-player.z) < 0.9 ? player : camera
       populateFloor(near:focus, in:view, avoiding:obstacles)
     }
+    fleet.pedestrian = walkerPosition
     fleet.tick(view: view, dt: dt, time: time, camera: camera,
       obstacles: obstacles,
       buildings: buildings, mappedFloor: map.covers, floorRoute: { start, goal in
@@ -191,11 +194,13 @@ final class RallyDistrict {
   }
 
   func updateScenery(camera: SIMD3<Float>, time: TimeInterval) {
+    let expanded = scenery.count > 36
+    let detailedRange: Float = time < pressureUntil ? 1.2 : expanded ? 2.25 : 3.0
+    let reloadRange: Float = time < pressureUntil ? 0.85 : expanded ? 2.0 : 2.6
+    let unloadRange: Float = time < pressureUntil ? 1.8 : 4.0
     for i in scenery.indices {
       guard !destroyed.contains(i) else { continue }
       let lot = scenery[i], distance = simd_distance(camera,lot.center)
-      let detailedRange: Float = time < pressureUntil ? 1.2 : 3.0
-      let unloadRange: Float = time < pressureUntil ? 1.8 : 4.0
       if lot.front == nil && distance >= detailedRange && distance < unloadRange && lot.silhouette == nil {
         let shell = facade(size:lot.facadeBounds.extents)
         shell.position = lot.facadeBounds.center
@@ -207,16 +212,20 @@ final class RallyDistrict {
       }
       if distance > detailedRange, let front = lot.front {
         coordinator.remove(front)
+        coordinator.remove(lot.parent.findEntity(named:"collectible"))
         coordinator.remove(lot.stage)
         scenery[i].front = nil
         scenery[i].stage = nil
         details[i].parts.removeAll()
-      } else if distance < (time < pressureUntil ? 0.85 : 2.6), lot.front == nil {
+      } else if distance < reloadRange, lot.front == nil {
         coordinator.remove(lot.silhouette)
         scenery[i].silhouette = nil
         let model = rewards[i].map { storefront($0) } ?? residence(floors:lot.floors,kind:lot.kind)
         lot.parent.addChild(model)
         scenery[i].front = model
+        if let item = rewards[i], !visited.contains(i) {
+          present(item,on:lot.parent,roof:lot.facadeBounds.max.y)
+        }
         details[i].parts = facadeDetails(in:model)
         details[i].visible = true
         scenery[i].stage = streetscape(parent:lot.parent,slot:lot.slot,district:lot.district,
@@ -263,6 +272,24 @@ final class RallyDistrict {
         if fleet.addFloorStop(point,in:anchor,yaw:yaw) { return }
       }
     }
+  }
+
+  func motorcycleSpot(near exit: SIMD3<Float>, in view: ARView) -> SIMD3<Float>? {
+    for radius:Float in [0.038,0.063,0.088] {
+      for i in 0..<8 {
+        let a = Float(i) * .pi / 4
+        let p = exit + SIMD3<Float>(sin(a),0,cos(a))*radius
+        guard clearForTraffic(p,radius:0.021),
+              !fleet.cars.contains(where:{ simd_distance($0.position,p)<0.05 }),
+              !traffic.contains(where:{ simd_distance($0.entity.position(relativeTo:nil),p)<0.03 }) else { continue }
+        let query = ARRaycastQuery(origin:p+[0,0.04,0],direction:[0,-1,0],
+                                   allowing:.existingPlaneGeometry,alignment:.horizontal)
+        if let hit = view.session.raycast(query).first, abs(hit.worldTransform.columns.3.y-p.y)<0.008 {
+          return [p.x,hit.worldTransform.columns.3.y,p.z]
+        }
+      }
+    }
+    return nil
   }
 
   private func clearForTraffic(_ p: SIMD3<Float>, radius: Float) -> Bool {
@@ -358,10 +385,12 @@ final class RallyDistrict {
   private(set) var map = RallyFloorMap()
   private var neighborhoods: [RallyNeighborhood] = []
   private var planCursor = 0
-  private static let shops: [RallyItem] = [.nos,.wings,.rocket,.sword,.blaster]
+  private static let shops: [RallyItem] = [.nos,.siren,.motorcycle,.wings,.rocket]
   private var nextSample: Double = 0
+  private var samplingCenter: RallyCell?
   private var scanCursor = 0
   private var shopTemplates: [Int:Entity] = [:]
+  private var visited = Set<Int>()
   private var rewards: [Int:RallyItem] = [:]
   private let scanHull = ShapeResource.generateBox(size: [0.08,0.09,0.08])
   private static let offsets: [(x:Int,z:Int)] = (-7...7).flatMap { z in (-7...7).map { (x:$0,z:z) } }.sorted {
@@ -402,30 +431,56 @@ final class RallyDistrict {
   func reward(_ index: Int) -> RallyItem? { rewards[index] }
 
   var raceReservation: ((SIMD3<Float>)->Bool)?
+  static func remainingLots(near focus: SIMD3<Float>, streets: [RallyNeighborhood]) -> Int {
+    var total = 0, local = 0
+    for street in streets {
+      total += street.lots.count
+      for p in street.lots where hypot(p.x-focus.x,p.z-focus.z) < 1.5 { local += 1 }
+    }
+    return max(0,min(36-local,108-total))
+  }
+
   func explore(in view: ARView, time: Double, floorY: Float, player: SIMD3<Float>, car: SIMD3<Float>,
                install: (UUID,[SIMD3<Float>],[UInt32])->Void) {
     let camera = view.cameraTransform.translation
     guard time >= pressureUntil, RallyIsolation.enabled("city") else { return }
-    lastFloor = floorY
     guard time >= nextSample, case .normal = view.session.currentFrame?.camera.trackingState,
           camera.x.isFinite, camera.z.isFinite, abs(camera.x)<1000, abs(camera.z)<1000, floorY.isFinite,
           simd_length(player).isFinite, simd_length(car).isFinite else { return }
     nextSample = time + 0.045
-    var focus = car, sampleY = floorY
-    if hypot(car.x-camera.x,car.z-camera.z) > 0.9 {
-      focus = camera
-      if let hit = view.raycast(from:CGPoint(x:view.bounds.midX,y:view.bounds.midY),allowing:.existingPlaneGeometry,alignment:.horizontal).first {
-        let p = hit.worldTransform.columns.3
-        if p.y.isFinite, hypot(p.x-camera.x,p.z-camera.z)<1.2,
-           (hit.anchor as? ARPlaneAnchor)?.classification == .floor || abs(p.y-floorY)<0.055 {
-          focus = [p.x,p.y,p.z]; sampleY = p.y
-        }
-      }
+    // Sample ahead of the camera even if the player vehicle was left in another room.
+    let z = view.cameraTransform.matrix.columns.2
+    guard camera.y.isFinite, z.x.isFinite, z.z.isFinite else { return }
+    let flat = SIMD3<Float>(-z.x,0,-z.z)
+    let ahead = camera + flat * (0.38 / max(0.25,simd_length(flat)))
+    var focus = hypot(player.x-camera.x,player.z-camera.z) < 0.65 ? player : ahead
+    var sampleY = floorY
+    let down = ARRaycastQuery(origin:[focus.x,camera.y,focus.z],direction:[0,-1,0],
+                              allowing:.existingPlaneGeometry,alignment:.horizontal)
+    if let hit = view.session.raycast(down).first(where: { hit in
+      guard let plane = hit.anchor as? ARPlaneAnchor else { return false }
+      return plane.classification == .floor ||
+        (plane.classification == .none && abs(hit.worldTransform.columns.3.y-floorY) < 0.055)
+    }) {
+      let p = hit.worldTransform.columns.3
+      if p.y.isFinite { sampleY = p.y }
     }
-    let origin = RallyCell(focus)
+    focus.y = sampleY
+    guard simd_length(focus).isFinite else { return }
+    lastFloor = sampleY
+    // Keep the grid stable through normal camera jitter. Prioritize a small
+    // central strip twice before filling the outer ring in a newly seen area.
+    let center = RallyCell(focus)
+    if samplingCenter == nil || simd_distance((samplingCenter ?? center).point(sampleY),focus) > 0.28 {
+      samplingCenter = center
+      scanCursor = 0
+      planCursor = 0
+    }
+    let origin = samplingCenter ?? center
     for _ in 0..<3 {
-      let offset = Self.offsets[scanCursor]
-      scanCursor = (scanCursor+1) % Self.offsets.count
+      let offset = Self.offsets[scanCursor < 49 ? scanCursor : scanCursor-49]
+      scanCursor = (scanCursor+1) % (Self.offsets.count+49)
+      if scanCursor == 98 { planCursor = 0 }
       let cell = origin.offset(offset.x,offset.z)
       let p = cell.point(sampleY)
       blockedCells.remove(cell)
@@ -443,8 +498,8 @@ final class RallyDistrict {
       for i in street.lots.indices where !street.built.contains(i) {
         let p = street.lots[i]
         guard hypot(p.x-camera.x,p.z-camera.z) < 1.3, street.supported(i,on:map), available(p) else { continue }
-        let shop = street.isShop(i) && rewards.count < Self.shops.count
-        let item: RallyItem? = shop ? Self.shops[rewards.count] : nil
+        let shop = street.isShop(i)
+        let item: RallyItem? = shop ? Self.shops[rewards.count % Self.shops.count] : nil
         let style = street.style(i)
         if addLot(center:p,angle:street.angles[i],district:ordinal,kind:style.kind,item:item,
                   slot:i,floors:style.floors,in:view,install:install) {
@@ -458,8 +513,8 @@ final class RallyDistrict {
       }
     }
 
-    let remaining = 36 - neighborhoods.reduce(0) { $0 + $1.lots.count }
-    guard neighborhoods.count < 12, remaining >= 3 else { return }
+    let remaining = Self.remainingLots(near:focus,streets:neighborhoods)
+    guard remaining >= 3 else { return }
     candidateCount = 0
     rejection = "Freie Straßenfront wird gesucht"
     // Rotate the search window. Never scan the full floor or instantiate trial entities.
@@ -475,7 +530,8 @@ final class RallyDistrict {
       let ordinal = neighborhoods.count
       let preferred = min(remaining,3 + Int((cell.seed >> 6) % 5))
       let axis = Float.pi/2
-      let toward = (atan2(player.x-p.x,player.z-p.z)/axis).rounded()*axis
+      let observer = simd_distance(player,p) < 1.3 ? player : camera
+      let toward = (atan2(observer.x-p.x,observer.z-p.z)/axis).rounded()*axis
       let tilt = Float(Int(cell.seed % 7)-3)*0.035
       for count in stride(from:preferred,through:3,by:-1) {
         for turn: Float in [0,1,-1,2] {
@@ -524,6 +580,14 @@ final class RallyDistrict {
     return y
   }
 
+  private func present(_ item:RallyItem,on lot:Entity,roof:Float) {
+    guard let display = item.model() else { return }
+    display.name = "collectible"
+    display.position = [0,roof + 0.009,0]
+    display.scale *= item == .motorcycle ? 0.85 : 1.8
+    lot.addChild(display)
+  }
+
   func addLot(center: SIMD3<Float>, angle: Float, district: Int, kind: Int, item: RallyItem?,
               slot: Int = 0, floors: Int? = nil, in view: ARView,
               install: (UUID,[SIMD3<Float>],[UInt32])->Void) -> Bool {
@@ -544,12 +608,7 @@ final class RallyDistrict {
     let facade = max(bounds.max.z,RallyScale.metres(2.75))
     if let item {
       rewards[index] = item
-      if let display = item.model() {
-        display.name = "collectible"
-        display.position = [0,bounds.max.y + 0.007,0]
-        display.scale *= 1.8
-        lot.addChild(display)
-      }
+      present(item,on:lot,roof:bounds.max.y)
       let marker = ModelEntity(mesh:.generateBox(size:[0.012,0.0004,0.002]),
                                materials:[UnlitMaterial(color:.systemTeal)])
       marker.position = [0,0.0005,facade + RallyScale.metres(0.7)]
@@ -677,8 +736,8 @@ final class RallyDistrict {
     }
     let accent: UIColor = district.isMultiple(of:2) ? .cyan : .systemPink
     if let item {
-      let shops = ["PALM MOTOR WORKS","CORAL CURIOS","TIDE SUPPLY","KEYS AIR","ROCKET CLUB"]
-      let letters = ModelEntity(mesh:signMesh(shops[item.rawValue],depth:0.012),
+      let shops = ["PALM MOTOR WORKS","SUNSET MOTO","BLUE PATROL","KEYS AIR","ROCKET CLUB"]
+      let letters = ModelEntity(mesh:signMesh(shops[item.storefrontID],depth:0.012),
                                 materials:[UnlitMaterial(color:accent)])
       let width = letters.visualBounds(relativeTo:letters).extents.x
       letters.scale = SIMD3(repeating:0.043/max(1,width))
@@ -739,9 +798,9 @@ final class RallyDistrict {
   }
 
   func entry(at p: SIMD3<Float>) -> Int? {
-    anchors.indices.filter { i in
-      guard rewards[i] != nil else { return false }
-      let lot = scenery[i]
+    rewards.keys.filter { i in
+      let lot = self.scenery[i]
+      guard simd_distance_squared(p,lot.center) < 0.25 else { return false }
       return Self.nearEntrance(lot.parent.convert(position:p,from:nil) - [0,0,lot.entryZ])
     }.min { simd_distance(p, anchors[$0].position(relativeTo: nil)) < simd_distance(p, anchors[$1].position(relativeTo: nil)) }
   }
@@ -773,6 +832,7 @@ final class RallyDistrict {
   }
 
   func finish(_ index: Int) {
+    visited.insert(index)
     RallyLog.record("Gebäudebesuch \(index)")
     highlight(nil)
     coordinator.remove(anchors[index].findEntity(named: "collectible"))

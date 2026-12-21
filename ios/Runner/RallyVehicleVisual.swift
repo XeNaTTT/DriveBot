@@ -30,7 +30,8 @@ enum RallyRenderSystem {
     locals.reserveCapacity(wheels.count)
     for (index,value) in state.wheels.enumerated() {
       guard value.wheelIndex == index, let matrix = value.matrix else { return false }
-      let local = rallyWheelModelTransform(chassisLocal: inverseChassis * matrix, visualScale: scale)
+      var local = rallyWheelModelTransform(chassisLocal: inverseChassis * matrix, visualScale: scale)
+      if visualRoot.name == "SunsetMoto" { local.columns.3.x = 0 }
       guard isFiniteTransform(local) else { return false }
       locals.append(local)
     }
@@ -45,6 +46,69 @@ enum RallyRenderSystem {
 struct RallyVehicleVisual {
   let root: Entity
   let wheels: [Entity]
+
+  static func lightBar() -> Entity {
+    let bar = Entity()
+    for side: Float in [-1,1] {
+      let lens = ModelEntity(mesh:.generateBox(size:[0.005,0.002,0.003],cornerRadius:0.00055),
+                             materials:[UnlitMaterial(color:side < 0 ? .systemBlue : .cyan)])
+      lens.position.x = side*0.0028
+      bar.addChild(lens)
+    }
+    return bar
+  }
+
+  // Two visible wheels on the centreline. Retain the four narrow suspension
+  // contacts and the same validated frame contract as the other vehicles.
+  static func motorcycle() -> Self {
+    let root = Entity()
+    root.name = "SunsetMoto"
+    root.scale = SIMD3(repeating:0.034)
+    let ink = finish(0x192132,roughness:0.48)
+    let coral = finish(0xFF435E,roughness:0.26,metallic:true)
+    let metal = finish(0xA6BFC9,roughness:0.32,metallic:true)
+    func part(_ size:SIMD3<Float>,_ p:SIMD3<Float>,_ m:SimpleMaterial,_ tilt:Float = 0,
+              parent:Entity? = nil) {
+      let e = ModelEntity(mesh:.generateBox(size:size,cornerRadius:min(size.x,size.y,size.z)*0.28),materials:[m])
+      e.position = p
+      e.orientation = simd_quatf(angle:tilt,axis:[1,0,0])
+      (parent ?? root).addChild(e)
+    }
+    part([0.19,0.20,0.37],[0,-0.05,0],ink)
+    part([0.22,0.17,0.27],[0,0.075,0.10],coral,-0.28)
+    part([0.17,0.065,0.32],[0,0.085,-0.17],ink,0.12)
+    part([0.15,0.07,0.21],[0,0.095,-0.30],coral,0.26)
+    for side:Float in [-1,1] {
+      part([0.024,0.43,0.03],[side*0.062,-0.005,0.278],metal,-0.26)
+      part([0.027,0.05,0.34],[side*0.065,-0.14,-0.18],ink,-0.32)
+    }
+    part([0.05,0.055,0.30],[0.107,-0.06,-0.24],metal,0.28)
+    part([0.34,0.026,0.032],[0,0.19,0.21],ink)
+    part([0.145,0.13,0.09],[0,0.125,0.285],coral,-0.32)
+    part([0.12,0.046,0.035],[0,0.13,0.333],finish(0xCCFFFF,roughness:0.15))
+    let rider = Entity()
+    rider.name = "rider"
+    rider.isEnabled = false
+    root.addChild(rider)
+    part([0.18,0.27,0.14],[0,0.24,-0.047],ink,0.42,parent:rider)
+    for side: Float in [-1,1] {
+      part([0.06,0.055,0.26],[side*0.112,0.262,0.078],ink,0.54,parent:rider)
+      part([0.067,0.25,0.09],[side*0.126,0.04,-0.026],ink,0.25,parent:rider)
+    }
+    let helmet = ModelEntity(mesh:.generateSphere(radius:0.099),materials:[coral])
+    helmet.position = [0,0.43,0.04]
+    rider.addChild(helmet)
+    part([0.17,0.065,0.08],[0,0.435,0.094],ink,parent:rider)
+    let tire = makeWheel(width:0.077,offroad:false)
+    let wheels = (0..<4).map { i -> Entity in
+      let wheel = i.isMultiple(of:2) ? tire.clone(recursive:true) : Entity()
+      wheel.orientation = simd_quatf(angle:.pi/2,axis:[0,0,1])
+      wheel.position = [0,-0.18,i < 2 ? 0.33 : -0.33]
+      root.addChild(wheel)
+      return wheel
+    }
+    return Self(root:root,wheels:wheels)
+  }
 
   static func bevel(_ requested: Float, for size: SIMD3<Float>) -> Float {
     min(requested,0.49*min(size.x,min(size.y,size.z)))
