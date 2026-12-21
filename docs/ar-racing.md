@@ -5,6 +5,41 @@ The race screen is a native iOS island embedded in Flutter as
 rendering and every fixed physics step remain on iOS; no per-frame transforms
 cross a Flutter channel.
 
+### Vehicle selection, pace and driver
+
+The three selection cards use the full inner rectangle for the cropped artwork.
+A bottom gradient keeps the overlaid name readable without changing hit targets.
+
+Player profiles set a level-floor target and the time for a full pedal press
+to reach maximum demand. These are tuning parameters, not measured lap results.
+The previous camper mean was 1.04 m/s. The new mean is 0.78 m/s (75%).
+The solver tapers forward demand over the last 0.04 m/s at 60 Hz. Collisions,
+slopes, reverse and airborne velocity remain governed by Jolt. NOS raises the
+target by 50% and doubles the rate of pedal response. AI keeps its own pacing.
+
+| Vehicle | Normal m/s | NOS m/s | Pedal rise s |
+| --- | ---: | ---: | ---: |
+| Family Cruiser | 0.900 | 1.350 | 0.46 |
+| Urban Camper | 0.780 | 1.170 | 0.24 |
+| Expedition Beast | 0.660 | 0.990 | 0.76 |
+| Marina Cabrio | 0.885 | 1.3275 | 0.18 |
+| Ocean Sedan | 0.7275 | 1.09125 | 0.38 |
+| Bay Pickup | 0.645 | 0.9675 | 0.62 |
+
+Rebuild the nine-mesh driver with `python ios/scripts/build_rally_driver.py OUTPUT_DIRECTORY`
+using the same Sculta, USD and Pillow environment as the building assets. The
+template is cloned per walker. Hips, knees, shoulders and elbows use authored
+pivots. The grip stays in root space so equipment keeps its size. The previous
+pilot is loaded only on fallback. Walk speed is 0.030 m/s, sprint is 1.85×.
+
+Before release, run RunnerTests and the device protocol in
+[CoreRE investigation](corere-20261220102224.md). Measure time to 0.4 m/s and
+steady speed for each model on the same flat floor with and without NOS. Check
+braking, re-entry, equipment alignment, a long sprint and repeated takeovers.
+Verify crash recovery and memory over the full 60-minute run.
+
+### Dashboard
+
 The native HUD uses a 112-point circular speedometer while driving. Its arc
 covers 0–7 km/h including NOS. The numeric readout continues above that range.
 The bar fills with accumulated damage and changes color above 30% and 70%,

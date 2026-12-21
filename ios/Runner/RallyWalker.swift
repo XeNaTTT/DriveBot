@@ -35,10 +35,11 @@ enum RallyWalking {
 
   static func velocity(input: SIMD2<Float>, cameraRight: SIMD3<Float>) -> SIMD3<Float> {
     let horizontal = SIMD3(cameraRight.x, 0, cameraRight.z)
-    guard simd_length(horizontal) > 0.1 else { return .zero }
+    guard simd_length(horizontal).isFinite, simd_length(horizontal) > 0.1,
+          simd_length(input).isFinite else { return .zero }
     let right = simd_normalize(horizontal)
     let stick = input / max(1, simd_length(input))
-    return (right * stick.x + SIMD3(-right.z, 0, right.x) * stick.y) * 0.026
+    return (right * stick.x + SIMD3(-right.z, 0, right.x) * stick.y) * 0.030
   }
 }
 
@@ -55,6 +56,57 @@ final class RallyWalker {
   private var handChain: [Int] = []
   private var gait: AnimationPlaybackController?
   private var phase: Float = 0
+  private var boots: [Entity] = []
+  private var gloves: [Entity] = []
+
+  private static let driverTemplate: Entity? = {
+    guard let url = Bundle.main.url(forResource:"SunsetDriver",withExtension:"usdz",
+                                    subdirectory:"RallyAssets") else { return nil }
+    return try? Entity.load(contentsOf:url)
+  }()
+
+  // Pivot translations are authored in metres. Only the model is scaled.
+  // Keep the grip in root space so equipped objects retain their original size.
+  private func installDriver() -> Bool {
+    guard let driver = Self.driverTemplate?.clone(recursive:true) else { return false }
+    let bounds = driver.visualBounds(relativeTo:driver)
+    guard (1.79...1.82).contains(bounds.extents.y), bounds.min.y.isFinite else { return false }
+    func pair(_ name:String) -> [Entity] {
+      ["L","R"].compactMap { driver.findEntity(named:name+$0) }
+    }
+    let thighs = pair("Thigh"), sleeves = pair("Sleeve")
+    let shoes = pair("Boot"), hands = pair("Glove")
+    guard [thighs,sleeves,shoes,hands].allSatisfy({ $0.count == 2 }),
+          let suit = driver.findEntity(named:"Suit"), let parent = suit.parent,
+          (thighs+sleeves+shoes+hands).allSatisfy({
+            $0.parent === parent && isFiniteTransform($0.transform.matrix)
+          }) else { return false }
+    for i in 0..<2 {
+      let knee = shoes[i].position - thighs[i].position
+      let elbow = hands[i].position - sleeves[i].position
+      thighs[i].addChild(shoes[i])
+      sleeves[i].addChild(hands[i])
+      shoes[i].position = knee
+      hands[i].position = elbow
+    }
+    legs = thighs
+    arms = sleeves
+    boots = shoes
+    gloves = hands
+    let scale = RallyScale.metres(1.8) / bounds.extents.y
+    driver.scale = SIMD3(repeating:scale)
+    driver.position.y = -bounds.min.y * scale
+    hips.position.y = 0
+    hips.addChild(driver)
+    updateGrip()
+    return true
+  }
+
+  private func updateGrip() {
+    guard let hand = gloves.last else { return }
+    let p = hand.convert(position:[0,-0.29,0.12],to:root)
+    if simd_length(p).isFinite { handAnchor.position = p }
+  }
 
   @MainActor private static let pilotTemplate: Entity? = {
     guard let url = Bundle.main.url(forResource: "RallyPilot", withExtension: "usdz", subdirectory: "RallyAssets") else { return nil }
@@ -69,6 +121,7 @@ final class RallyWalker {
     hips = Entity()
     root.addChild(hips)
     hips.position.y = 0.008
+    if installDriver() { return }
     if let model = Self.pilotTemplate?.clone(recursive: true) {
       let bounds = model.visualBounds(relativeTo: model)
       if bounds.extents.y > 0 {
@@ -152,14 +205,23 @@ final class RallyWalker {
         gait = nil
       }
     }
-    phase += dt * (speed > 0 ? speed * 620 : 2)
-    let swing = speed > 0 ? sin(phase) * 0.45 : 0
-    hips.position.y = 0.008 + abs(sin(phase)) * (speed > 0 ? 0.0003 : 0.00005)
+    let walking = speed > 0 && RallyIsolation.enabled("gait")
+    let effort: Float = walking ? min(1,speed / 0.0555) : 0
+    let cadence: Float = walking ? 6 + effort*10 : 2
+    phase = (phase + dt*cadence).truncatingRemainder(dividingBy:2 * .pi)
+    let swing: Float = walking ? sin(phase) * (0.28 + 0.36*effort) : 0
+    hips.position.y = (boots.isEmpty ? 0.008 : 0) + abs(swing) * 0.00055
     for index in legs.indices {
       let angle = index == 0 ? swing : -swing
-      legs[index].orientation = simd_quatf(angle: angle, axis: [1,0,0])
-      arms[index].orientation = simd_quatf(angle: -angle, axis: [1,0,0])
+      legs[index].orientation = simd_quatf(angle:angle,axis:[1,0,0])
+      arms[index].orientation = simd_quatf(angle:-angle,axis:[1,0,0])
+      if !boots.isEmpty {
+        let lift = walking ? max(0,cos(phase) * (index == 0 ? -1 : 1)) : 0
+        boots[index].orientation = simd_quatf(angle:lift * effort * 0.92,axis:[1,0,0])
+        gloves[index].orientation = simd_quatf(angle:-effort * 0.52,axis:[1,0,0])
+      }
     }
+    updateGrip()
     if speed > 0 {
       let facing = simd_quatf(angle: atan2(velocity.x, velocity.z), axis: [0,1,0])
       root.setOrientation(simd_slerp(root.orientation(relativeTo: nil), facing, min(1, dt * 14)),

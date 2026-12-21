@@ -524,6 +524,30 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testPlayerSpeedTargets() {
+    let targets = ["sport","compact","offroad"].map { DBJoltWorld.normalSpeed(for:$0) }
+    XCTAssertEqual(targets.reduce(0,+)/3,1.04*0.75,accuracy:0.0001)
+    XCTAssertGreaterThan(targets[0]-targets[1],0.1)
+    XCTAssertGreaterThan(targets[1]-targets[2],0.1)
+    for model in StreetModel.allCases {
+      XCTAssertGreaterThan(model.topSpeed,0)
+      XCTAssertLessThan(model.topSpeed,1)
+    }
+  }
+
+  @MainActor func testDriverRigMovesAndKeepsWeaponInRootSpace() throws {
+    let driver = RallyWalker()
+    let boot = try XCTUnwrap(driver.root.findEntity(named:"BootR"))
+    XCTAssertEqual(boot.parent?.name,"ThighR")
+    XCTAssertTrue(driver.handAnchor.parent === driver.root)
+    let grip = driver.handAnchor.position
+    for _ in 0..<12 { driver.animate(dt:1.0/60,velocity:[0,0,0.030]) }
+    XCTAssertGreaterThan(simd_distance(grip,driver.handAnchor.position),0.00001)
+    driver.animate(dt:1.0/60,velocity:.zero)
+    XCTAssertLessThan(simd_distance(grip,driver.handAnchor.position),0.00001)
+    driver.stop()
+  }
+
   func testBoostChangesEngineLimitAndRestoresItForEachVehicle() throws {
     let world = DBJoltWorld()
     for profile in ["compact","sport","offroad","sedan","pickup","convertible"] {
@@ -539,7 +563,7 @@ class RunnerTests: XCTestCase {
   }
 
   @MainActor func testBundledArtLoadsWithPositiveBounds() throws {
-    for name in ["compact","sport","offroad","RallyPilot","Shop0","Shop1","Shop2","Shop3","Shop4","DistantFacade","Item0","Item1","Item2","Item3","Item4"] {
+    for name in ["compact","sport","offroad","RallyPilot","SunsetDriver","Shop0","Shop1","Shop2","Shop3","Shop4","DistantFacade","Item0","Item1","Item2","Item3","Item4"] {
       let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "RallyAssets"))
       let entity = try Entity.load(contentsOf: url)
       XCTAssertGreaterThan(entity.visualBounds(relativeTo: entity).extents.y, 0, name)
@@ -951,11 +975,12 @@ class RunnerTests: XCTestCase {
 
   func testWalkerUsesCameraAxesAndDoorSide() {
     let forward = RallyWalking.velocity(input: [0,-1], cameraRight: [0,0,1])
-    XCTAssertEqual(forward.x, 0.026, accuracy: 0.0001)
+    XCTAssertEqual(forward.x, 0.030, accuracy: 0.0001)
     XCTAssertEqual(forward.y, 0)
     let diagonal = RallyWalking.velocity(input: [1,1], cameraRight: [1,0,0])
-    XCTAssertEqual(simd_length(diagonal), 0.026, accuracy: 0.0001)
+    XCTAssertEqual(simd_length(diagonal), 0.030, accuracy: 0.0001)
     XCTAssertEqual(RallyWalking.velocity(input: .zero, cameraRight: [1,0,0]), .zero)
+    XCTAssertEqual(RallyWalking.velocity(input: [.nan,1], cameraRight: [1,0,0]), .zero)
     XCTAssertTrue(RallyWalking.canEnter(distance: 0.02, localX: -0.023))
     XCTAssertFalse(RallyWalking.canEnter(distance: 0.04, localX: -0.023))
     XCTAssertFalse(RallyWalking.canEnter(distance: 0.02, localX: 0.023))

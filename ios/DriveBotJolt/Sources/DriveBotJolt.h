@@ -50,6 +50,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface DBJoltWorld : NSObject
+/// Normal player speed target in AR metres per second, before NOS.
++ (float)normalSpeedForProfile:(NSString *)profile NS_SWIFT_NAME(normalSpeed(for:));
 - (instancetype)init;
 /// Confirms that the long-lived allocator, factory, jobs and physics system exist.
 - (BOOL)isOperational;

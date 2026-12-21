@@ -1,4 +1,5 @@
 import QuartzCore
+import DriveBotJolt
 import ARKit
 import RealityKit
 
@@ -8,7 +9,7 @@ enum StreetModel: String, CaseIterable {
     switch self { case .convertible: return "Marina Cabrio"; case .pickup: return "Bay Pickup"; case .sedan: return "Ocean Sedan" }
   }
   var length: Float { self == .pickup ? 0.043 : self == .sedan ? 0.039 : 0.035 }
-  var topSpeed: Float { self == .pickup ? 0.86 : self == .sedan ? 0.97 : 1.18 }
+  var topSpeed: Float { DBJoltWorld.normalSpeed(for:rawValue) }
   var cruise: Float { self == .pickup ? 0.032 : self == .sedan ? 0.039 : 0.048 }
   var half: SIMD3<Float> { [length * 0.24,0.008,length / 2] }
 }

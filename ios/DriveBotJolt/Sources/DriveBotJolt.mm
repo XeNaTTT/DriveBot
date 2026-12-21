@@ -150,17 +150,19 @@ static void SetError(NSError **error, NSInteger code, NSString *message) {
 }
 struct Profile {
   float mass, torque, steer, clearance, suspension, frequency, damping;
+  float pace, launchSeconds; // unscaled m/s and full-throttle rise time
+  float normalSpeed() const { return .75f * pace; }
 };
 static Profile ProfileNamed(NSString *name) {
   // SI values for a 50 mm car. Suspension retains millimetres of travel so it
   // stays above Jolt's numerical tolerances rather than being visually scaled
   // from the former 300 mm setup.
-  if ([name isEqualToString:@"convertible"]) return {.054f, .0086f, 34, .0014f,.0047f,5.1f,.78f};
-  if ([name isEqualToString:@"sedan"]) return {.066f,.0077f,30,.0015f,.0050f,4.8f,.76f};
-  if ([name isEqualToString:@"pickup"]) return {.090f,.0081f,26,.0020f,.0060f,4.3f,.75f};
-  if ([name isEqualToString:@"sport"]) return {.075f, .009f, 30, .0015f, .0050f, 5.0f, .78f};
-  if ([name isEqualToString:@"offroad"]) return {.095f, .008f, 26, .0020f, .0065f, 4.2f, .75f};
-  return {.085f, .0085f, 28, .0018f, .0055f, 4.6f, .76f};
+  if ([name isEqualToString:@"convertible"]) return {.054f, .0086f, 34, .0014f,.0047f,5.1f,.78f,1.18f,.18f};
+  if ([name isEqualToString:@"sedan"]) return {.066f,.0077f,30,.0015f,.0050f,4.8f,.76f,.97f,.38f};
+  if ([name isEqualToString:@"pickup"]) return {.090f,.0081f,26,.0020f,.0060f,4.3f,.75f,.86f,.62f};
+  if ([name isEqualToString:@"sport"]) return {.075f, .009f, 30, .0015f, .0050f, 5.0f, .78f,1.20f,.46f};
+  if ([name isEqualToString:@"offroad"]) return {.095f, .008f, 26, .0020f, .0065f, 4.2f, .75f,.88f,.76f};
+  return {.085f, .0085f, 28, .0018f, .0055f, 4.6f, .76f,1.04f,.24f};
 }
 static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float heading, NSString *name,
                               BodyID &_car, Ref<VehicleConstraint> &_vehicle, NSError **error, bool player = false) {
@@ -308,7 +310,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   RallyTires::ServiceBrake _serviceBrake;
   double _accumulator;
   BOOL _paused;
-  float _baseTorque, _vehicleMass, _baseFinalDrive, _boostSpeedLimit, _streetSpeedLimit;
+  float _baseTorque, _vehicleMass, _baseFinalDrive, _normalSpeedLimit;
+  float _launchSeconds, _driveDemand;
   BOOL _boostEnabled;
   BOOL _wingsInstalled;
   ChassisImpacts _impacts;
@@ -366,6 +369,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   delete _physics; delete _jobs; delete _temp;
   delete _objectBroad; delete _pairs; delete _broad;
 }
++ (float)normalSpeedForProfile:(NSString *)profile {
+  return ProfileNamed(profile).normalSpeed();
+}
 - (BOOL)isReady { return _vehicle != nullptr && !_car.IsInvalid(); }
 - (BOOL)isOperational {
   return Factory::sInstance != nullptr && _temp != nullptr && _jobs != nullptr &&
@@ -374,6 +380,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
 }
 - (void)removeVehicle {
   _serviceBrake = {};
+  _driveDemand = 0;
   _paused = YES;
   [self setThrottle:0 brake:0 steering:0];
   if (!_vehicle) return;
@@ -410,13 +417,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   const Profile profile = ProfileNamed(name);
   auto *controller = static_cast<WheeledVehicleController *>(_vehicle->GetController());
   _baseFinalDrive = controller->GetDifferentials()[0].mDifferentialRatio;
-  // Steady level-floor speeds measured for these 50 mm profiles in pinned Jolt.
-  const float cruiseSpeed = [name isEqualToString:@"convertible"] ? 1.18f :
-                            [name isEqualToString:@"pickup"] ? .86f :
-                            [name isEqualToString:@"sedan"] ? .97f : [name isEqualToString:@"sport"] ? 1.05f :
-                            [name isEqualToString:@"offroad"] ? 1.03f : 1.04f;
-  _boostSpeedLimit = 1.5f * cruiseSpeed;
-  _streetSpeedLimit = [name isEqualToString:@"convertible"] || [name isEqualToString:@"pickup"] || [name isEqualToString:@"sedan"] ? cruiseSpeed : 0.f;
+  _normalSpeedLimit = profile.normalSpeed();
+  _launchSeconds = profile.launchSeconds;
+  _driveDemand = 0;
   _boostEnabled = NO;
   _vehicleMass = profile.mass;
   _wingsInstalled = NO;
@@ -443,7 +446,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
 }
 - (void)setPaused:(BOOL)paused {
   _paused = paused;
-  if (paused) { _serviceBrake = {}; _accumulator = 0; [self setThrottle:0 brake:0 steering:0]; }
+  if (paused) { _driveDemand = 0; _serviceBrake = {}; _accumulator = 0; [self setThrottle:0 brake:0 steering:0]; }
 }
 - (void)replaceStaticMesh:(NSUUID *)identifier vertices:(NSData *)vertexData
                   indices:(NSData *)indexData {
@@ -649,10 +652,16 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       const float speed = linear.Length();
       const float steeringLimit = std::max(.45f, 1.f - speed / 2.f);
       float drive = _throttle;
-      if ((_boostEnabled || _streetSpeedLimit > 0.f) && drive > 0) {
-        const Vec3 v = _physics->GetBodyInterface().GetLinearVelocity(_car);
-        const float limit = _boostEnabled ? _boostSpeedLimit : _streetSpeedLimit;
-        drive *= std::clamp((limit - std::hypot(v.GetX(), v.GetZ())) / .015f, 0.f, 1.f);
+      // Slew positive pedal demand at the fixed solver rate. Release, braking
+      // and reversing stay immediate. Never clamp the chassis velocity on impact.
+      if (drive > 0) {
+        const float rise = (_boostEnabled ? 2.f : 1.f) * float(timeStep) / _launchSeconds;
+        _driveDemand = std::min(drive, _driveDemand + rise);
+        const float limit = _normalSpeedLimit * (_boostEnabled ? 1.5f : 1.f);
+        const float remaining = limit - std::hypot(linear.GetX(), linear.GetZ());
+        drive = _driveDemand * std::clamp(remaining / .04f, 0.f, 1.f);
+      } else {
+        _driveDemand = 0;
       }
       const float brake = _serviceBrake.step(_brake, _throttle, (float)timeStep);
       const RVec3 before = bodyInterface.GetPosition(_car);
