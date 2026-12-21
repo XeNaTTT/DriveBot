@@ -5,6 +5,41 @@ The race screen is a native iOS island embedded in Flutter as
 rendering and every fixed physics step remain on iOS; no per-frame transforms
 cross a Flutter channel.
 
+### Vehicle selection, pace and driver
+
+The three selection cards use the full inner rectangle for the cropped artwork.
+A bottom gradient keeps the overlaid name readable without changing hit targets.
+
+Player profiles set a level-floor target and the time for a full pedal press
+to reach maximum demand. These are tuning parameters, not measured lap results.
+The previous camper mean was 1.04 m/s. The new mean is 0.78 m/s (75%).
+The solver tapers forward demand over the last 0.04 m/s at 60 Hz. Collisions,
+slopes, reverse and airborne velocity remain governed by Jolt. NOS raises the
+target by 50% and doubles the rate of pedal response. AI keeps its own pacing.
+
+| Vehicle | Normal m/s | NOS m/s | Pedal rise s |
+| --- | ---: | ---: | ---: |
+| Family Cruiser | 0.900 | 1.350 | 0.46 |
+| Urban Camper | 0.780 | 1.170 | 0.24 |
+| Expedition Beast | 0.660 | 0.990 | 0.76 |
+| Marina Cabrio | 0.885 | 1.3275 | 0.18 |
+| Ocean Sedan | 0.7275 | 1.09125 | 0.38 |
+| Bay Pickup | 0.645 | 0.9675 | 0.62 |
+
+Rebuild the nine-mesh driver with `python ios/scripts/build_rally_driver.py OUTPUT_DIRECTORY`
+using the same Sculta, USD and Pillow environment as the building assets. The
+template is cloned per walker. Hips, knees, shoulders and elbows use authored
+pivots. The grip stays in root space so equipment keeps its size. Pedestrians and displaced NPCs use the lighter StreetDriver template. The previous
+pilot is loaded only on fallback. Walk speed is 0.030 m/s, sprint is 1.85×.
+
+Before release, run RunnerTests and the device protocol in
+[CoreRE investigation](corere-20261220102224.md). Measure time to 0.4 m/s and
+steady speed for each model on the same flat floor with and without NOS. Check
+braking, re-entry, equipment alignment, a long sprint and repeated takeovers.
+Verify crash recovery and memory over the full 60-minute run.
+
+### Dashboard
+
 The native HUD uses a 112-point circular speedometer while driving. Its arc
 covers 0–7 km/h including NOS. The numeric readout continues above that range.
 The bar fills with accumulated damage and changes color above 30% and 70%,
@@ -333,3 +368,11 @@ TestFlight 1.1.1 (20261126191026), incident 640D5695-3F4E-4301-BB9D-CA00D0B94718
 RallyPhysicsSystem.cpp builds the same pinned PhysicsSystem using Jolt's direct body-bounds broad phase. The pod excludes the original PhysicsSystem translation unit to compile it exactly once. This removes the failing tree maintenance path while retaining wheel casts, contacts, constraints and debug assertions. Direct queries scan the registered bodies. The race streams up to 48 reconstructed mesh anchors within three metres of the current car, prioritizes nearby anchors and holds at most two mesh jobs through collider installation. An independent Windows test with the same PhysicsSystem translation unit completed 1,200 simulation steps and 19,200 collider replacements, then exercised acceleration, braking and reverse. Recheck CPU time and wheel contact on device under sustained AR mesh updates. [Pinned Jolt tree validation](https://github.com/jrouwe/JoltPhysics/blob/e77f175595e64cb44218cc9d9d56fc365ad0e36a/Jolt/Physics/Collision/BroadPhase/QuadTree.cpp#L1591-L1597)
 
 The placement path also keeps an incomplete-stage marker until the first successful driving step. After an interrupted attempt **Diagnose kopieren** includes that marker and build information. An incomplete marker may also result from closing the app. The earlier packed AR mesh reader fix remains in place.
+
+### Room sweep and race start
+
+Before placement, the guide samples the camera at roughly 8 Hz. Aim level, turn 35° left, then sweep slowly to 35° right. Each of eight headings needs 0.6 s of tracked observations with reconstruction evidence. On LiDAR this is a nonempty mesh anchor in the viewing direction (a coverage estimate, not a measured percentage). Without reconstruction the guide uses planes or world mapping. Tracking loss cancels partial dwell. Completed headings survive a pause, a fresh AR session starts empty. The stable floor check follows the sweep.
+
+At green all four drivers release the grid brake when their path is clear. Two parallel launch lanes lead into normal route planning after 7.5 cm past the start origin. Local floor support follows small AR height corrections, while checking flatness and nearby obstacles. A missing distant route allows at most a verified 9 cm local target at a time. In the persistent race log compare routes, clear lanes, gas, moving vehicles and returned poses to distinguish planning, propulsion and rendering problems.
+
+Device check: start facing the floor, then pan quickly, pause tracking and complete a slow sweep. Verify placement stays locked until coverage and stable ground. Race twice with the player stationary at green and check all four opponents leave, negotiate the first gate and stop for actual obstacles. Repeat after rescanning, with and without LiDAR.

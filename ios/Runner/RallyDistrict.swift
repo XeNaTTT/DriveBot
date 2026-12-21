@@ -16,12 +16,11 @@ final class RallyDistrict {
   private struct LotRender {
     let parent: Entity
     let center: SIMD3<Float>
-    let style, district, kind: Int
+    let district, kind, floors, slot: Int
     var front: Entity?
     var stage: Entity?
     let facadeBounds: BoundingBox
     let entryZ: Float
-    let collisionBoxes: Range<Int>
     let colliderID: UUID
     var resident = true
     var silhouette: Entity? = nil
@@ -102,7 +101,7 @@ final class RallyDistrict {
     scenery.removeAll()
     nextSample = 0
     scanCursor = 0
-    builtCounts.removeAll()
+    planCursor = 0
     for actor in traffic { actor.walker?.stop() }
     for anchor in anchors { coordinator.remove(anchor) }
     anchors.removeAll()
@@ -193,10 +192,11 @@ final class RallyDistrict {
 
   func updateScenery(camera: SIMD3<Float>, time: TimeInterval) {
     for i in scenery.indices {
+      guard !destroyed.contains(i) else { continue }
       let lot = scenery[i], distance = simd_distance(camera,lot.center)
       let detailedRange: Float = time < pressureUntil ? 1.2 : 3.0
       let unloadRange: Float = time < pressureUntil ? 1.8 : 4.0
-      if !destroyed.contains(lot.collisionBoxes.upperBound-2) && lot.front == nil && distance >= detailedRange && distance < unloadRange && lot.silhouette == nil {
+      if lot.front == nil && distance >= detailedRange && distance < unloadRange && lot.silhouette == nil {
         let shell = facade(size:lot.facadeBounds.extents)
         shell.position = lot.facadeBounds.center
         lot.parent.addChild(shell)
@@ -214,14 +214,13 @@ final class RallyDistrict {
       } else if distance < (time < pressureUntil ? 0.85 : 2.6), lot.front == nil {
         coordinator.remove(lot.silhouette)
         scenery[i].silhouette = nil
-        let model = rewards[i].map { storefront($0) } ?? residence(floors:floorsForLot(lot.kind),kind:lot.kind)
+        let model = rewards[i].map { storefront($0) } ?? residence(floors:lot.floors,kind:lot.kind)
         lot.parent.addChild(model)
         scenery[i].front = model
         details[i].parts = facadeDetails(in:model)
         details[i].visible = true
-        scenery[i].stage = buildBlock(lot.style,district:lot.district,kind:lot.kind,center:lot.center,
-          anchor:lot.parent,front:model,lotIndex:i,firstLoad:false)
-        hideRuins(i)
+        scenery[i].stage = streetscape(parent:lot.parent,slot:lot.slot,district:lot.district,
+                                       kind:lot.kind,item:rewards[i],facade:lot.entryZ)
         coordinator.fade(lot.parent)
         break
       }
@@ -285,14 +284,16 @@ final class RallyDistrict {
   func rocketTarget(origin: SIMD3<Float>, direction: SIMD3<Float>, range: Float) -> (Int?,Float) {
     var best: (Int?,Float) = (nil,range)
     for index in originalBoxes.indices where !destroyed.contains(index) {
-      let box = originalBoxes[index]
+      let lot = scenery[index], box = lot.facadeBounds
+      let localOrigin = lot.parent.convert(position:origin,from:nil)
+      let localDirection = lot.parent.convert(direction:direction,from:nil)
       var near: Float = 0, far = best.1
       for axis in 0..<3 {
-        let v = direction[axis]
+        let v = localDirection[axis]
         if abs(v) < 0.00001 {
-          if origin[axis] < box.min[axis] || origin[axis] > box.max[axis] { far = -1; break }
+          if localOrigin[axis] < box.min[axis] || localOrigin[axis] > box.max[axis] { far = -1; break }
         } else {
-          let a = (box.min[axis]-origin[axis])/v, b = (box.max[axis]-origin[axis])/v
+          let a = (box.min[axis]-localOrigin[axis])/v, b = (box.max[axis]-localOrigin[axis])/v
           near = max(near,min(a,b))
           far = min(far,max(a,b))
         }
@@ -303,40 +304,16 @@ final class RallyDistrict {
   }
 
   func contactBox(collider: UUID, point: SIMD3<Float>) -> Int? {
-    guard let lot = scenery.first(where:{ $0.colliderID == collider }) else { return nil }
-    func distance(_ index: Int) -> Float {
-      let box = originalBoxes[index]
-      return simd_distance(point,simd_clamp(point,box.min,box.max))
-    }
-    guard let hit = lot.collisionBoxes.filter({ !destroyed.contains($0) }).min(by:{ distance($0)<distance($1) }),
-          distance(hit) < 0.004 else { return nil }
-    return hit
-  }
-
-  private func hideRuins(_ i: Int) {
-    let lot = scenery[i], rear = lot.collisionBoxes.upperBound-1
-    if destroyed.contains(rear) {
-      coordinator.remove(lot.stage?.findEntity(named:"Rear building"))
-      for sign in Array(lot.stage?.children.map { $0 } ?? []) where sign.name == "Rear sign" {
-        coordinator.remove(sign)
-      }
-    }
-    if destroyed.contains(rear-1) {
-      coordinator.remove(lot.front)
-      coordinator.remove(lot.silhouette)
-      scenery[i].silhouette = nil
-      scenery[i].front = Entity()
-      coordinator.remove(lot.parent.findEntity(named:"Entrance light"))
-      details[i].parts.removeAll()
-    }
+    guard let index = scenery.firstIndex(where:{ $0.colliderID == collider }),
+          !destroyed.contains(index) else { return nil }
+    let box = originalBoxes[index]
+    return simd_distance(point,simd_clamp(point,box.min,box.max)) < 0.004 ? index : nil
   }
 
   func demolish(_ index: Int, at point: SIMD3<Float>, stage: Entity, effects: RallyDestruction,
-                install: (UUID,[SIMD3<Float>],[UInt32])->Void, unload: (UUID)->Void) -> Bool {
-    guard !destroyed.contains(index), let i = scenery.firstIndex(where:{ $0.collisionBoxes.contains(index) }) else { return false }
-    let lot = scenery[i], rear = lot.collisionBoxes.upperBound-1
-    guard index == rear || (index == rear-1 && rewards[i] == nil) else { return false }
-    let floors = index == rear ? rearFloors(lot.kind,i) : floorsForLot(lot.kind)
+                unload: (UUID)->Void) -> Bool {
+    guard scenery.indices.contains(index), !destroyed.contains(index), rewards[index] == nil else { return false }
+    let lot = scenery[index], floors = lot.floors
     let name = "House_\(Self.houseStyles[lot.kind])_\(floors)_fractured"
     guard let url = Bundle.main.url(forResource:name,withExtension:"usdz",subdirectory:"RallyAssets"),
           let pieces = try? Entity.load(contentsOf:url) else { return false }
@@ -344,22 +321,20 @@ final class RallyDistrict {
     let parts = (0..<12).compactMap { pieces.findEntity(named:String(format:"Shard%02d",$0)) }
     guard parts.count == 12 else { return false }
     lot.parent.addChild(pieces)
-    if index == rear {
-      pieces.position = [0,0,-0.073]
-      pieces.scale = rearScale(lot.kind,lot.center)
-    }
     for part in parts { effects.eject(part,from:point,stage:stage) }
     pieces.removeFromParent()
     destroyed.insert(index)
     publishBuildings()
-    hideRuins(i)
+    coordinator.remove(lot.front)
+    coordinator.remove(lot.silhouette)
+    coordinator.remove(lot.stage)
+    scenery[index].front = nil
+    scenery[index].silhouette = nil
+    scenery[index].stage = nil
+    details[index].parts.removeAll()
     if lot.resident {
-      if lot.collisionBoxes.allSatisfy({ destroyed.contains($0) }) {
-        scenery[i].resident = false
-        unload(lot.colliderID)
-      } else {
-        installBoxes(lot.collisionBoxes,id:lot.colliderID,install:install)
-      }
+      scenery[index].resident = false
+      unload(lot.colliderID)
     }
     return true
   }
@@ -382,7 +357,8 @@ final class RallyDistrict {
 
   private(set) var map = RallyFloorMap()
   private var neighborhoods: [RallyNeighborhood] = []
-  private var builtCounts: [Int:Int] = [:]
+  private var planCursor = 0
+  private static let shops: [RallyItem] = [.nos,.wings,.rocket,.sword,.blaster]
   private var nextSample: Double = 0
   private var scanCursor = 0
   private var shopTemplates: [Int:Entity] = [:]
@@ -415,13 +391,9 @@ final class RallyDistrict {
   }
   private var lastFloor: Float = 0
   var scanSummary: String {
-    let rendered = scenery.reduce(0) { count,lot in
-      let front = lot.front?.scene != nil ? 1 : 0
-      let rear = lot.stage?.findEntity(named:"Rear building")?.scene != nil ? 1 : 0
-      return count+front+rear
-    }
+    let rendered = scenery.filter { $0.front?.scene != nil || $0.silhouette?.scene != nil }.count
     return String(format:"Boden %.2f m² · stabil %.2f m²", Float(map.observedCount+blockedCells.count)*0.0064,Float(map.stableCount)*0.0064)
-      + "\nViertel \(neighborhoods.count) · Häuser \(scenery.count * 2) · sichtbar \(rendered)"
+      + "\nViertel \(neighborhoods.count) · Häuser \(scenery.count - destroyed.count) · sichtbar \(rendered)"
       + "\nShopmodelle \(shopTemplates.count)"
       + "\nHinderniszellen \(blockedCells.count) · Kandidaten \(candidateCount)"
       + "\n" + rejection
@@ -436,7 +408,8 @@ final class RallyDistrict {
     guard time >= pressureUntil, RallyIsolation.enabled("city") else { return }
     lastFloor = floorY
     guard time >= nextSample, case .normal = view.session.currentFrame?.camera.trackingState,
-          camera.x.isFinite, camera.z.isFinite, abs(camera.x)<1000, abs(camera.z)<1000, floorY.isFinite else { return }
+          camera.x.isFinite, camera.z.isFinite, abs(camera.x)<1000, abs(camera.z)<1000, floorY.isFinite,
+          simd_length(player).isFinite, simd_length(car).isFinite else { return }
     nextSample = time + 0.045
     var focus = car, sampleY = floorY
     if hypot(car.x-camera.x,car.z-camera.z) > 0.9 {
@@ -460,36 +433,63 @@ final class RallyDistrict {
     }
     guard time-lastAttempt >= 0.42 else { return }
     lastAttempt = time
-    for ordinal in neighborhoods.indices {
-      let district = neighborhoods[ordinal], builtLots = builtCounts[ordinal,default:0]
-      guard builtLots < district.lots.count else { continue }
-      let center = district.lots[builtLots]
-      guard raceReservation?(center) != true, hypot(center.x-camera.x,center.z-camera.z) < 1.3, map.covers(center,radius: 0.095),
-            Self.clearSite(center,player: player,car: car,occupied: fleet.cars.map { $0.position }) else { continue }
-      let item = RallyItem(rawValue: rewards.count)
-      if addLot(center: center,angle: district.angles[builtLots],district: ordinal,kind: district.kind,
-                item: item,in: view,install: install) {
-        rejection = "Gebäude platziert"
-        builtCounts[ordinal] = builtLots+1
-      }
-      return
+    let occupied = fleet.cars.map { $0.position } + traffic.map { $0.entity.position(relativeTo:nil) }
+    func available(_ p: SIMD3<Float>) -> Bool {
+      raceReservation?(p) != true && Self.clearSite(p,player:player,car:car,occupied:occupied)
     }
-    guard neighborhoods.count < 12 else { return }
+    // A passing car can defer one address without blocking the rest of the row.
+    for ordinal in neighborhoods.indices {
+      let street = neighborhoods[ordinal]
+      for i in street.lots.indices where !street.built.contains(i) {
+        let p = street.lots[i]
+        guard hypot(p.x-camera.x,p.z-camera.z) < 1.3, street.supported(i,on:map), available(p) else { continue }
+        let shop = street.isShop(i) && rewards.count < Self.shops.count
+        let item: RallyItem? = shop ? Self.shops[rewards.count] : nil
+        let style = street.style(i)
+        if addLot(center:p,angle:street.angles[i],district:ordinal,kind:style.kind,item:item,
+                  slot:i,floors:style.floors,in:view,install:install) {
+          neighborhoods[ordinal].built.insert(i)
+          if i == 0, let lot = scenery.last {
+            populateStreet(lot.parent,center:p,district:ordinal,avoiding:occupied + [player,car])
+          }
+          rejection = "Gebäude platziert"
+        }
+        return
+      }
+    }
+
+    let remaining = 36 - neighborhoods.reduce(0) { $0 + $1.lots.count }
+    guard neighborhoods.count < 12, remaining >= 3 else { return }
     candidateCount = 0
-    rejection = "Stabiler Boden oder freie Grundstücksfläche fehlt"
-    for offset in Self.offsets {
+    rejection = "Freie Straßenfront wird gesucht"
+    // Rotate the search window. Never scan the full floor or instantiate trial entities.
+    var trials = 0
+    for _ in 0..<18 {
+      let offset = Self.offsets[planCursor]
+      planCursor = (planCursor + 1) % Self.offsets.count
       let cell = origin.offset(offset.x,offset.z)
       guard let y = map.floor(cell) else { continue }
       let p = cell.point(y)
-      guard neighborhoods.allSatisfy({ simd_distance($0.center,p)>0.74 }),
-            map.covers(p,radius: 0.047) else { continue }
+      guard map.covers(p,radius:0.048), available(p) else { continue }
       candidateCount += 1
-      let next = RallyNeighborhood(cell: cell,floor: y,ordinal: neighborhoods.count,compact: !map.covers(p,radius:0.25))
-      guard let lot = next.lots.first, raceReservation?(lot) != true, map.covers(lot,radius:0.095), Self.clearSite(lot,player: player,car: car,occupied: []) else { continue }
-      rejection = "Bauplatz bestätigt"
-      neighborhoods.append(next)
-      RallyLog.record("Viertel \(neighborhoods.count) Typ=\(next.kind) phys_footprintMiB=\(RallyLog.memoryMB)")
-      return
+      let ordinal = neighborhoods.count
+      let preferred = min(remaining,3 + Int((cell.seed >> 6) % 5))
+      let axis = Float.pi/2
+      let toward = (atan2(player.x-p.x,player.z-p.z)/axis).rounded()*axis
+      let tilt = Float(Int(cell.seed % 7)-3)*0.035
+      for count in stride(from:preferred,through:3,by:-1) {
+        for turn: Float in [0,1,-1,2] {
+          guard trials < 40 else { return }
+          trials += 1
+          let next = RallyNeighborhood(cell:cell,floor:y,ordinal:ordinal,count:count,
+                                       heading:toward + turn*axis + tilt)
+          guard next.fits(map:map,existing:neighborhoods,available:available) else { continue }
+          neighborhoods.append(next)
+          rejection = "Straßenzug bestätigt"
+          RallyLog.record("Straße \(ordinal) Häuser=\(count) Typ=\(next.kind) phys_footprintMiB=\(RallyLog.memoryMB)")
+          return
+        }
+      }
     }
   }
 
@@ -524,55 +524,56 @@ final class RallyDistrict {
     return y
   }
 
-  func addLot(center: SIMD3<Float>, angle: Float, district: Int, kind: Int,item: RallyItem?, in view: ARView,
-                      install: (UUID,[SIMD3<Float>],[UInt32])->Void) -> Bool {
-        let index = item?.rawValue ?? 4
-        let model: Entity
-        if let item {
-          model = storefront(item)
-          rewards[anchors.count] = item
-        } else { model = residence(floors:floorsForLot(kind),kind:kind) }
-        let rotation = simd_quatf(angle:angle,axis:[0,1,0])
-        let p = center + rotation.act([0,0.0008,0.016])
-        let anchor = AnchorEntity(world:p)
-        anchor.name = "diag.lot"
-        let lot = Entity()
-        lot.orientation = rotation
-        anchor.addChild(lot)
-        lot.addChild(model)
-        if let item, let display = item.model() {
-          display.name = "collectible"
-          display.position = [0,RallyScale.metres(4.5),0]
-          display.scale *= 1.8
-          lot.addChild(display)
-        }
-        let facade = max(model.visualBounds(relativeTo: lot).max.z, RallyScale.metres(2.75))
-        for (name, z) in [("Rally entry", Float(2.75)), ("Rally exit", Float(4.6))] {
-          let point = Entity()
-          point.name = name
-          point.position.z = facade + RallyScale.metres(z - 2.75)
-          lot.addChild(point)
-        }
-        let marker = ModelEntity(mesh: .generateBox(size: [0.012,0.0004,0.002]),
-                                 materials: [UnlitMaterial(color: .systemTeal)])
-        marker.position = [0,0.0005,facade + RallyScale.metres(0.7)]
-        marker.name = "Entrance light"
-        marker.isEnabled = item != nil
-        lot.addChild(marker)
-        details.append((anchor,facadeDetails(in:model),true))
-        coordinator.mount(anchor,in:view)
-        anchors.append(anchor)
-        let firstBox = originalBoxes.count
-        let stage = buildBlock(index,district:district,kind:kind,center:center,anchor:lot,front:model,
-          lotIndex:anchors.count-1,firstLoad:true)
-        let id = UUID(), range = firstBox..<originalBoxes.count
-        publishBuildings()
-        scenery.append(LotRender(parent:lot,center:center,style:index,district:district,kind:kind,front:model,stage:stage,
-          facadeBounds:model.visualBounds(relativeTo:lot),entryZ:facade,collisionBoxes:range,colliderID:id))
-        coordinator.fade(lot)
-        installBoxes(range,id:id,install:install)
-        RallyLog.record("Grundstück \(anchors.count) Viertel=\(district) NPC=\(fleet.cars.count) phys_footprintMiB=\(RallyLog.memoryMB)")
-        return true
+  func addLot(center: SIMD3<Float>, angle: Float, district: Int, kind: Int, item: RallyItem?,
+              slot: Int = 0, floors: Int? = nil, in view: ARView,
+              install: (UUID,[SIMD3<Float>],[UInt32])->Void) -> Bool {
+    guard Self.houseStyles.indices.contains(kind), district >= 0, simd_length(center).isFinite,
+          angle.isFinite else { return false }
+    let height = floors ?? floorsForLot(kind)
+    let model = item.map { storefront($0) } ?? residence(floors:height,kind:kind)
+    let bounds = model.visualBounds(relativeTo:model)
+    guard simd_length(bounds.extents).isFinite, simd_length(bounds.center).isFinite,
+          bounds.extents.x > 0, bounds.extents.z > 0 else { return false }
+    let id = UUID(), index = anchors.count
+    let anchor = AnchorEntity(world:center + [0,0.0008,0])
+    anchor.name = "diag.lot"
+    let lot = Entity()
+    lot.orientation = simd_quatf(angle:angle,axis:[0,1,0])
+    anchor.addChild(lot)
+    lot.addChild(model)
+    let facade = max(bounds.max.z,RallyScale.metres(2.75))
+    if let item {
+      rewards[index] = item
+      if let display = item.model() {
+        display.name = "collectible"
+        display.position = [0,bounds.max.y + 0.007,0]
+        display.scale *= 1.8
+        lot.addChild(display)
+      }
+      let marker = ModelEntity(mesh:.generateBox(size:[0.012,0.0004,0.002]),
+                               materials:[UnlitMaterial(color:.systemTeal)])
+      marker.position = [0,0.0005,facade + RallyScale.metres(0.7)]
+      marker.name = "Entrance light"
+      lot.addChild(marker)
+    }
+    for (name, depth) in [("Rally entry", Float(0)), ("Rally exit", RallyScale.metres(1.85))] {
+      let point = Entity()
+      point.name = name
+      point.position.z = facade + depth
+      lot.addChild(point)
+    }
+    let stage = streetscape(parent:lot,slot:slot,district:district,kind:kind,item:item,facade:facade)
+    details.append((anchor,facadeDetails(in:model),true))
+    coordinator.mount(anchor,in:view)
+    anchors.append(anchor)
+    originalBoxes.append(model.visualBounds(relativeTo:nil))
+    publishBuildings()
+    scenery.append(LotRender(parent:lot,center:center,district:district,kind:kind,floors:height,slot:slot,
+                             front:model,stage:stage,facadeBounds:bounds,entryZ:facade,colliderID:id))
+    installBox(index,id:id,install:install)
+    coordinator.fade(lot)
+    RallyLog.record("Grundstück \(index) Straße=\(district) Modell=\(model.name) NPC=\(fleet.cars.count) phys_footprintMiB=\(RallyLog.memoryMB)")
+    return true
   }
 
   private func facadeDetails(in model: Entity) -> [Entity] {
@@ -591,32 +592,29 @@ final class RallyDistrict {
     guard !interests.isEmpty else { return }
     for i in scenery.indices {
       let lot = scenery[i]
-      guard lot.collisionBoxes.contains(where:{ !destroyed.contains($0) }) else { continue }
+      guard !destroyed.contains(i) else { continue }
       let range: Float = lot.resident ? 3.8 : 2.8
       let needed = interests.contains { simd_distance_squared($0,lot.center) < range*range }
       guard needed != lot.resident else { continue }
       scenery[i].resident = needed
-      if needed { installBoxes(lot.collisionBoxes,id:lot.colliderID,install:install) }
+      if needed { installBox(i,id:lot.colliderID,install:install) }
       else { unload(lot.colliderID) }
     }
   }
 
-  private func installBoxes(_ range: Range<Int>,id: UUID,install: (UUID,[SIMD3<Float>],[UInt32])->Void) {
-      var vertices: [SIMD3<Float>] = []
-      var indices: [UInt32] = []
-      for index in range where !destroyed.contains(index) {
-        let box = originalBoxes[index]
-        let base = UInt32(vertices.count)
-        for y in [box.min.y,box.max.y] {
-          for z in [box.min.z,box.max.z] {
-            for x in [box.min.x,box.max.x] { vertices.append([x,y,z]) }
-          }
+  private func installBox(_ index: Int,id: UUID,install: (UUID,[SIMD3<Float>],[UInt32])->Void) {
+    // Keep broad-phase bounds for navigation, but rotate the actual collider with the facade.
+    let lot = scenery[index], box = lot.facadeBounds
+    var vertices: [SIMD3<Float>] = []
+    for y in [box.min.y,box.max.y] {
+      for z in [box.min.z,box.max.z] {
+        for x in [box.min.x,box.max.x] {
+          vertices.append(lot.parent.convert(position:[x,y,z],to:nil))
         }
-        let faces: [UInt32] = [0,1,2,1,3,2,4,6,5,5,6,7,0,4,1,1,4,5,2,3,6,3,7,6,
-                               0,2,4,2,6,4,1,5,3,3,5,7]
-        indices.append(contentsOf: faces.map { base + $0 })
       }
-      if !indices.isEmpty { install(id, vertices, indices) }
+    }
+    install(id,vertices,[0,1,2,1,3,2,4,6,5,5,6,7,0,4,1,1,4,5,2,3,6,3,7,6,
+                         0,2,4,2,6,4,1,5,3,3,5,7])
   }
 
   @discardableResult private func box(_ size: SIMD3<Float>, _ color: UIColor, at point: SIMD3<Float>, in parent: Entity) -> ModelEntity {
@@ -661,129 +659,72 @@ final class RallyDistrict {
     return mesh
   }
 
-  private func rearFloors(_ kind: Int, _ index: Int) -> Int {
-    kind == 1 ? 5 + index%3 : kind == 2 ? 1 + index%2 : 2 + index%3
-  }
-
-  private func rearScale(_ kind: Int, _ center: SIMD3<Float>) -> SIMD3<Float> {
-    let width = 0.88 + Float(RallyCell(center).seed % 23) * 0.01
-    return [width*(kind == 2 ? 1.22 : 1),1,kind == 1 ? 1.27 : 1]
-  }
-
-  private func buildBlock(_ index: Int, district: Int, kind: Int, center: SIMD3<Float>, anchor: Entity,
-                          front: Entity,lotIndex: Int,firstLoad: Bool) -> Entity {
+  private func streetscape(parent:Entity,slot:Int,district:Int,kind:Int,item:RallyItem?,facade:Float) -> Entity {
     let stage = Entity()
-    anchor.addChild(stage)
-    stage.position = [0,-0.0008,-0.016]
-    let rear = residence(floors: rearFloors(kind,lotIndex),kind:kind)
-    let seed = RallyCell(center).seed
-    rear.name = "Rear building"
-    rear.scale = rearScale(kind,center)
-    rear.position = [0,0.0008,-0.057]
-    // Soft, oval landscaped lots leave the surrounding scanned floor open.
-    let green = ModelEntity(mesh:.generateSphere(radius:1),materials:[SimpleMaterial(
-      color: kind == 1 ? .lightGray : UIColor(red:0.32,green:0.53,blue:0.36,alpha:1),isMetallic:false)])
-    green.scale = [kind == 2 ? 0.056 : 0.040,0.00055,0.032]
-    green.position = [0,0.0002,-0.052]
-    stage.addChild(green)
-    stage.addChild(rear)
-    let shops = ["PALM MOTOR WORKS","CORAL CURIOS","TIDE SUPPLY","KEYS AIR","SURF MOTEL"]
-    let venueNames = [["BAY DINER","OCEAN HOTEL"],["TRADE CENTER","GRAND ARCADE","METRO TOWER"],
-      ["PALM VILLA","GARDEN COURT"],["SERVICE BAY","MOTOR CLUB"],["MARKET HALL","CORAL PLAZA"],["CINEMA","SUNSET CLUB"]]
-    let venue = venueNames[kind][(lotIndex + Int(seed % 7)) % venueNames[kind].count]
-    let builtInFacade = front.name.hasPrefix("House_")
-    let rearSignZ = rear.position.z + 0.0186 * rear.scale.z
-    var signs = [(venue,rearSignZ,Float(0.013))]
-    if !builtInFacade {
-      let label = rewards[lotIndex] == .rocket ? "ROCKET CLUB" : shops[index]
-      signs.append((label,0.039,0.027))
-    }
-    for (text, z, y) in signs {
-      let letters = ModelEntity(mesh:signMesh(text,depth:0.012),
-        materials: [UnlitMaterial(color: index.isMultiple(of: 2) ? .cyan : .systemPink)])
-      let width = letters.visualBounds(relativeTo: letters).extents.x
-      letters.scale = SIMD3(repeating: 0.043/max(1,width))
-      letters.position = [-0.0215,y,z+0.001]
-      let backing = box([0.047,0.008,0.002], .darkGray, at: [0,y+0.002,z], in: stage)
-      if z == rearSignZ {
-        letters.name = "Rear sign"
-        backing.name = "Rear sign"
+    parent.addChild(stage)
+    // A flush paver links adjacent frontages without adding physics or covering doors.
+    let paving = UIColor(red:0.80,green:0.73,blue:0.64,alpha:1)
+    if neighborhoods.indices.contains(district), neighborhoods[district].lots.indices.contains(slot) {
+      let corners = neighborhoods[district].paving(slot)
+      if corners.allSatisfy({ simd_length($0) < 0.1 }) {
+        var path = MeshDescriptor(name:"Sidewalk")
+        path.positions = MeshBuffers.Positions(corners)
+        path.primitives = .triangles([0,1,2,2,1,3])
+        if let mesh = try? MeshResource.generate(from:[path]) {
+          stage.addChild(ModelEntity(mesh:mesh,materials:[SimpleMaterial(color:paving,isMetallic:false)]))
+        }
       }
+    }
+    let accent: UIColor = district.isMultiple(of:2) ? .cyan : .systemPink
+    if let item {
+      let shops = ["PALM MOTOR WORKS","CORAL CURIOS","TIDE SUPPLY","KEYS AIR","ROCKET CLUB"]
+      let letters = ModelEntity(mesh:signMesh(shops[item.rawValue],depth:0.012),
+                                materials:[UnlitMaterial(color:accent)])
+      let width = letters.visualBounds(relativeTo:letters).extents.x
+      letters.scale = SIMD3(repeating:0.043/max(1,width))
+      letters.position = [-0.0215,0.024,facade+0.002]
+      box([0.047,0.008,0.002],.darkGray,at:[0,0.026,facade+0.0005],in:stage)
       stage.addChild(letters)
     }
-    // Facade elements sit on either side of the existing +Z entrance.
-    let coral = UIColor(red: 0.89,green: 0.46,blue: 0.43,alpha: 1)
-    let cream = UIColor(red: 0.98,green: 0.93,blue: 0.81,alpha: 1)
-    let frontage: [UIColor] = [cream,coral,.darkGray,.lightGray,.systemTeal]
-    if index == 0 || index == 3 {
-      let bayX: Float = -0.048
-      for x: Float in [-0.014,0.014] {
-        for z: Float in [-0.023,0.023] {
-          let post = SIMD3<Float>(bayX+x,0.015,z)
-          box([0.0015,0.029,0.0015], cream, at: post, in: stage)
-          let half = SIMD3<Float>(0.00075,0.0145,0.00075)
-          if firstLoad {
-            let world = center + anchor.orientation.act(post)
-            originalBoxes.append(BoundingBox(min:world-half,max:world+half))
-          }
-        }
-      }
-      box([0.032,0.002,0.052], frontage[index], at: [bayX,0.031,0], in: stage)
+    if slot == 0 {
+      box([0.001,0.019,0.001],.lightGray,at:[-0.041,0.010,0.035],in:stage)
+      box([0.023,0.005,0.001],.systemGreen,at:[-0.041,0.019,0.035],in:stage)
+      let name = RallyNeighborhood.names[district % RallyNeighborhood.names.count]
+      let sign = ModelEntity(mesh:signMesh(name.uppercased(),depth:0.01),materials:[UnlitMaterial(color:.white)])
+      sign.scale = SIMD3(repeating:0.021/max(1,sign.visualBounds(relativeTo:sign).extents.x))
+      sign.position = [-0.0515,0.018,0.0356]
+      stage.addChild(sign)
     }
-    if kind == 2 && index == 0 {
-      for x: Float in [-0.016,0.016] {
-        box([0.004,0.014,0.004], cream, at: [x,0.008,-0.010], in: stage)
-        box([0.007,0.007,0.005], coral, at: [x,0.006,-0.010], in: stage)
-      }
-      box([0.045,0.002,0.012], cream, at: [0,0.016,-0.010], in: stage)
-    }
-    let streetSign = Entity()
-    streetSign.position = [0.052,0,0.052]
-    stage.addChild(streetSign)
-    box([0.001,0.019,0.001], .lightGray, at: [0,0.010,0], in: streetSign)
-    box([0.014,0.004,0.0008], .systemGreen, at: [0,0.019,0], in: streetSign)
-    let streetName = ModelEntity(mesh:signMesh(RallyNeighborhood.names[kind].uppercased(),depth:0.01), materials: [UnlitMaterial(color: .white)])
-    streetName.scale = SIMD3(repeating: 0.012/max(1,streetName.visualBounds(relativeTo: streetName).extents.x))
-    streetName.position = [-0.006,0.018,0.00045]
-    streetSign.addChild(streetName)
-    for side: Float in [-1,1] {
-      let x = side * 0.045
-      box([0.016,0.001,0.017], .systemGreen, at: [x,0.001,-0.040], in: stage)
-      box([0.002,0.029,0.002], .brown, at: [x,0.015,-0.04], in: stage)
+    // Shared street furniture occupies the gaps between lots, away from doors.
+    if (slot+district).isMultiple(of:3) || kind == 2 {
+      box([0.012,0.001,0.015],.systemGreen,at:[0.041,0.0001,0.014],in:stage)
+      box([0.002,0.029,0.002],.brown,at:[0.041,0.015,0.014],in:stage)
       if let crown = palmCrown?.clone(recursive:true) {
-        crown.position = [x,0.029,-0.04]
+        crown.position = [0.041,0.029,0.014]
         stage.addChild(crown)
-      } else {
-        for n in 0..<8 {
-          let angle = Float(n) * .pi / 4
-          let frond = ModelEntity(mesh: .generateSphere(radius: 0.009), materials: [SimpleMaterial(color: .systemGreen,isMetallic: false)])
-          frond.scale = [0.25,0.10,1]
-          frond.position = [x+sin(angle)*0.006,0.029,-0.04+cos(angle)*0.006]
-          frond.orientation = simd_quatf(angle: angle, axis: [0,1,0]) * simd_quatf(angle: 0.25, axis: [1,0,0])
-          stage.addChild(frond)
-        }
       }
-      box([0.001,0.029,0.001], .darkGray, at: [side*0.059,0.015,0.048], in: stage)
-      box([0.005,0.002,0.002], .white, at: [side*0.059,0.030,0.048], in: stage)
-    }
-    guard firstLoad else { return stage }
-    let actors = Entity()
-    anchor.addChild(actors)
-    actors.position = stage.position
-    for building in [front, rear] {
-      originalBoxes.append(building.visualBounds(relativeTo:nil))
-    }
-
-    let population = district == 1 && builtCounts[district,default:0] == 0 ? 2 : 1
-    fleet.spawn(tile:actors,block:district,count:population,center:center,orientation:anchor.orientation) { p in
-      self.clearForTraffic(p,radius:0.023) && !self.fleet.cars.contains { simd_distance(p,$0.position)<0.055 }
-    }
-    for slot in 0..<(anchors.count <= 6 ? 1 : 0) {
-      let walker = RallyWalker()
-      actors.addChild(walker.root)
-      traffic.append((walker.root,walker,[0,0.0008,0],Float(slot)*0.224,0.056,UUID(),[0.0025,0.007,0.0025]))
+    } else if slot.isMultiple(of:2) {
+      box([0.001,0.029,0.001],.darkGray,at:[0.041,0.015,0.026],in:stage)
+      box([0.005,0.002,0.002],.white,at:[0.041,0.030,0.026],in:stage)
     }
     return stage
+  }
+
+  private func populateStreet(_ lot:Entity,center:SIMD3<Float>,district:Int,avoiding:[SIMD3<Float>]) {
+    let road = center + lot.orientation.act([0,0,0.116])
+    guard !avoiding.contains(where:{ simd_distance($0,road) < 0.11 }),
+          clearForTraffic(road,radius:0.036) else { return }
+    let actors = Entity()
+    lot.addChild(actors)
+    actors.position = [0,-0.0008,0.116]
+    fleet.spawn(tile:actors,block:district,count:1,center:road,orientation:lot.orientation) { p in
+      self.clearForTraffic(p,radius:0.023) && !self.fleet.cars.contains { simd_distance(p,$0.position)<0.055 }
+    }
+    guard traffic.count < 6 else { return }
+    let walker = RallyWalker(background:true)
+    actors.addChild(walker.root)
+    walker.root.position = [-0.032,0,-0.032]
+    traffic.append((walker.root,walker,[0,0,0],0,0.032,UUID(),[0.0025,0.007,0.0025]))
   }
 
   static func canReach(_ p: SIMD3<Float>, item: SIMD3<Float>) -> Bool {
@@ -855,12 +796,11 @@ final class RallyDistrict {
       guard p.x > box.min.x-0.002, p.x < box.max.x+0.002,
             p.z > box.min.z-0.002, p.z < box.max.z+0.002 else { continue }
       // A rotated shop's world-aligned box can extend beyond its door.
-      if let lot = scenery.first(where:{ $0.collisionBoxes.upperBound-2 == index }) {
-        let local = lot.parent.convert(position:p,from:nil)
-        let bounds = lot.facadeBounds
-        if local.z >= bounds.max.z+0.002 || local.z <= bounds.min.z-0.002 ||
-           local.x >= bounds.max.x+0.002 || local.x <= bounds.min.x-0.002 { continue }
-      }
+      let lot = scenery[index]
+      let local = lot.parent.convert(position:p,from:nil)
+      let bounds = lot.facadeBounds
+      if local.z >= bounds.max.z+0.002 || local.z <= bounds.min.z-0.002 ||
+         local.x >= bounds.max.x+0.002 || local.x <= bounds.min.x-0.002 { continue }
       return false
     }
     return true

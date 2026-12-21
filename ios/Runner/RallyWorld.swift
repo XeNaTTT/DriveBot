@@ -157,20 +157,84 @@ struct RallyNeighborhood {
   let lots: [SIMD3<Float>]
   let angles: [Float]
   static let names = ["Ocean District","Downtown","Palm Heights","Motor District","Shopping District","Entertainment District"]
-  init(cell: RallyCell, floor: Float, ordinal: Int, compact: Bool = false) {
+  var built = Set<Int>()
+  static let spacing: Float = 0.085
+
+  // Sample an arc at equal frontage intervals. +Z points from the door to the street.
+  init(cell: RallyCell, floor: Float, ordinal: Int, count: Int = 3, heading: Float = 0) {
     self.cell = cell
-    center = cell.point(floor)
-    kind = ordinal < 3 ? ordinal : 3 + Int(cell.seed % 3)
-    let base = Float(cell.seed % 628)/100
-    let n = ordinal == 1 ? 3 : 2
+    let origin = cell.point(floor)
+    center = origin
+    kind = ordinal % Self.names.count
+    let n = min(7,max(3,count))
+    let bend: Float = ordinal % 3 == 1 ? (cell.seed & 1 == 0 ? 0.11 : -0.11) : 0
     var positions: [SIMD3<Float>] = [], headings: [Float] = []
     for i in 0..<n {
-      let a = base + Float(i)*2 * .pi/Float(n) + Float((cell.seed >> (i*4)) % 9)*0.025
-      let r: Float = compact && i == 0 ? 0.094 : 0.19 + Float((cell.seed >> (i*3)) % 5)*0.012
-      positions.append(cell.point(floor) + SIMD3(sin(a)*r,0,cos(a)*r))
-      headings.append(a + .pi)
+      let u = Float(i) - Float(n-1)/2
+      let angle = heading + u*bend
+      let tangent = SIMD3<Float>(cos(heading+u*bend/2),0,-sin(heading+u*bend/2))
+      let distance = bend == 0 ? u : 2*sin(u*bend/2)/bend
+      let setback = Float(Int((cell.seed >> (i*3)) % 5)-2)*0.0015
+      let forward = SIMD3<Float>(sin(angle),0,cos(angle))
+      positions.append(origin + tangent*(distance*Self.spacing) + forward*setback)
+      headings.append(angle)
     }
     lots = positions
     angles = headings
+  }
+
+  func sidewalk(_ i: Int) -> SIMD3<Float> {
+    lots[i] + SIMD3<Float>(sin(angles[i]),0,cos(angles[i]))*0.078
+  }
+
+  // Adjacent lots share the same seam, including on the inside of a bend.
+  func paving(_ i: Int) -> [SIMD3<Float>] {
+    func seam(_ boundary:Int, _ depth:Float) -> SIMD3<Float> {
+      let left = max(0,boundary-1), right = min(lots.count-1,boundary)
+      let yaw = (angles[left]+angles[right])/2
+      let mid = (lots[left]+lots[right])/2
+      let bias: Float = boundary == 0 ? -0.5 : boundary == lots.count ? 0.5 : 0
+      let tangent = SIMD3<Float>(cos(yaw),0,-sin(yaw))
+      return mid + tangent*(bias*Self.spacing) + SIMD3<Float>(sin(yaw)*depth,-0.00025,cos(yaw)*depth)
+    }
+    let inverse = simd_quatf(angle:-angles[i],axis:[0,1,0])
+    let corners = [seam(i,0.013),seam(i,0.048),seam(i+1,0.013),seam(i+1,0.048)]
+    return corners.map { inverse.act($0-lots[i]) }
+  }
+
+  func supported(_ i: Int, on map: RallyFloorMap) -> Bool {
+    map.covers(lots[i],radius:0.048) && map.covers(sidewalk(i),radius:0.035)
+  }
+
+  func isShop(_ i: Int) -> Bool {
+    let first = Int((cell.seed >> 4) % 2)
+    return i == first || (lots.count >= 5 && i == first+3)
+  }
+
+  func style(_ i: Int) -> (kind:Int,floors:Int) {
+    // A repeating local style interspersed with other uses and variable heights.
+    let offset = i.isMultiple(of:2) ? 0 : 1 + (Int(cell.seed % 5) + i/2) % 5
+    let family = (kind + offset) % Self.names.count
+    let variation = Int(cell.seed >> 8) + i/2
+    let height = family == 1 ? 5 + variation%3 : family == 2 ? 1 + variation%2 : 2 + variation%3
+    return (family,height)
+  }
+
+  func fits(map: RallyFloorMap, existing: [RallyNeighborhood],
+            available: (SIMD3<Float>) -> Bool) -> Bool {
+    for i in lots.indices {
+      let p = lots[i]
+      guard supported(i,on:map), available(p) else { return false }
+      let walk = sidewalk(i)
+      for street in existing where simd_distance_squared(street.center,p) < 0.55*0.55 {
+        for j in street.lots.indices {
+          let q = street.lots[j]
+          if simd_distance_squared(p,q) < 0.19*0.19 ||
+             simd_distance_squared(walk,q) < 0.145*0.145 ||
+             simd_distance_squared(street.sidewalk(j),p) < 0.145*0.145 { return false }
+        }
+      }
+    }
+    return true
   }
 }

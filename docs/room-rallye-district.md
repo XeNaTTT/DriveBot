@@ -2,14 +2,39 @@
 
 The Flutter garage embeds a non-AR RealityKit showroom and forwards the selected profile to the race. The race keeps its existing world-coordinate Jolt chassis and independent wheel transforms. The district derives miniature dimensions from a 6.5 m vehicle displayed at 50 mm (1:130). Ocean District, Downtown and Palm Heights appear incrementally on stable, scanned floor. Further exploration can add shopping, entertainment and motor districts. World-space cell coordinates seed each neighborhood's orientation and lot positions. Rectangular bounds from each building supply a static Jolt collision mesh and walking clearance. Reset removes the district and its colliders. Buildings keep their original world-space anchors. Walking, entry, pickup and return transitions run on the native game view. Collected equipment belongs to the current placement and resets with the vehicle.
 
+## Street layout
+
+Each stable row has 3–7 independently anchored addresses. The planner tries
+several directions facing the player, then shorter rows down to three. Every
+third row bends by 0.11 rad per frontage. A seed varies setbacks, shop slots,
+styles and floor counts. Paving meets at shared seams. The real floor remains
+the driving surface. Building slots are 85 mm apart at game scale.
+
+One address owns one building and one oriented Jolt box. The fixed lot index
+also addresses the entrance, reward, collision recipe and demolition state.
+Only residences fracture. Unloading the visuals preserves that state. All 17
+residential variants have matching fracture assets. Up to two nonadjacent shop
+slots per row receive the five unique rewards, starting with NOS, wings and
+the rocket launcher. Subsequent slots become houses.
+
+Planning considers at most 18 cells and 40 candidate rows per 420 ms. The
+session reserves at most 12 streets and 36 addresses. Each address is checked
+again at spawn. Moving traffic, tracking loss, pressure or a new race may
+delay individual addresses. The smallest row needs three supported footprints
+and a clear approach, so a small or fragmented scan can remain empty.
+Check a narrow room, a bend, a race crossing a planned site and a return after
+demolishing a house beside a shop on device.
+
 ## Asset manifest
 
 | Resources under ios/Runner/RallyAssets | Origin and import |
 | --- | --- |
 | compact, sport, offroad USDZ | Project-authored lofted coachwork, enamel and UV liveries. One model-space unit spans the vehicle, including its separate runtime bumpers. Keep four independent wheel pivots. |
+| SunsetDriver.usdz | Original Sculta player with articulated limbs, 11,168 triangles and one palette. |
+| StreetDriver.usdz | Previous 2,260-triangle Sculta suit for pedestrians and displaced NPCs. |
 | RallyPilot.usdz | Adapted CesiumMan skinned mesh and walk cycle, copyright 2017 Cesium, CC BY 4.0. New suit texture and materials replace the original logo. Attribution ships in CREDITS.txt. [Source model](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan) · [License](https://creativecommons.org/licenses/by/4.0/) |
-| Shop0–Shop3 USDZ | Project-authored garage, tech shop, equipment store and hangar. Model metres, Y up, entrances face +Z. Roof and EntryDoor are independently addressable. |
-| Item0–Item3 USDZ | Project-authored pressure vessel, energy blade, pulse emitter and wing module. Model metres, Y up. |
+| Shop0–Shop4 USDZ | Project-authored garage, tech shop, equipment store, hangar and rocket shop. Model metres, Y up, entrances face +Z. Roof and EntryDoor are independently addressable. |
+| Item0–Item4 USDZ | Project-authored pressure vessel, energy blade, pulse emitter, wing module and rocket launcher. Model metres, Y up. |
 | boost, pickup, pulse WAV | Original short synthesized mono cues at 22.05 kHz. |
 
 Export USDZ with embedded textures, metres and Y up in Blender 4.5. Export armatures and animation for the pilot. Add replacements under the existing Xcode folder reference. Verify names, bounds, body orientation and skin animation on import. Building and item visual meshes do not enter Jolt as triangle colliders.
@@ -24,7 +49,7 @@ Export USDZ with embedded textures, metres and Y up in Blender 4.5. Export armat
 - RunnerTests.swift covers asset loading, placement clearance, scale, transport, gear switching, boost and landing. ar_racing_ios_compatibility_test.rb tracks the central scale expression. The original pedal and geodesy cases remain in the full suite.
 - codemagic-testflight.md records baseline and split-workflow timings.
 
-On a physical iPhone verify portrait and landscape gestures, visibility and grounding of every miniature, all four automatic doorway visits, hand alignment during the walk cycle, reflections, sound, scene reconstruction on furniture, relocalization, boost distance, jump and landing, and sustained frame timing. Compare driving without upgrades with the installed reference. Simulator measurements cannot establish physical-device performance or art direction.
+On a physical iPhone verify portrait and landscape gestures, visibility and grounding of every miniature, all five doorway visits, hand alignment during the walk cycle, reflections, sound, scene reconstruction on furniture, relocalization, boost distance, jump and landing, and sustained frame timing. Compare driving without upgrades with the installed reference. Simulator measurements cannot establish physical-device performance or art direction.
 
 The showroom gesture test in test/features/ar_racing/ar_racing_screen_test.dart verifies slow drags in both directions. Offline OpenUSD validation loaded all 12 packages, checked metres and Y-up axes, confirmed embedded PNG liveries on all three coachwork meshes and the pilot, and found 48 skeletal rotation samples. The Windows Flutter suite and Ruby contracts run separately from macOS XCTest and on-device checks.
 
@@ -34,7 +59,7 @@ A level-floor probe using pinned Jolt measured the compact, family and expeditio
 
 The compiled resource remains ios/Runner/RallyAssets/RallyPilot.usdz. The previous package contained 4,672 triangles. The new skinned mesh contains 7,336 (+57.0%), measured from the exported USD face indices. It retains the original rig and 48 rotation samples. New facial contours, ears, eyes, brown ponytail, shaped waist, T-shirt hem, sneaker soles and laces give the pilot a distinct silhouette. The turquoise fabric uses an embedded texture. The jeans, ivory shoes, hair and skin use separate materials. The existing 1.80 m scale reference, AR lighting and walking collision hull remain in use. RightHandGrip tracks the original right wrist and carries the selected item.
 
-Each shop has named Entry and Exit points. In front of the door, within 3.4 full-size metres at 1:130, the walking HUD offers **Betreten**. The pilot approaches, crosses the threshold and disappears. The wait starts on the actual entry frame. After two seconds the pilot walks back out, receives the item once and returns to manual control. The overhead item disappears and the entrance marker turns green. Tracking interruption restores the last safe pre-visit position, visibility and walking mode without granting an item. Reset clears the visit and inventory. The four rewards are NOS, laser sword, virtual rifle and aircraft wings.
+Each shop has named Entry and Exit points. In front of the door, within 3.4 full-size metres at 1:130, the walking HUD offers **Betreten**. The pilot approaches, crosses the threshold and disappears. The wait starts on the actual entry frame. After two seconds the pilot walks back out, receives the item once and returns to manual control. The overhead item disappears and the entrance marker turns green. Tracking interruption restores the last safe pre-visit position, visibility and walking mode without granting an item. Reset clears the visit and inventory. The five shop items are NOS, laser sword, virtual rifle, aircraft wings and rocket launcher.
 
 Local verification included re-import and rendering of the shipped USDZ with Blender, OpenUSD geometry and animation inspection, and Ruby integration checks. Native XCTest adds entrance direction, radius, floor tolerance, waiting, exit position and duplicate reward coverage. The existing RealityKit loading test includes the pilot asset. On an iPhone verify actual skinning and hand alignment, entrance reachability in a furnished room, control recovery after tracking loss, and automatic NOS and wing installation after returning to the camper.
 ## Living district
@@ -51,7 +76,7 @@ AR session callbacks use the main queue. Mesh capture validates CPU-accessible b
 
 ### Session map and streaming
 
-RallyFloorMap accepts an 8 cm cell after two consistent floor observations. Each lot needs a clear footprint. Seeded locations survive streaming, and district centers stay more than 74 cm apart. The real floor connects the buildings. Traffic chooses a free destination, validates a direct corridor or searches adjacent supported cells, and checks the next segment against live geometry, pedestrians and vehicles.
+RallyFloorMap accepts an 8 cm cell after two consistent floor observations. Each lot needs a clear footprint. Seeded locations survive streaming. Frontages of different rows keep at least 19 cm between building centers and preserve the approach to each door. The real floor connects the buildings. Traffic chooses a free destination, validates a direct corridor or searches adjacent supported cells, and checks the next segment against live geometry, pedestrians and vehicles.
 
 The asphalt renderer, lane markings, inter-district graph, queued road generation and Xcode source entry were removed. Scenery beyond 3 m is detached and rebuilt within 2.6 m. Functional anchors persist. In Native Game Core 2.0 lot colliders unload beyond 3.8 m from all gameplay interests and reload within 2.8 m using the same ID and bounds. The existing limits are 16,384 floor cells, 12 neighborhoods, twelve traffic cars and six regular walkers. Four additional Jolt vehicles participate in a race.
 
@@ -63,7 +88,7 @@ The bridge commanded kinematic actors to reach each target in one 1/60 s step. P
 
 The same serialized physics queue handles player and four rival chassis, all constructed by CreateRallyVehicle with four suspension wheels. Native control inputs are checked for finiteness. The bridge reads mesh scalars with alignment-independent copies and rejects incomplete triangles and invalid indices. ARKit mesh decoding continues to consume owned snapshots, with up to two pending jobs. Enabled Jolt assertions log their expression and source location.
 
-RallyDistrict now samples around the placement target or vehicle, then around visible floor while the camera explores farther away. Building starts during aiming on verified floor. The previous quarter-metre clearance radius and simultaneous test of every future lot could suppress the first building indefinitely. Missing shop resources now use a procedural facade while preserving the entrance and reward. The optional scan display reports sampled areas, blocked cells, candidates, lots, attached buildings, loaded shop templates and tracking. Its cell overlay is removed when hidden.
+RallyDistrict now samples around the placement target or vehicle, then around visible floor while the camera explores farther away. Building starts during aiming on verified floor. The planner checks floor coverage for the proposed street before committing its layout. Missing shop resources now use a procedural facade while preserving the entrance and reward. The optional scan display reports sampled areas, blocked cells, candidates, lots, attached buildings, loaded shop templates and tracking. Its cell overlay is removed when hidden.
 
 RallyRace plans a course on a snapshot of supported floor and rechecks the start boxes and gate openings before staging. Stop on the player marker facing its arrow to start the countdown. The four rivals have distinct pacing, braking distances and preferred lines. They aim for free space across the opening, ease their inputs, yield to crossing traffic and check the space behind them before reversing. A round-robin scheduler staggers route and obstacle updates. Jolt supplies all rival movement and rollover recovery.
 
@@ -101,7 +126,7 @@ The native implementation touches DriveBotJolt.h/.mm, ArRacingView.swift, RallyD
 
 The current incidents have no crash log. Inspection found another ARKit consumer in ArKitView that passed Metal buffers to SceneKit and copied face bytes without checking length. It now uses the same validated snapshot as the racing view. Vertices, indices and transform values are decoded from owned bytes. Oversized anchors and degenerate triangles are rejected. Mesh work holds a slot through the serialized Jolt update. Identical mesh snapshots and sub-millimetre changes to floor centers skip collider replacement. Each new lot installs its own bounded collider once. These changes reduce transient allocation and geometry work. CPU time, GPU time and peak resident memory still require device measurement.
 
-Compared with the earlier four-shop implementation, rewards had become dependent on particular districts and lot ordinals. A nearby vehicle could also intercept the interaction. The first four successful lots now supply NOS, sword, blaster and wings. The entrance follows the model facade and the actor position determines proximity. Shop visits take precedence over vehicle takeover and can be repeated. Interruption restores the visible walker at its starting point.
+Compared with the earlier four-shop implementation, rewards had become dependent on particular districts and lot ordinals. A nearby vehicle could also intercept the interaction. Only designated street addresses receive inventory items. The entrance follows the model facade and the actor position determines proximity. Shop visits take precedence over vehicle takeover and can be repeated. Interruption restores the visible walker at its starting point.
 
 Vehicle construction and the four opponents share the Jolt tire impulse callback. At the 50 mm vehicle scale the front steering angle and wheelbase give curvature; squared speed times curvature gives lateral demand. The tire limit uses the suspension impulse, contact friction, longitudinal slip and side slip. The rear tires lose slightly more lateral grip. The compact, family and expedition chassis use vertical center-of-mass offsets of −0.4, +2.5 and −1.8 mm respectively; expedition lateral grip is multiplied by 1.12. The pitch/roll limit is π. A tipped chassis with a supporting static contact can receive roll torque below 0.08 m/s, with steering magnitude at least 0.18 and signed drive magnitude at least 0.10. The torque is damped against roll rate and limited to 0.18 times chassis mass in N·m. Racers select steering and drive for recovery. Grounded upright driving and flight receive no recovery torque.
 
@@ -111,7 +136,7 @@ Files affected include ArKitView, ArRacingView, RallyDistrict, RallyWorld, Rally
 
 Windows checks for this revision: 229 Flutter tests passed. Flutter analysis returned 30 pre-existing deprecation notices. The Ruby suites passed 28 tests and 254 assertions, including compiled indicator and tire/recovery tests. An isolated pinned-Jolt floor probe held an inverted chassis for 120 fixed steps without input and recovered after steering and throttle. This probe does not exercise ARKit or UIKit.
 
-Device acceptance is pending. Drive for at least 30 minutes across multiple rooms, generate multiple districts, repeat all four shop visits, enter and leave vehicles, and take over several NPC cars. Repeat races, compare tight turns with and without NOS, induce side and roof landings, then recover with forward and reverse input. Interrupt tracking during walking, visiting, countdown and racing. Export the report after relaunch and record build number and observed behavior. Native XCTest, Xcode compilation and device measurements require Apple hardware.
+Device acceptance is pending. Drive for at least 30 minutes across multiple rooms, generate multiple districts, repeat all five shop visits, enter and leave vehicles, and take over several NPC cars. Repeat races, compare tight turns with and without NOS, induce side and roof landings, then recover with forward and reverse input. Interrupt tracking during walking, visiting, countdown and racing. Export the report after relaunch and record build number and observed behavior. Native XCTest, Xcode compilation and device measurements require Apple hardware.
 
 ### TestFlight 1.1.1 · Build 20261129072354 · Befund und Abnahme
 
@@ -139,4 +164,4 @@ Bei einem ungültigen Renngegnerzustand enthält die erste fehlerhafte Operation
 2. Mindestens 30 Minuten fahren. Mit Instruments (Allocations, VM Tracker, Metal) Platzierung, weitere Stadtteile, freien Verkehr, Rennstart und Rennende markieren. Nach zehn Rennen und mehrfacher Neuerstellung zu demselben Standort zurückkehren. Footprint, Peak, Entity-Gruppen, Body-/Constraint-Zahlen und verbleibende Meshaufträge vergleichen.
 3. Einzelne und wiederholte Speicherwarnungen auslösen. Bei mehreren geöffneten und geschlossenen Spielansichten Registrierungen, Zustellungen und Freigabe überprüfen. Eine künstliche Warnung prüft den Handler. Für die reale Druckursache zusätzlich Geräteprotokolle und gegebenenfalls Jetsam-Bericht sichern.
 4. Expedition Beast springen, mit Flügeln gleiten, seitlich und auf dem Dach landen lassen und mit Eingabe aufrichten. Tracking und App während Platzierung, Countdown und Fahrt unterbrechen. Auf vier Radzustände bei null Kontakten, verwertbare Fehlerdaten, sichere Wiederaufnahme und Kollisionsabdeckung achten.
-5. Alle vier Geschäfte nach Entladen und Rückkehr betreten, NPCs übernehmen, mehrfach durch dieselben Tore fahren und beide Seiten des Zieltores prüfen. Die sichtbare Qualität der Fernstufe und die Häufigkeit neu geladener Geometrie mit dem TestFlight-Build vergleichen.
+5. Alle fünf Geschäfte nach Entladen und Rückkehr betreten, NPCs übernehmen, mehrfach durch dieselben Tore fahren und beide Seiten des Zieltores prüfen. Die sichtbare Qualität der Fernstufe und die Häufigkeit neu geladener Geometrie mit dem TestFlight-Build vergleichen.

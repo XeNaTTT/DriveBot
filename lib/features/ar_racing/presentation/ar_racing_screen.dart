@@ -89,9 +89,9 @@ class _GarageView extends StatefulWidget {
 class _GarageViewState extends State<_GarageView> {
   static const pink = Color(0xffff4ca6);
   static const cardCrops = {
-    'compact': Rect.fromLTRB(174, 315, 523, 609),
-    'sport': Rect.fromLTRB(525, 66, 1460, 707),
-    'offroad': Rect.fromLTRB(1454, 278, 1954, 634),
+    'compact': Rect.fromLTRB(148, 315, 523, 609),
+    'sport': Rect.fromLTRB(502, 66, 1480, 707),
+    'offroad': Rect.fromLTRB(1434, 278, 1961, 634),
   };
   double drag = 0;
 
@@ -322,20 +322,40 @@ class _GarageViewState extends State<_GarageView> {
                   ? [const BoxShadow(color: Color(0x80ff288b), blurRadius: 8)]
                   : [],
             ),
-            child: Column(
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                Expanded(child: _ArtCrop(cardCrops[id]!)),
-                Text(
-                  car.name
-                      .toLowerCase()
-                      .split(' ')
-                      .map((w) => w[0].toUpperCase() + w.substring(1))
-                      .join(' '),
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: id == current ? pink : Colors.white,
+                _ArtCrop(cardCrops[id]!),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0xeb100818)],
+                      stops: [.48, 1],
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      car.name
+                          .toLowerCase()
+                          .split(' ')
+                          .map((w) => w[0].toUpperCase() + w.substring(1))
+                          .join(' '),
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: id == current ? pink : Colors.white,
+                        shadows: const [
+                          Shadow(color: Colors.black, blurRadius: 4),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -399,6 +419,7 @@ class _ArtCrop extends StatelessWidget {
   Widget build(BuildContext context) => ClipRect(
     child: FittedBox(
       fit: BoxFit.cover,
+      alignment: const Alignment(0, .35),
       child: SizedBox(
         width: region.width,
         height: region.height,

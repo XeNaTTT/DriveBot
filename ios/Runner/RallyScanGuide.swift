@@ -20,14 +20,95 @@ struct RallyScanCoverage {
   }
 }
 
+/// A slow sweep from 35 degrees left to 35 degrees right. Only monotonic,
+/// normally tracked samples at the current target contribute to its dwell.
+struct RallyRoomSweep {
+  enum Cue: Equatable {
+    case raise, lower, left, right, steady, slower, mapping, floor
+
+    var hint: String {
+      switch self {
+      case .raise: return "Kamera etwas anheben"
+      case .lower: return "Kamera waagerecht halten"
+      case .left: return "Langsam nach links schwenken"
+      case .right: return "Langsam nach rechts schwenken"
+      case .steady: return "Kurz ruhig halten"
+      case .slower: return "Etwas langsamer schwenken"
+      case .mapping: return "Raum erfassen · leicht bewegen"
+      case .floor: return "Jetzt den Boden anvisieren"
+      }
+    }
+
+    var symbol: Int {
+      switch self {
+      case .raise: return 6
+      case .left: return 4
+      case .right: return 0
+      case .floor: return 2
+      default: return 8
+      }
+    }
+  }
+
+  private var reference: Float?
+  private var last: (yaw:Float,time:Double)?
+  private var dwell = 0.0
+  private(set) var sectors = 0
+  var complete: Bool { sectors == 8 }
+  var mask: UInt8 { UInt8((UInt16(1) << sectors) - 1) }
+
+  mutating func pause() {
+    last = nil
+    dwell = 0
+  }
+
+  mutating func sample(time:Double, forward:SIMD3<Float>, mapped:Bool) -> Cue {
+    guard !complete else { return .floor }
+    guard time.isFinite, abs(simd_length(forward)-1) < 0.01 else { pause(); return .steady }
+    if forward.y < -0.55 { pause(); return .raise }
+    if forward.y > 0.45 { pause(); return .lower }
+    let yaw = atan2(forward.x,-forward.z)
+    if reference == nil { reference = yaw }
+    let target = (reference ?? yaw) + Float(sectors*10-35) * .pi / 180
+    let error = atan2(sin(target-yaw),cos(target-yaw))
+    let previous = last
+    last = (yaw,time)
+    let dt = time - (previous?.time ?? time)
+    guard dt > 0 && dt < 0.45 else {
+      dwell = 0
+      return abs(error) < 0.12 ? .steady : (error < 0 ? .left : .right)
+    }
+    let change = yaw - (previous?.yaw ?? yaw)
+    if abs(atan2(sin(change),cos(change))) > Float(dt)*0.55 {
+      dwell = 0
+      return .slower
+    }
+    if abs(error) > 0.12 {
+      dwell = 0
+      return error < 0 ? .left : .right
+    }
+    guard mapped else { dwell = 0; return .mapping }
+    dwell += min(dt,0.16)
+    if dwell >= 0.60 {
+      sectors += 1
+      dwell = 0
+      return complete ? .floor : .right
+    }
+    // Hold at the turnaround, then keep a continuous rightward cue.
+    return sectors > 0 && error > -0.06 ? .right : .steady
+  }
+}
+
 /// One screen-space ring. Only the current AR surface is sampled, with no frame retention.
 @preconcurrency @MainActor
 final class RallyScanGuide: UIView {
   private let symbol = UIImageView()
   private var coverage = RallyScanCoverage()
+  private var sweep = RallyRoomSweep()
+  var usesReconstruction = false
   private var segments: [CAShapeLayer] = []
   private var lastArrow = -1
-  private(set) var hint = "Kamera langsam auf den Boden richten"
+  private(set) var hint = "Langsam durch den Raum schwenken"
   private let radius: CGFloat = 66
 
   init() {
@@ -60,20 +141,27 @@ final class RallyScanGuide: UIView {
   required init?(coder: NSCoder) { fatalError() }
 
   func reset() {
+    sweep = RallyRoomSweep()
+    resetPlacement()
+  }
+
+  func resetPlacement() {
+    sweep.pause()
     isHidden = true
     coverage = RallyScanCoverage()
     lastArrow = -1
     symbol.layer.removeAllAnimations()
-    hint = "Kamera langsam auf den Boden richten"
+    hint = sweep.complete ? "Jetzt den Boden anvisieren" : "Langsam durch den Raum schwenken"
   }
 
-  private func show(mask: UInt8, arrow: Int, ready: Bool) {
+  private func show(mask: UInt8, arrow: Int, ready: Bool, sector: Int? = nil) {
     isHidden = false
     CATransaction.begin()
     CATransaction.setAnimationDuration(UIAccessibility.isReduceMotionEnabled ? 0 : 0.18)
     for (i,arc) in segments.enumerated() {
-      let found = ready || (mask & (1 << i) != 0 && i != arrow)
-      arc.strokeColor = (found ? UIColor.systemMint : i == arrow ? .systemYellow : UIColor.white.withAlphaComponent(0.48)).cgColor
+      let highlight = sector ?? arrow
+      let found = ready || (mask & (1 << i) != 0 && i != highlight)
+      arc.strokeColor = (found ? UIColor.systemMint : i == highlight ? .systemYellow : UIColor.white.withAlphaComponent(0.48)).cgColor
     }
     CATransaction.commit()
     guard lastArrow != arrow else { return }
@@ -94,11 +182,34 @@ final class RallyScanGuide: UIView {
     }
   }
 
+  // Test current mesh metadata in the direction of view. Never read or keep
+  // ARKit vertex buffers, camera images, anchors or frames between samples.
+  private func hasRoomData(_ frame: ARFrame, forward: SIMD3<Float>) -> Bool {
+    let c = frame.camera.transform.columns.3
+    let camera = SIMD3<Float>(c.x,c.y,c.z)
+    func visible(_ center: SIMD4<Float>) -> Bool {
+      let v = SIMD3<Float>(center.x,center.y,center.z) - camera
+      let length = simd_length(v)
+      return length > 0.05 && length < 7 && simd_dot(v,forward) > length*0.52
+    }
+    if usesReconstruction {
+      for case let mesh as ARMeshAnchor in frame.anchors {
+        if visible(mesh.transform.columns.3), mesh.geometry.faces.count > 0 { return true }
+      }
+      return false
+    }
+    for case let plane as ARPlaneAnchor in frame.anchors {
+      let center = plane.transform * SIMD4<Float>(plane.center,1)
+      if visible(center) && plane.extent.x * plane.extent.z > 0.04 { return true }
+    }
+    return frame.worldMappingStatus == .mapped || frame.worldMappingStatus == .extending
+  }
+
   func sample(_ view: ARView, free: (SIMD3<Float>)->Bool) -> (SIMD3<Float>,ARPlaneAnchor)? {
     func hit(_ point: CGPoint) -> (SIMD3<Float>,ARPlaneAnchor)? {
       guard let result = view.raycast(from:point,allowing:.existingPlaneGeometry,alignment:.horizontal).first,
             let plane = result.anchor as? ARPlaneAnchor,
-            plane.classification != .ceiling, plane.classification != .seat else { return nil }
+            plane.classification == .floor || plane.classification == .none else { return nil }
       let p = result.worldTransform.columns.3
       guard p.x.isFinite,p.y.isFinite,p.z.isFinite else { return nil }
       return ([p.x,p.y,p.z],plane)
@@ -110,8 +221,18 @@ final class RallyScanGuide: UIView {
     }
     guard let frame = view.session.currentFrame, case .normal = frame.camera.trackingState else {
       coverage = RallyScanCoverage()
+      sweep.pause()
       hint = "iPhone langsam bewegen"
-      show(mask:0,arrow:8,ready:false)
+      show(mask:sweep.complete ? 0 : sweep.mask,arrow:8,ready:false)
+      return nil
+    }
+    if !sweep.complete {
+      let z = frame.camera.transform.columns.2
+      let forward = SIMD3<Float>(-z.x,-z.y,-z.z)
+      let mapped = hasRoomData(frame,forward:forward)
+      let cue = sweep.sample(time:frame.timestamp,forward:forward,mapped:mapped)
+      hint = cue.hint
+      show(mask:sweep.mask,arrow:cue.symbol,ready:false,sector:sweep.sectors)
       return nil
     }
     guard let (p,plane) = hit(middle) else {

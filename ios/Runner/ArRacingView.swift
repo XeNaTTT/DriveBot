@@ -249,6 +249,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       hasSceneReconstruction = true
       arView.environment.sceneUnderstanding.options = [.occlusion, .receivesLighting, .collision]
     }
+    scanGuide.reset()
+    scanGuide.usesReconstruction = hasSceneReconstruction
     arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
     phase = .scanning
     startDisplayLink()
@@ -276,6 +278,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     message.font = .systemFont(ofSize: 14, weight: .semibold)
     message.textColor = .white
     message.textAlignment = .center
+    message.adjustsFontSizeToFitWidth = true
+    message.minimumScaleFactor = 0.75
     message.backgroundColor = UIColor.black.withAlphaComponent(0.5)
     message.layer.cornerRadius = 12
     message.clipsToBounds = true
@@ -461,7 +465,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     case .interrupted: message.text = "Tracking eingeschränkt – Fahrt pausiert"
     }
     if (phase != .scanning && phase != .aiming) || !settingsPanel.isHidden {
-      scanGuide.reset()
+      scanGuide.resetPlacement()
       placementCandidate = nil
       placementPlane = nil
     }
@@ -525,7 +529,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     phase = .placing
     placementCandidate = nil
     placementPlane = nil
-    scanGuide.reset()
+    scanGuide.resetPlacement()
     Self.logger.notice("[Placement] 03 placement locked")
     // Both operations are queued in order on the same Jolt world.
     floors.installSupport(plane)
@@ -1071,7 +1075,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           transitionTime = 0
           mode = .takingOver
           if let driver = target.driver, driver.isEnabled {
-            let walker = RallyWalker()
+            let walker = RallyWalker(background:true)
             coordinator.record("walker.add",walker.root)
             anchor.addChild(walker.root)
             walker.root.setPosition(driver.position(relativeTo: nil), relativeTo: nil)
@@ -1585,7 +1589,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard let stage = carAnchor else { return }
     if let target {
       _ = district.demolish(target,at:point,stage:stage,effects:destruction,
-                            install:replaceCollider,unload:physics.removeStaticMesh)
+                            unload:physics.removeStaticMesh)
     }
     destruction.explode(at:point,stage:stage,view:arView)
   }
@@ -1820,7 +1824,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       if placementPlane?.identifier == anchor.identifier {
         placementCandidate = nil
         placementPlane = nil
-        scanGuide.reset()
+        scanGuide.resetPlacement()
       }
       meshLastAttempt[anchor.identifier] = nil
       let published = meshSignatures.removeValue(forKey:anchor.identifier) != nil

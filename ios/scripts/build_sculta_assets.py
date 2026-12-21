@@ -89,7 +89,7 @@ def palette(stage, directory, colors, vehicle):
     return mat, coords
 
 
-def bake(glb, destination, vehicle, geometry=None):
+def bake(glb, destination, vehicle, geometry=None, *, joints=None):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         stage = Usd.Stage.CreateNew(str(directory/"model.usdc"))
@@ -105,7 +105,9 @@ def bake(glb, destination, vehicle, geometry=None):
         triangles = 0
         for group, chunks in parts.items():
             mesh = UsdGeom.Mesh.Define(stage,"/Model/"+group)
-            pivot = Gf.Vec3d(*PIVOTS.get(group,(0,0,0)))
+            pivot = Gf.Vec3d(*(joints or PIVOTS).get(group,(0,0,0)))
+            if joints and group in joints:
+                mesh.AddTranslateOp().Set(pivot)
             if group in PIVOTS:
                 mesh.AddTranslateOp().Set(pivot)
                 mesh.AddRotateZOp().Set(90)
