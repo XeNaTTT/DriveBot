@@ -94,7 +94,8 @@ final class RallyDestruction {
     let center = part.convert(position:bounds.center,to:nil)
     let scale = part.scale(relativeTo:nil)
     let size = bounds.extents * SIMD3(abs(scale.x),abs(scale.y),abs(scale.z))
-    guard simd_min(size) > 0, simd_length(size).isFinite, simd_distance(center,hit).isFinite else { return }
+    guard size.x > 0, size.y > 0, size.z > 0,
+          simd_length(size).isFinite, simd_distance(center,hit).isFinite else { return }
     if fragments.count >= 48 { fragments.removeFirst().body.removeFromParent() }
     let body = ModelEntity()
     stage.addChild(body)
