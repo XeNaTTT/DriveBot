@@ -33,3 +33,15 @@
 - **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
 - **Bekannte Fehler:** keine.
 - **Nächster Arbeitsschritt:** Abschnitt 3 – Auftraggeber, Fortschritt, Generator und 3D-Marker.
+
+## Abschnitt 3 – Auftraggeber und Missionsangebote
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyMissionGiver.swift` (neu): Rico (Orange), Valentina (Pink), Frankie (Gold), Maya (Türkis) mit deutschen Dialogen, Begrüßungen, Erfolgs-/Fehlschlagsreaktionen, Initialen und Symbolen.
+  - `ios/Runner/RallyMissionProgress.swift` (neu): Persistenter Store (`room_rallye.missions.progress.v1`) für Stufen (1–5), abgeschlossene Vorlagen, Wiederholungsvermeidung, Kosmetika und Prämien-IDs.
+  - `ios/Runner/RallyMissionGenerator.swift` (neu): Raumgeometrie-gewichtete Missionsauswahl, Erreichbarkeitsprüfung aller Ziele, dynamische Rampen-Erkennung inkl. Bau-Hinweis.
+  - `ios/Runner/RallyMissionVisuals.swift` (neu): Gepoolte, iOS-15-kompatible 3D-Marker (schwebend/rotierend unter Berücksichtigung von Reduce Motion), Pakete, Koffer, Schatz, NPC, Kegel-Pool (max. 8) und Zielringe.
+  - `ios/Runner.xcodeproj/project.pbxproj`: 4 neue Swift-Dateien registriert.
+- **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
+- **Bekannte Fehler:** keine.
+- **Nächster Arbeitsschritt:** Abschnitt 4 – `RallyMissionDirector` (Zustandsmaschine, Expresslieferung, Taxifahrt, Fahrzeugbeschaffung) & `RallyTraffic`-Markierung.
