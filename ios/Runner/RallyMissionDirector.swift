@@ -1082,6 +1082,16 @@ final class RallyMissionDirector {
     return true
   }
 
+  /// Called when a real-world ramp/slope is newly scanned during an active session.
+  /// Clears stale ramp tips so jump challenges can immediately be offered.
+  func notifyNewRampDetected(_ ramp: RallyRampCandidate) {
+    lastOfferGenerationTime = -.infinity
+    for i in offers.indices where offers[i].definition.kind == .stuntChallenge {
+      offers[i].rampCandidate = ramp
+      offers[i].rampHint = nil
+    }
+  }
+
   /// Called on vehicle reset or recovery: clears motion sample so resets never grant completion or reward.
   func notifyVehicleReset() {
     guard var mission = activeMission else { return }

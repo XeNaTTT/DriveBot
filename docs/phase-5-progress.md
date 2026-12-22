@@ -64,3 +64,12 @@
 - **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
 - **Bekannte Fehler:** keine.
 - **Nächster Arbeitsschritt:** Abschnitt 6 – Integration in `RallyRace.swift` (Rennen, Zeitfahren, Sprint, Checkpoint) und Stunt-/Rampen-Logik.
+
+## Abschnitt 6 – Renn- und Stunt-Challenges
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyRace.swift`: `suppressStandaloneVictoryPrize`, `missionVariant`, `startMissionRace(course:variant:in:)`, Solo-Modus ohne NPCs für Zeitfahren/Sprint/Checkpoint-Challenges, Fortschritts-Getters und Unterdrückung doppelter Siegesprämien.
+  - `ios/Runner/RallyMissionDirector.swift`: `notifyNewRampDetected(_:)` für dynamisch im laufenden Betrieb gescannte Rampen.
+- **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
+- **Bekannte Fehler:** keine.
+- **Nächster Arbeitsschritt:** Abschnitt 7 – Feinschliff für Schatzsuche, Pannenhilfe und Präzisionsfahren (Rückwärts-Einparkprüfung, Kegel-Treffer-Erkennung).
