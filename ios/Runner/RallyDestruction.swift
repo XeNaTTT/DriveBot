@@ -93,7 +93,7 @@ final class RallyDestruction {
     let bounds = part.visualBounds(relativeTo:part)
     let center = part.convert(position:bounds.center,to:nil)
     let scale = part.scale(relativeTo:nil)
-    let size = bounds.extents * SIMD3(abs(scale.x),abs(scale.y),abs(scale.z))
+    let size: SIMD3<Float> = bounds.extents * simd_abs(scale)
     guard size.x > 0, size.y > 0, size.z > 0,
           simd_length(size).isFinite, simd_distance(center,hit).isFinite else { return }
     if fragments.count >= 48 { fragments.removeFirst().body.removeFromParent() }
