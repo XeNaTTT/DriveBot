@@ -68,8 +68,9 @@ final class SerializedJoltWorld {
   func wings(_ enabled: Bool) { queue.async { [world] in world.setWingsInstalled(enabled) } }
   func boost(_ enabled: Bool) { queue.async { [world] in world.setBoostEnabled(enabled) } }
   func setPaused(_ paused: Bool) { queue.async { [world] in world.setPaused(paused) } }
-  func step(_ elapsed: Double, input: SIMD3<Float> = .zero, opponents: [RaceDriverInput], traffic:[RallyTrafficInput] = [], completion: @escaping @MainActor (Result<RallyPhysicsFrame, Error>) -> Void) {
+  func step(_ elapsed: Double, input: SIMD3<Float> = .zero, opponents: [RaceDriverInput], traffic:[RallyTrafficInput] = [], stuntGeneration:UInt = 0, completion: @escaping @MainActor (Result<RallyPhysicsFrame, Error>) -> Void) {
     queue.async { [world] in
+      world.useStuntGeneration(stuntGeneration)
       let next = Set(traffic.map(\.id))
       for id in self.trafficIDs.subtracting(next) { world.removeStaticMesh(id) }
       self.trafficIDs = next
@@ -191,6 +192,7 @@ struct RallyPose: Sendable {
 }
 
 struct RallyPhysicsFrame: Sendable {
+  let stunts: RallyStuntFrame
   let chassis: RallyPose?
   let wheels: [RallyPose]
   let opponents: [String:RallyPose]
@@ -206,6 +208,7 @@ struct RallyPhysicsFrame: Sendable {
   let timeStep: Double
 
   init(_ state:DBJoltVehicleState) {
+    stunts = RallyStuntFrame(state)
     chassis = state.chassis.map(RallyPose.init)
     wheels = state.wheels.map(RallyPose.init)
     opponents = state.opponents.mapValues(RallyPose.init)

@@ -99,6 +99,19 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var displayLink: CADisplayLink?
   private var previousTime: CFTimeInterval = 0
   private var trafficSelectionDue = false
+  private var countdownPaused = false
+  private var stuntGeneration: UInt = 1
+  private var stuntEnabled: Bool {
+    guard phase == .ready, mode == .driving, settingsPanel.isHidden,
+          !trackingInterrupted, trackingGrace == nil, !checkpointRace.holding,
+          world.damage.health > 0, let frame = arView.session.currentFrame,
+          case .normal = frame.camera.trackingState else { return false }
+    return true
+  }
+  private func invalidateStunts() {
+    stuntGeneration &+= 1
+    RallyRecords.shared.flush()
+  }
   private var physicsStepPending = false
   private var physicsFailed = false
   private var trackingInterrupted = false
@@ -107,7 +120,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var mode: RallyGameWorld.PlayMode {
     get { world.mode }
     set {
-      if world.mode != newValue { RallyLog.record("Spieler " + String(describing:newValue)) }
+      if world.mode != newValue { invalidateStunts(); RallyLog.record("Spieler " + String(describing:newValue)) }
       world.mode = newValue
     }
   }
@@ -214,6 +227,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     NotificationCenter.default.removeObserver(self)
     let stage = arView, link = displayLink
     DispatchQueue.main.async {
+      RallyRecords.shared.flush()
       link?.invalidate()
       stage.session.delegate = nil
       stage.session.pause()
@@ -244,6 +258,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   private func startSession() {
+    invalidateStunts()
     guard ARWorldTrackingConfiguration.isSupported else {
       message.text = "AR World Tracking nicht unterstützt"
       return
@@ -704,6 +719,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    invalidateStunts()
     refreshSiren(active:false)
     coordinator.invalidate()
     placementGeneration += 1
@@ -799,6 +815,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func toggleSettings() {
+    invalidateStunts()
     releaseInputs()
     settingsPanel.isHidden.toggle()
     RallyLog.record(settingsPanel.isHidden ? "Spiel fortgesetzt" : "Pause Einstellungen")
@@ -912,6 +929,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     sendInput()
   }
   @objc private func interrupted() {
+    invalidateStunts()
     destruction.reset()
     gameLoop = RRGameLoop()
     diagnosticFrameStart = 0; previousFrameStamp = 0; diagnosticFrames = 0; longestFrame = 0; previousCPU = rrProcessCPUSeconds()
@@ -1619,7 +1637,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     if checkpointRace.hasEvent {
       guard settingsPanel.isHidden, !trackingInterrupted else { previousTime = 0; return }
     }
-    if checkpointRace.holding { previousTime = link.timestamp; return }
+    if checkpointRace.holding {
+      if !countdownPaused { invalidateStunts() }
+      countdownPaused = true
+      previousTime = link.timestamp
+      return
+    }
+    countdownPaused = false
     guard placementPhysicsMode == .fullJolt, !physicsStepPending, !physicsFailed else { return }
     let dt = previousTime == 0 ? 0 : link.timestamp - previousTime
     previousTime = link.timestamp
@@ -1631,7 +1655,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     var drive = drivingInput
     drive.x *= world.damage.power
     if world.damage.health == 0 { drive = [0,1,0] }
-    physics.step(dt,input:drive,opponents:checkpointRace.commands,traffic:district.fleet.commands, completion:coordinator.delivery("step") { [weak self, weak pose] result in
+    let epoch = stuntEnabled ? stuntGeneration : 0
+    physics.step(dt,input:drive,opponents:checkpointRace.commands,traffic:district.fleet.commands, stuntGeneration:epoch, completion:coordinator.delivery("step") { [weak self, weak pose] result in
       guard let self else { return }
       guard generation == self.placementGeneration, request == self.physicsRequest else { return }
       self.physicsStepPending = false
@@ -1660,6 +1685,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           operation:"step.floor-penetration",simulationStep:state.simulationStep,timeStep:state.timeStep,
           expectedWheels:4,outputWheels:state.wheels.count,transformsFinite:true))
         return
+      }
+      if epoch == self.stuntGeneration, self.stuntEnabled, let car = self.currentCar {
+        if state.stunts.interrupted {
+          self.invalidateStunts()
+        } else if state.timeStep > 0 {
+          let now = CACurrentMediaTime()
+          let model = car.profile == "compact" ? "Urban Camper" : car.profile == "sport" ? "Family Cruiser" :
+            car.profile == "offroad" ? "Expedition Beast" : car.title
+          _ = RallyRecords.shared.receive(state.stunts,car:model,inventory:self.world.inventory,time:now)
+        }
       }
       self.rememberSupport(state, transform:chassisTransform)
       if self.awaitingFirstStep {
@@ -1844,6 +1879,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @MainActor private func recoverVehicle(after error: Error) {
+    invalidateStunts()
     let now = CACurrentMediaTime()
     if let failure = error as? PhysicsFailure, failure.operation.hasPrefix("step.encode-opponent/") {
       guard let id = UUID(uuidString:String(failure.operation.dropFirst("step.encode-opponent/".count))),
@@ -1952,6 +1988,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       trackingGrace = nil
       resumeIfTracked()
     case .limited:
+      invalidateStunts()
       guard trackingGrace == nil, !trackingInterrupted else { return }
       let epoch = coordinator.generation
       let pending = DispatchWorkItem { [weak self] in
