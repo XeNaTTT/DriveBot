@@ -34,6 +34,7 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
 
 @MainActor final class RallyPoliceDirector {
   let models=RallyPoliceModels()
+  var aircraft:RallyPoliceAir?
   var wanted=RRWanted()
   var units:[PoliceUnit]=[]
   var clock:Double { wanted.time }
@@ -242,6 +243,10 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
       } else { u.seesUntil = -1 }
       close=units.contains { $0.seesUntil>=clock && $0.car.damage.health>0 && simd_distance($0.car.position,player)<0.101 }
     }
+    if stars==5, ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
+      if aircraft==nil && !reduced { aircraft=RallyPoliceAir() }
+      if aircraft?.tick(self,view,district,parent,Float(dt),target,inside)==true { visible=true }
+    } else { aircraft?.stop() }
     let old=wanted.phase
     // Cached sightings may bridge sampling gaps, but must never copy a hidden pose.
     let cached=units.contains { $0.seesUntil>=clock && $0.car.damage.health>0 } && !inside
@@ -249,6 +254,7 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
       visible ? RRLocation(player) : wanted.known,visible ? RRLocation(v) : wanted.velocity,
       visible ? modelSerial : wanted.vehicle,visible ? walking : wanted.walking,simd_length(v))
     if wanted.phase==Int32(RREscaped) && old != wanted.phase {
+      aircraft?.stop()
       if wanted.reward>0 { bonuses.append(("POLIZEI ABGEHÄNGT",Int(wanted.reward))) }
       patrolUntil=clock+3
     }

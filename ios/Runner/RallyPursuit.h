@@ -54,6 +54,13 @@ static inline int rrPoliceBudget(int level,int cells,bool pressure) {
   return (int)fmin(fmin(pressure ? 2 : 4,capacity),level);
 }
 
+static inline bool rrFlightRoom(float clearance,bool swept,bool knownFloor) {
+  return isfinite(clearance) && clearance>.20f && !swept && knownFloor;
+}
+static inline float rrBeamRange(float limit,float real,float virtualHit) {
+  return fmaxf(0,fminf(limit,fminf(real,virtualHit)));
+}
+
 static inline bool rrRoadblock(int level,float approach,bool broad,bool bypass,bool entrance) {
   return level>=3 && approach>.34f && broad && bypass && !entrance;
 }

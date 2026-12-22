@@ -1514,6 +1514,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.blast(target,at:point)
     }
     stuntHUD.count(at:link.timestamp)
+    police.aircraft?.spin(link.timestamp)
     let plan = rrPlanFrame(&gameLoop,link.timestamp)
     if diagnosticFrameStart == 0 { diagnosticFrameStart = link.timestamp }
     let interval = link.timestamp-diagnosticFrameStart
@@ -1616,6 +1617,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         police.previous=nil
         police.wanted.stop=0
         if police.wanted.paused {
+          police.aircraft?.stop()
           for unit in police.units { police.retire(unit,physics) }
         } else {
           police.wanted.lastSeen=police.clock

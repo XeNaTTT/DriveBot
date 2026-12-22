@@ -50,5 +50,8 @@ int main(void) {
   CHECK(w.stop==0 && w.points==150);
   for(int i=0;i<46;i++) rrPursue(&w,.067,true,true,p,p,1,false,.01);
   CHECK(w.phase==RRBusted && w.points==0);
+  CHECK(!rrFlightRoom(.12,false,true) && !rrFlightRoom(.4,true,true));
+  CHECK(rrFlightRoom(.4,false,true) && !rrFlightRoom(.4,false,false));
+  CHECK(rrBeamRange(.7,.5,.3)==.3f && rrBeamRange(.7,.22,.4)==.22f);
   printf("%d pursuit checks passed\n",checks);
 }
