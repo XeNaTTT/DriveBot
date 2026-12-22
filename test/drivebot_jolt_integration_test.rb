@@ -54,6 +54,8 @@ class DriveBotJoltIntegrationTest < Minitest::Test
 
   def test_vehicle_creation_checks_each_fallible_jolt_resource
     wrapper = File.read(WRAPPER)
+    assert_includes wrapper, 'RallyChassis::create('
+    wrapper += File.read(File.join(File.dirname(WRAPPER), 'RallyChassis.h'))
 
     assert_includes wrapper, 'shapeResult.HasError()'
     assert_includes wrapper, 'Body *createdBody = bodies.CreateBody(body)'

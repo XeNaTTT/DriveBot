@@ -117,6 +117,7 @@ final class RallyDiagnostics: NSObject, MXMetricManagerSubscriber {
     bridge.setMethodCallHandler { [weak self] call, reply in
       guard let self else { reply(nil); return }
       switch call.method {
+      case "records": RallyDiagnosticUI.records()
       case "ready":
         self.queue.async { self.dartReady = true; self.updateFlutterWatch() }
         RallyDiagnosticUI.showPending()

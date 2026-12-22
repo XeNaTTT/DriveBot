@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../../ar_racing/application/rally_diagnostics.dart';
 
 import '../application/auth_controller.dart';
 import 'login_screen.dart';
@@ -42,6 +45,8 @@ final class AccountEntryButton extends StatelessWidget {
       position: PopupMenuPosition.under,
       onSelected: (action) {
         switch (action) {
+          case _AccountMenuAction.records:
+            showRallyRecords();
           case _AccountMenuAction.openProfile:
             Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -51,6 +56,15 @@ final class AccountEntryButton extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+          const PopupMenuItem<_AccountMenuAction>(
+            value: _AccountMenuAction.records,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.emoji_events_outlined),
+              title: Text('REKORDE'),
+            ),
+          ),
         if (!controller.isSupabaseConfigured)
           const PopupMenuItem<_AccountMenuAction>(
             enabled: false,
@@ -82,7 +96,7 @@ final class AccountEntryButton extends StatelessWidget {
   }
 }
 
-enum _AccountMenuAction { openProfile }
+enum _AccountMenuAction { openProfile, records }
 
 final class _SupabaseFallbackMenuNotice extends StatelessWidget {
   const _SupabaseFallbackMenuNotice();

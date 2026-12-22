@@ -46,11 +46,18 @@ final class RallySteeringPanel: UIStackView {
     let share = UIButton(type: .system)
     share.setTitle("Support", for: .normal)
     share.addAction(UIAction { [weak share] _ in if let share { export(share) } }, for: .touchUpInside)
+    let records = UIButton(type:.system)
+    records.setTitle("REKORDE",for:.normal)
+    records.setTitleColor(.systemYellow,for:.normal)
+    records.titleLabel?.font = .systemFont(ofSize:15,weight:.heavy)
+    records.addAction(UIAction { _ in RallyDiagnosticUI.records() },for:.touchUpInside)
+    let links = UIStackView(arrangedSubviews:[records,share])
+    links.distribution = .fillEqually
     let close = UIButton(type: .system)
     close.setTitle("Fertig", for: .normal)
     close.addTarget(self, action: #selector(closePanel), for: .touchUpInside)
     for label in [title, inversionLabel, sensitivityLabel] { label.textColor = .white }
-    for item in [title, row, sensitivityLabel, slider, share, close] as [UIView] {
+    for item in [title, row, sensitivityLabel, slider, links, close] as [UIView] {
       addArrangedSubview(item)
     }
     axis = .vertical

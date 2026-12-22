@@ -1154,6 +1154,146 @@ class RunnerTests: XCTestCase {
     XCTAssertGreaterThan(SteeringInput.normalizedTilt(0.3), 0)
   }
 
+  func testContactPanelsAndRestingDamage() {
+    let hits: [(SIMD3<Float>,RallyPanel)] = [
+      ([0,0,2],.front),([0,0,-2],.rear),([-1,0,0],.left),([1,0,0],.right),([0,1,0],.roof)
+    ]
+    for (point,panel) in hits {
+      XCTAssertEqual(RallyPanel.nearest(point,half:[1,1,2]),panel)
+      var damage = RallyCarDamage()
+      for i in 0..<600 { XCTAssertFalse(damage.impact(speed:0.01,at:Double(i)/60,panel:panel)) }
+      XCTAssertEqual(damage.percent,0)
+      XCTAssertTrue(damage.impact(speed:0.7,at:11,panel:panel))
+      XCTAssertFalse(damage.impact(speed:0.7,at:11.1,panel:panel))
+      XCTAssertEqual(damage.panels,[panel:48])
+      XCTAssertLessThan(damage.power,1)
+      XCTAssertTrue(damage.impact(speed:1,at:12,panel:panel))
+      XCTAssertEqual(damage.power,0)
+    }
+  }
+
+  @MainActor func testTrafficHandoffPreservesIdentityMomentumAndDamage() throws {
+    let fleet = RallyTraffic()
+    let tile = AnchorEntity(world:SIMD3<Float>.zero)
+    fleet.spawn(tile:tile,block:0,count:1)
+    let car = try XCTUnwrap(fleet.cars.first)
+    car.speed = 0.04
+    XCTAssertTrue(car.damage.impact(speed:0.3,at:1,panel:.rear))
+    let start = car.position
+    fleet.selectPhysics(around:[start],pressured:false)
+    let command = try XCTUnwrap(fleet.commands.first)
+    XCTAssertEqual(simd_length(command.velocity),0.04,accuracy:0.0001)
+    fleet.selectPhysics(around:[start+[0.6,0,0]],pressured:false)
+    XCTAssertTrue(car.simulated)
+    fleet.selectPhysics(around:[start+[0.75,0,0]],pressured:false)
+    XCTAssertTrue(car.coasting)
+    XCTAssertTrue(fleet.commands.isEmpty)
+    fleet.selectPhysics(around:[start],pressured:false)
+    let next = try XCTUnwrap(fleet.commands.first)
+    XCTAssertEqual(next.id,command.id)
+    XCTAssertEqual(next.position,start)
+    XCTAssertEqual(next.rotation,command.rotation)
+    XCTAssertEqual(next.velocity,command.velocity)
+    XCTAssertEqual(car.damage.panels[.rear],20)
+    fleet.selectPhysics(around:[start+[0.50,0,0]],pressured:true)
+    XCTAssertFalse(car.simulated)
+  }
+
+  func testDynamicTrafficCollisionThenVehicleReplacement() throws {
+    let world = DBJoltWorld(), id = UUID()
+    installGround(in:world)
+    try world.prepareVehicle(at:.zero,heading:0,profile:"compact")
+    world.setPaused(false)
+    world.driveTraffic(id,at:[0,0.009,-0.09],rotation:[0,0,0,1],
+                       velocity:[0,0,0.65],spin:.zero,profile:"sedan",input:.zero)
+    var struck = false
+    for _ in 0..<30 {
+      let state = world.step(1.0/60)
+      XCTAssertTrue(state.success)
+      let other = try XCTUnwrap(state.opponents[id.uuidString])
+      XCTAssertEqual(other.axles?.count,4)
+      if state.collided && state.metalImpact && other.contactSpeed > 0 { struck = true }
+    }
+    XCTAssertTrue(struck)
+    world.removeStaticMesh(id)
+    try world.prepareVehicle(at:[0.3,0,0],heading:0,profile:"offroad")
+    world.setPaused(false)
+    let next = world.step(1.0/60)
+    XCTAssertTrue(next.success)
+    XCTAssertEqual(next.vehicleCount,1)
+    XCTAssertEqual(next.wheels.count,4)
+    XCTAssertTrue(next.opponents.isEmpty)
+  }
+
+  @MainActor func testPersonalRecordsSurviveRestartAndRejectLowerScores() throws {
+    let name = "stunts."+UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName:name))
+    defer { defaults.removePersistentDomain(forName:name) }
+    let first = RallyRecords(defaults:defaults)
+    let record = first.improve("long",value:0.80,vehicle:"Urban Camper",upgrades:["NOS"])
+    XCTAssertNil(record?.previous)
+    XCTAssertNil(first.improve("long",value:0.75,vehicle:"Pickup",upgrades:[]))
+    XCTAssertNil(first.improve("long",value:Double.nan,vehicle:"Pickup",upgrades:[]))
+    first.flush()
+    let second = RallyRecords(defaults:defaults)
+    XCTAssertEqual(second.best["long"]?.value,0.8)
+    XCTAssertEqual(second.best["long"]?.vehicle,"Urban Camper")
+    XCTAssertEqual(second.best["long"]?.upgrades,["NOS"])
+    XCTAssertEqual(second.improve("long",value:1.04,vehicle:"Pickup",upgrades:[])?.previous,0.8)
+    XCTAssertEqual(RallyTrick.format("long",0.8),"80 cm")
+    XCTAssertEqual(RallyTrick.format("long",1.04),"1,04 m")
+  }
+
+  @MainActor func testOnlyBankedPointsPersistAndRecordsAreGrouped() throws {
+    let name = "stunts."+UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName:name))
+    defer { defaults.removePersistentDomain(forName:name) }
+    let records = RallyRecords(defaults:defaults)
+    let state = DBJoltVehicleState()
+    let stunt = DBStuntEvent()
+    stunt.kind = "back"; stunt.value = 2; stunt.points = 1200
+    state.stuntEvents = [stunt]
+    state.stuntDistance = 1.25
+    let notice = records.receive(RallyStuntFrame(state),car:"Moto",inventory:.starter(),time:1)
+    XCTAssertEqual(notice?.key,"flips")
+    XCTAssertNil(records.best["total"])
+    state.stuntDistance = 0
+    stunt.kind = "bank"; stunt.value = 3; stunt.points = 3700; state.bankedFactor = 2
+    _ = records.receive(RallyStuntFrame(state),car:"Moto",inventory:.starter(),time:4)
+    let stored = RallyRecords(defaults:defaults)
+    XCTAssertEqual(stored.best["total"]?.value,3700)
+    XCTAssertEqual(stored.best["distance"]?.value,1.25)
+    XCTAssertEqual(stored.best["factor"]?.value,2)
+    XCTAssertEqual(stored.best["single"]?.value,1200)
+    let view = RallyRecordsView(style:.insetGrouped)
+    view.loadViewIfNeeded()
+    XCTAssertEqual(view.numberOfSections(in:view.tableView),3)
+    XCTAssertEqual(view.tableView(view.tableView,numberOfRowsInSection:1),7)
+  }
+
+  @MainActor func testStuntHUDYieldsToRaceAndControls() {
+    let root = UIView(frame:CGRect(x:0,y:0,width:844,height:390))
+    let hud = RallyStuntHUD()
+    root.addSubview(hud)
+    let state = DBJoltVehicleState()
+    let event = DBStuntEvent()
+    event.kind = "drift"; event.value = 0.8; event.points = 350
+    state.stuntEvents = [event]
+    state.stuntChain = 1; state.stuntTotal = 350; state.stuntFactor = 1
+    var sounds: [String] = []
+    hud.accept(RallyStuntFrame(state),notice:nil,time:10) { sounds.append($0) }
+    hud.place(in:root,time:10,race:true,avoiding:[root.bounds])
+    XCTAssertTrue(hud.isHidden)
+    let panel = CGRect(x:270,y:0,width:304,height:65)
+    hud.place(in:root,time:10,race:true,avoiding:[panel])
+    XCTAssertFalse(hud.isHidden)
+    XCTAssertFalse(hud.frame.intersects(panel))
+    XCTAssertFalse(hud.isUserInteractionEnabled)
+    XCTAssertEqual(sounds,["trick"])
+    hud.clear()
+    XCTAssertTrue(hud.isHidden)
+  }
+
   private func installGround(in world: DBJoltWorld) {
     let vertices: [SIMD3<Float>] = [[-5, 0, -5], [5, 0, -5], [5, 0, 5], [-5, 0, 5]]
     let indices: [UInt32] = [0, 2, 1, 0, 3, 2]

@@ -8,14 +8,60 @@ final class RallyFloorColliders {
   private var nextFloorSelection: TimeInterval = 0
   private(set) var batchPending = false
   private var floorCursor = 0
+  var reconstruction = false
+  private var placementHeight: Float?
+  private var footprints: [UUID:Int] = [:]
+  var residentCount:Int { slabs.count + footprints.count }
 
   init(physics: SerializedJoltWorld) { self.physics = physics }
 
   func installSupport(_ plane: ARPlaneAnchor) {
-    if let slab = floorSlab(plane) { installFloor(slab,id:plane.identifier) }
+    guard let slab = floorSlab(plane) else { return }
+    placementHeight = slab.center.y
+    if reconstruction { _ = installFootprint(plane) }
+    else { installFloor(slab,id:plane.identifier) }
   }
 
-  func forget(_ id: UUID) -> Bool { slabs.removeValue(forKey:id) != nil }
+  func forget(_ id: UUID) -> Bool {
+    let removed = footprints.removeValue(forKey:id)
+    return slabs.removeValue(forKey:id) != nil || removed != nil
+  }
+
+  // With reconstruction use only the measured base footprint, never a thick
+  // rectangle across stairs, furniture, table legs or gaps between planes.
+  // ARPlaneGeometry provides Swift value arrays, never MTLBuffer pointers.
+  private func installFootprint(_ plane:ARPlaneAnchor) -> Bool {
+    let geometry = plane.geometry, transform = plane.transform
+    let points = geometry.vertices, faces = geometry.triangleIndices
+    guard (3...8192).contains(points.count), !faces.isEmpty, faces.count <= 49152,
+          faces.count.isMultiple(of:3) else { return false }
+    var world:[SIMD3<Float>] = []
+    var hash = Hasher()
+    for point in points {
+      let q = transform * SIMD4<Float>(point,1)
+      guard simd_length(q).isFinite, simd_length(q)<1000 else { return false }
+      let v = SIMD3<Float>(q.x,q.y,q.z)
+      world.append(v)
+      hash.combine(Int((v.x*1000).rounded()))
+      hash.combine(Int((v.y*1000).rounded()))
+      hash.combine(Int((v.z*1000).rounded()))
+    }
+    var indices:[UInt32] = []
+    for i in stride(from:0,to:faces.count,by:3) {
+      let a = Int(faces[i]), b = Int(faces[i+1]), c = Int(faces[i+2])
+      guard world.indices.contains(a), world.indices.contains(b), world.indices.contains(c) else { return false }
+      let normal = simd_cross(world[b]-world[a],world[c]-world[a])
+      guard abs(normal.y)>1e-8 else { continue }
+      indices += [UInt32(a),UInt32(normal.y > 0 ? b : c),UInt32(normal.y > 0 ? c : b)]
+    }
+    hash.combine(indices)
+    let key = hash.finalize(), id = plane.identifier
+    guard !indices.isEmpty, footprints[id] != key else { return false }
+    footprints[id] = key
+    physics.replaceStaticMesh(id,vertices:world.withUnsafeBytes { Data($0) },
+                              indices:indices.withUnsafeBytes { Data($0) })
+    return true
+  }
 
   private func floorSlab(_ plane: ARPlaneAnchor) -> RallyFloorSlab? {
     let center = plane.transform * SIMD4(plane.center.x, plane.center.y, plane.center.z, 1)
@@ -43,26 +89,35 @@ final class RallyFloorColliders {
           let frame = frame(), case .normal = frame.camera.trackingState else { return }
     nextFloorSelection = time + (pressured ? 0.5 : 0.25)
     let interests = interests()
-    var candidates: [(id:UUID,slab:RallyFloorSlab,distance:Float)] = []
+    var candidates: [(id:UUID,slab:RallyFloorSlab,distance:Float,plane:ARPlaneAnchor)] = []
     for case let plane as ARPlaneAnchor in frame.anchors where plane.alignment == .horizontal {
       guard plane.extent.x > 0.3, plane.extent.z > 0.3, let slab = floorSlab(plane) else { continue }
+      if reconstruction {
+        guard let y = placementHeight, abs(slab.center.y-y)<0.012,
+              plane.classification == .floor || plane.classification == .none else { continue }
+      } else if plane.classification != .floor && plane.classification != .none { continue }
       let distance = interests.reduce(Float.infinity) { min($0,slab.distanceSquared(to:$1)) }
-      if distance < 16 { candidates.append((plane.identifier,slab,distance)) }
+      if distance < 16 { candidates.append((plane.identifier,slab,distance,plane)) }
     }
     candidates.sort {
       $0.distance == $1.distance ? $0.id.uuidString < $1.id.uuidString : $0.distance < $1.distance
     }
     let local = candidates.prefix(48)
-    let removed = Set(slabs.keys).subtracting(local.map { $0.id })
+    let removed = Set(slabs.keys).union(footprints.keys).subtracting(local.map { $0.id })
     for id in removed {
+      footprints[id] = nil
       slabs[id] = nil
       physics.removeStaticMesh(id)
     }
     var installed = 0
-    for _ in local.indices {
+    for _ in local.indices.prefix(reconstruction ? 4 : 48) {
       floorCursor %= local.count
       let candidate = local[floorCursor]
       floorCursor += 1
+      if reconstruction {
+        if installFootprint(candidate.plane) { installed += 1 }
+        continue
+      }
       guard slabs[candidate.id]?.matches(candidate.slab) != true else { continue }
       installFloor(candidate.slab,id:candidate.id)
       installed += 1

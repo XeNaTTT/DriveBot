@@ -187,7 +187,7 @@ final class RallyRace: NSObject {
   private var planning = false
   private var generation = UUID()
   private lazy var gate = RallyGateVisual()
-  private var cars: [StreetCar] = []
+  private(set) var cars: [StreetCar] = []
   private(set) var commands: [RaceDriverInput] = []
   private var drivers = RallyDrivingStyle.opponents.map(RallyRaceDriver.init)
   private var nextDriver = 0
@@ -301,6 +301,7 @@ final class RallyRace: NSObject {
       let next = Point(pose.positionX,pose.positionY,pose.positionZ)
       rival.pose.transform.matrix = matrix
       rival.speed = pose.speed
+      rival.absorb(pose)
       let dt = Float(clock-preceding)
       if dt > 0.001 && dt < 0.15 {
         drivers[i].velocity += ((next-old)/dt-drivers[i].velocity)*min(1,dt*10)
@@ -418,6 +419,10 @@ final class RallyRace: NSObject {
     let scheduled = nextDriver
     nextDriver = (nextDriver+1)%4
     for (i,rival) in cars.enumerated() where finish[i+1] == nil {
+      guard rival.damage.health > 0 else {
+        commands[i].throttle = 0; commands[i].brake = 1
+        continue
+      }
       let gate = progress[i+1], p = rival.position
       let peers = [player] + traffic + rivals.filter { $0.priority != i }
       var brain = drivers[i]
@@ -514,7 +519,7 @@ final class RallyRace: NSObject {
         }
       }
       commands[i].steer = RallyRaceDriver.approach(commands[i].steer,steer,rate:5,dt:dt)
-      commands[i].pedals(gas:gas,braking:brake,dt:dt)
+      commands[i].pedals(gas:gas*rival.damage.power,braking:brake,dt:dt)
     }
   }
   private func updateDistances(positions: [Point],track: RallyCourse,district: RallyDistrict) {

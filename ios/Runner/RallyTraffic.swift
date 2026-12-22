@@ -14,6 +14,13 @@ enum StreetModel: String, CaseIterable {
   var half: SIMD3<Float> { [length * 0.24,0.008,length / 2] }
 }
 
+struct RallyTrafficInput: Sendable {
+  let id:UUID
+  let profile:String
+  let position,velocity,spin,input:SIMD3<Float>
+  let rotation:SIMD4<Float>
+}
+
 enum StreetControl { case parked, driving, waiting, reserved, vacant, player }
 
 @preconcurrency @MainActor
@@ -35,6 +42,12 @@ final class StreetCar {
   var nextProbe: TimeInterval = 0
   var desiredYaw: Float = 0
   var yielding = false
+  var physicsFaulted = false
+  var simulated = false
+  var coasting = false
+  var motion = SIMD3<Float>.zero
+  var spin = SIMD3<Float>.zero
+  var input = SIMD3<Float>.zero
   var clear = false
   var route: [SIMD3<Float>] = []
   var nextFloorRoute: TimeInterval = 0
@@ -62,6 +75,24 @@ final class StreetCar {
     self.model = model
     self.profile = profile
     self.floorY = floorY
+  }
+
+  func absorb(_ state:RallyPose) {
+    if let matrix = state.matrix, state.axles.count == 4, visual.wheels.count == 4,
+       visual.root.scale.x.isFinite, visual.root.scale.x > 0 {
+      let inverse = matrix.inverse
+      for (wheel,axle) in zip(visual.wheels,state.axles) where wheel.parent === visual.root {
+        var local = rallyWheelModelTransform(chassisLocal:inverse*axle,visualScale:visual.root.scale.x)
+        if isBike { local.columns.3.x = 0 }
+        if isFiniteTransform(local) { wheel.transform.matrix = local }
+      }
+    }
+    guard state.contactSpeed > 0 else { return }
+    let local = pose.convert(position:state.contactPoint,from:nil)
+    let panel = RallyPanel.nearest(local,half:half)
+    if damage.impact(speed:state.contactSpeed,at:CACurrentMediaTime(),panel:panel) {
+      visual.showDamage(damage,profile:profile)
+    }
   }
 
   func accessible(from point: SIMD3<Float>) -> Bool {
@@ -241,6 +272,59 @@ final class RallyTraffic {
     }
   }
 
+  // Hysteresis prevents repeated constraint replacement at the radius boundary.
+  func isolate(_ id:UUID) -> Bool {
+    guard let car = cars.first(where:{ $0.id == id }), !car.physicsFaulted else { return false }
+    car.physicsFaulted = true
+    car.simulated = false; car.coasting = false
+    car.motion = .zero; car.spin = .zero; car.speed = 0
+    car.control = .vacant
+    return true
+  }
+
+  func selectPhysics(around points:[SIMD3<Float>], pressured:Bool) {
+    var candidates: [(StreetCar,Float)] = []
+    for car in cars {
+      guard !car.physicsFaulted, car.control != .player, car.control != .reserved else { car.simulated = false; continue }
+      let p = car.position
+      let distance = points.reduce(Float.infinity) { min($0,simd_distance(p,$1)) }
+      let rank = StreetMotion.physicsRank(distance:distance,active:car.simulated,pressured:pressured)
+      if let rank { candidates.append((car,rank)) }
+    }
+    let chosen = Set(candidates.sorted { $0.1 < $1.1 }.prefix(4).map { $0.0.id })
+    for car in cars {
+      let next = chosen.contains(car.id)
+      if !next && car.simulated {
+        car.coasting = true
+        car.nextRoute = 0
+      }
+      if next && !car.simulated && !car.coasting {
+        car.motion = car.pose.orientation(relativeTo:nil).act([0,0,car.speed])
+        car.spin = .zero
+        car.input = .zero
+      }
+      if next { car.coasting = false }
+      car.simulated = next
+    }
+  }
+
+  var commands:[RallyTrafficInput] {
+    cars.compactMap { car in
+      guard car.simulated, car.control != .player, car.control != .reserved else { return nil }
+      return RallyTrafficInput(id:car.id,profile:car.profile,position:car.position,velocity:car.motion,
+        spin:car.spin,input:car.input,rotation:car.pose.orientation(relativeTo:nil).vector)
+    }
+  }
+
+  func apply(_ poses:[String:RallyPose]) {
+    for car in cars where car.simulated && car.control != .reserved && car.control != .player {
+      guard let state = poses[car.id.uuidString], let matrix = state.matrix, car.pose.parent != nil else { continue }
+      car.pose.setTransformMatrix(matrix,relativeTo:nil)
+      car.absorb(state)
+      car.motion = state.velocity; car.spin = state.spin; car.speed = state.speed
+    }
+  }
+
   func nearby(_ point: SIMD3<Float>) -> StreetCar? {
     cars.filter { $0.control != .player && $0.accessible(from: point) }.min {
       simd_distance($0.position,point) < simd_distance($1.position,point)
@@ -299,12 +383,33 @@ final class RallyTraffic {
     for offset in cars.indices {
       let car = cars[(offset+updateCursor) % cars.count]
       guard car.control != .player else { continue }
-      defer { if car.control != .reserved { publish(car.id,car.position,car.half,car.yaw) } }
-      guard car.control != .reserved && car.control != .vacant, let model = car.model else { continue }
+      car.input = [0,0,0.55]
+      defer { if car.control != .reserved && !car.simulated { publish(car.id,car.position,car.half,car.yaw) } }
+      guard car.control != .reserved else { continue }
+      if car.coasting {
+        // Preserve the last solver pose and momentum through handoff. A
+        // rolled chassis waits for full physics instead of being yaw-snapped.
+        let residual = car.motion * dt
+        if simd_length(residual) < 0.06 {
+          car.pose.setPosition(car.position + residual,relativeTo:nil)
+        }
+        let rate = simd_length(car.spin)
+        if rate > 0.001 && rate < 1000 {
+          let delta = simd_quatf(angle:rate*dt,axis:car.spin/rate)
+          car.pose.setOrientation(delta * car.pose.orientation(relativeTo:nil),relativeTo:nil)
+        }
+        car.motion *= max(0,1-7*dt)
+        car.spin *= max(0,1-8*dt)
+        car.speed = hypot(car.motion.x,car.motion.z)
+        if car.speed > 0.01 || rate > 0.08 || car.pose.orientation(relativeTo:nil).act([0,1,0]).y < 0.98 { continue }
+        car.coasting = false
+      }
+      if car.damage.health == 0 { car.control = .vacant; continue }
+      guard car.control != .vacant, let model = car.model else { continue }
       guard bays.indices.contains(car.goal) else { continue }
       // Leave a stopped vehicle available while the player is beside it.
       if let pedestrian, StreetMotion.inReach(car.pose.convert(position:pedestrian,from:nil),half:car.half) {
-        car.speed = StreetMotion.advance(speed:car.speed,target:0,dt:dt)
+        if !car.simulated { car.speed = StreetMotion.advance(speed:car.speed,target:0,dt:dt) }
         if car.control == .driving { car.control = .waiting }
         car.clear = false
         car.nextProbe = 0
@@ -377,7 +482,7 @@ final class RallyTraffic {
         delta = pullOver
         distance = simd_length(delta)
         if distance < 0.002 {
-          car.speed = StreetMotion.advance(speed:car.speed,target:0,dt:dt)
+          if !car.simulated { car.speed = StreetMotion.advance(speed:car.speed,target:0,dt:dt) }
           car.control = .waiting
           continue
         }
@@ -415,8 +520,16 @@ final class RallyTraffic {
         return abs(d.y) < 0.027 && ahead >= 0 && ahead < car.half.z + 0.032 &&
           abs(d.x*forward.z-d.z*forward.x) < car.half.x + 0.015
       }
-      let targetSpeed: Float = car.clear && time < car.nextProbe+0.12 && !blocked && abs(error) < 0.33 ? min(car.yielding ? 0.085 : model.cruise, distance*1.5) : 0
-      car.speed = StreetMotion.advance(speed: car.speed, target: targetSpeed, dt: dt)
+      let targetSpeed: Float = car.clear && time < car.nextProbe+0.12 && !blocked && (car.simulated || abs(error) < 0.33) ? min(car.yielding ? 0.085 : model.cruise, distance*1.5) : 0
+      if car.simulated {
+        let forwardSpeed = simd_dot(car.motion,forward)
+        let gas = targetSpeed > 0 ? min(0.55,max(0,(targetSpeed-forwardSpeed)*5)) : 0
+        let brake:Float = targetSpeed == 0 ? 0.65 : min(1,max(0,(forwardSpeed-targetSpeed)*5))
+        car.input = [gas * car.damage.power,max(-1,min(1,-error/0.55)),brake]
+        car.control = targetSpeed == 0 && car.speed < 0.001 ? .waiting : .driving
+        continue
+      }
+      car.speed = StreetMotion.advance(speed: car.speed, target: targetSpeed * car.damage.power, dt: dt)
       if car.clear { car.pose.setOrientation(simd_quatf(angle: heading,axis: [0,1,0]), relativeTo: nil) }
       car.pose.setPosition(p + forward * (dt*car.speed), relativeTo: nil)
       car.control = targetSpeed == 0 && car.speed < 0.001 ? .waiting : .driving
@@ -442,6 +555,11 @@ struct RallyPriorityLane {
 }
 
 enum StreetMotion {
+  static func physicsRank(distance:Float,active:Bool,pressured:Bool) -> Float? {
+    let rank = distance - (active ? 0.12 : 0)
+    return rank < (pressured ? 0.35 : 0.55) ? rank : nil
+  }
+
   static func inReach(_ local: SIMD3<Float>, half: SIMD3<Float>) -> Bool {
     abs(local.y) < 0.026 && hypot(max(0,abs(local.x)-half.x),max(0,abs(local.z)-half.z)) <= 0.024
   }

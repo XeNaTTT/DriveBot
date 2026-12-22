@@ -8,7 +8,9 @@ import 'package:driveassistant_ar/features/auth/presentation/auth_gate.dart';
 import 'package:driveassistant_ar/features/auth/presentation/login_screen.dart';
 import 'package:driveassistant_ar/features/auth/presentation/profile_screen.dart';
 import 'package:driveassistant_ar/shared/theme/app_theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -99,6 +101,39 @@ void main() {
     expect(find.text('HUD'), findsOneWidget);
     expect(find.byKey(const Key('account-entry-button')), findsOneWidget);
     controller.dispose();
+  });
+
+  testWidgets('iOS guests can open records without starting AR', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    const channel = MethodChannel('drivebot/rally_diagnostics');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    try {
+      final controller = AuthController(
+        repository: _FakeAuthRepository(),
+        isSupabaseConfigured: false,
+      );
+      await controller.continueAsGuest();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: AccountEntryButton(controller: controller)),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('account-entry-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('REKORDE'));
+      await tester.pumpAndSettle();
+      expect(calls, ['records']);
+    } finally {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('Supabase guest notice lives in account menu', (tester) async {
