@@ -11,6 +11,7 @@
 
 namespace RallyChassis {
 using namespace JPH;
+inline constexpr int collisionSteps = 2;
 struct Profile {
   float mass, torque, steer, clearance, suspension, frequency, damping;
   float pace, launchSeconds; // unscaled m/s and full-throttle rise time
@@ -52,6 +53,12 @@ inline int create(PhysicsSystem *_physics, Vec3 p, float heading, std::string_vi
   body.mFriction = .62f;
   body.mRestitution = .13f;
   body.mMassPropertiesOverride.mMass = profile.mass;
+  // The simplified low collision box omits roof, engine and axle masses.
+  // Increase pitch inertia only. Leave yaw and rollover response unconstrained.
+  auto mass = body.GetMassProperties();
+  mass.mInertia(0,0) *= 5.f;
+  body.mMassPropertiesOverride = mass;
+  body.mOverrideMassProperties = EOverrideMassProperties::MassAndInertiaProvided;
   BodyInterface &bodies = _physics->GetBodyInterface();
   Body *createdBody = bodies.CreateBody(body);
   if (createdBody == nullptr) {
@@ -82,13 +89,19 @@ inline int create(PhysicsSystem *_physics, Vec3 p, float heading, std::string_vi
     settings.mWheels.push_back(wheel);
   }
   auto *controller = new WheeledVehicleControllerSettings;
-  controller->mEngine.mMaxTorque = profile.torque;
+  controller->mEngine.mMaxTorque = profile.torque * .056f;
   // Full-size engine inertia and clutch strength are disproportionate at 50 mm.
-  controller->mEngine.mInertia = .00002f;
-  controller->mTransmission.mClutchStrength = .0003f;
+  controller->mEngine.mInertia = .000000105f;
+  controller->mTransmission.mClutchStrength = .000012f;
+  // A single short shift into drive avoids half-second gaps at miniature speeds.
+  controller->mTransmission.mGearRatios = { 1.f };
+  controller->mTransmission.mSwitchTime = .04f;
+  controller->mTransmission.mClutchReleaseTime = .08f;
+  controller->mTransmission.mSwitchLatency = .08f;
   controller->mEngine.mMinRPM = 200; controller->mEngine.mMaxRPM = 6000;
   controller->mTransmission.mShiftUpRPM = 4500;
   controller->mDifferentials.resize(1);
+  controller->mDifferentials[0].mDifferentialRatio = 608.f * radius / profile.normalSpeed();
   controller->mDifferentials[0].mLeftWheel = 2;
   controller->mDifferentials[0].mRightWheel = 3;
   settings.mController = controller;
@@ -122,7 +135,7 @@ inline int create(PhysicsSystem *_physics, Vec3 p, float heading, std::string_vi
       const float speedSquared = constraint->GetVehicleBody()->GetLinearVelocity().LengthSq();
       const float steer = constraint->GetWheels()[0]->GetSteerAngle();
       side = load * muSide * grip * RallyTires::lateralFactor(speedSquared,steer,wheelbase,
-        longitudinalSlip,sideSlip,wheel >= 2,profile.drift,load*240.f/(profile.mass*9.81f));
+        longitudinalSlip,sideSlip,wheel >= 2,profile.drift,load*(240.f*collisionSteps)/(profile.mass*9.81f));
     });
   _vehicle->SetVehicleCollisionTester(
     new VehicleCollisionTesterCastSphere(moving, .002f));

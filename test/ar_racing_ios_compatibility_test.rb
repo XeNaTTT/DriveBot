@@ -7,13 +7,17 @@ class ArRacingIosCompatibilityTest < Minitest::Test
 
   def test_building_visit_hud_and_walking_control_contract
     assert_includes SOURCE, 'let canUseShop = mode == .onFoot && shop != nil'
-    assert_includes SOURCE, 'canUseShop ? "Betreten"'
+    assert_includes SOURCE, 'var shopTitle = "Betreten"'
+    assert_includes SOURCE, 'canUseShop ? shopTitle : enterTitle'
+    assert_includes SOURCE, 'world.inventory.cash < item.price'
     assert_includes SOURCE, 'mode = .visiting'
     assert_includes SOURCE, 'if mode == .onFoot { walkInput = input }'
     assert_includes SOURCE, 'steeringPad.isHidden = !playing || mode != .onFoot'
     completion = SOURCE.split('if step.done {', 2).last.split('guard settingsPanel.isHidden', 2).first
     assert_includes completion, 'mode = .onFoot'
-    assert_includes completion, 'inventory.pick(item)'
+    assert_includes completion, 'world.inventory.purchase(item)'
+    inventory = File.read(File.expand_path('../ios/Runner/RallyInventory.swift', __dir__))
+    assert_match(/func purchase.*?cash >= item.price, pick\(item\).*?cash -= item.price/m, inventory)
     cancellation = SOURCE.split('func interrupted()', 2).last.split('private var door:', 2).first
     assert_includes cancellation, 'avatar.root.setPosition(visit.start, relativeTo: nil)'
     assert_includes cancellation, 'avatar.root.isEnabled = true'

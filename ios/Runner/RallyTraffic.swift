@@ -42,6 +42,7 @@ final class StreetCar {
   var nextProbe: TimeInterval = 0
   var desiredYaw: Float = 0
   var yielding = false
+  var physicsFaulted = false
   var simulated = false
   var coasting = false
   var motion = SIMD3<Float>.zero
@@ -272,10 +273,19 @@ final class RallyTraffic {
   }
 
   // Hysteresis prevents repeated constraint replacement at the radius boundary.
+  func isolate(_ id:UUID) -> Bool {
+    guard let car = cars.first(where:{ $0.id == id }), !car.physicsFaulted else { return false }
+    car.physicsFaulted = true
+    car.simulated = false; car.coasting = false
+    car.motion = .zero; car.spin = .zero; car.speed = 0
+    car.control = .vacant
+    return true
+  }
+
   func selectPhysics(around points:[SIMD3<Float>], pressured:Bool) {
     var candidates: [(StreetCar,Float)] = []
     for car in cars {
-      guard car.control != .player, car.control != .reserved else { car.simulated = false; continue }
+      guard !car.physicsFaulted, car.control != .player, car.control != .reserved else { car.simulated = false; continue }
       let p = car.position
       let distance = points.reduce(Float.infinity) { min($0,simd_distance(p,$1)) }
       let rank = StreetMotion.physicsRank(distance:distance,active:car.simulated,pressured:pressured)
@@ -394,7 +404,8 @@ final class RallyTraffic {
         if car.speed > 0.01 || rate > 0.08 || car.pose.orientation(relativeTo:nil).act([0,1,0]).y < 0.98 { continue }
         car.coasting = false
       }
-      guard car.damage.health > 0, car.control != .vacant, let model = car.model else { continue }
+      if car.damage.health == 0 { car.control = .vacant; continue }
+      guard car.control != .vacant, let model = car.model else { continue }
       guard bays.indices.contains(car.goal) else { continue }
       // Leave a stopped vehicle available while the player is beside it.
       if let pedestrian, StreetMotion.inReach(car.pose.convert(position:pedestrian,from:nil),half:car.half) {

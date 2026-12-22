@@ -58,12 +58,12 @@ class ChassisImpacts final : public ContactListener {
     recordSupport(a,b,m);
     const auto id = player.load();
 
-    if (std::abs(m.mWorldSpaceNormal.GetY()) > .65f) return;
+    const bool vertical = std::abs(m.mWorldSpaceNormal.GetY()) > .65f;
     if (m.mRelativeContactPointsOn1.empty()) return;
     const auto contact = m.GetWorldSpaceContactPointOn1(0);
     if (!std::isfinite(contact.GetX()) || !std::isfinite(contact.GetY()) || !std::isfinite(contact.GetZ())) return;
     const float closing = (a.GetPointVelocity(contact)-b.GetPointVelocity(contact)).Dot(m.mWorldSpaceNormal);
-    if (!std::isfinite(closing) || closing <= .045f) return;
+    if (!std::isfinite(closing) || closing <= (vertical ? .72f : .045f)) return;
     std::lock_guard<std::mutex> guard(lock);
     for (int i=1;i<9;++i) {
       auto body = supports[i].chassis.load();
@@ -71,6 +71,7 @@ class ChassisImpacts final : public ContactListener {
           closing > hits[i].speed)
         hits[i] = {closing,simd_make_float3(contact.GetX(),contact.GetY(),contact.GetZ())};
     }
+    if (vertical && (a.IsStatic() || b.IsStatic())) return; // player lands via Flight
     if (a.GetID().GetIndexAndSequenceNumber()!=id && b.GetID().GetIndexAndSequenceNumber()!=id) return;
     if (closing <= speed) return;
     speed = closing;
@@ -224,6 +225,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   NSUInteger _floorCount, _actorCount;
   NSInteger _simulationStep;
 }
+- (void)drive:(NSUUID *)identifier from:(simd_float3)spawn heading:(float)heading
+      profile:(NSString *)profile throttle:(float)throttle steering:(float)steering brake:(float)brake traffic:(BOOL)traffic;
 @end
 
 @implementation DBJoltWorld
@@ -331,7 +334,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   _boostEnabled = NO;
   _vehicleMass = profile.mass;
   _wingsInstalled = NO;
-  _baseTorque = profile.torque;
+  _baseTorque = controller->GetEngine().mMaxTorque;
   _impacts.speed = 0; _accumulator = 0; _paused = YES;
   return YES;
 }
@@ -640,7 +643,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       for (auto &slot : _impacts.supports) slot.surface.store(BodyID::cInvalidBodyID);
       operation = @"step.jolt-update";
       integratedStep = timeStep;
-      const EPhysicsUpdateError updateError = _physics->Update((float)timeStep, 1, _temp, _jobs);
+      const EPhysicsUpdateError updateError = _physics->Update((float)timeStep, RallyChassis::collisionSteps, _temp, _jobs);
       if (updateError != EPhysicsUpdateError::None)
         return failure(kUpdateFailed, [NSString stringWithFormat:
           @"Jolt Update meldete EPhysicsUpdateError=%u.", (unsigned)updateError]);
@@ -733,6 +736,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.collided = _impacts.speed > 0;
   if (state.collided) {
     state.impactPoint = _impacts.point;
+    state.metalImpact = std::any_of(_opponents.begin(),_opponents.end(),[&](const auto &entry) {
+      return entry.second.body == _impacts.other;
+    });
     for (const auto &entry : _meshes) {
       if (entry.second != _impacts.other) continue;
       state.impactCollider = [NSString stringWithUTF8String:entry.first.c_str()];

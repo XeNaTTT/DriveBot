@@ -62,9 +62,9 @@ inline float lateralFactor(float speedSquared, float steering, float wheelbase, 
   const float combined = std::clamp(std::abs(longitudinalSlip),0.f,1.f);
   const float slide = std::clamp(std::abs(sideSlip)/.42f,0.f,1.f);
   const float unloaded = std::clamp(1.f-loadRatio,0.f,1.f);
-  const float cost = rear ? profile*(.17f+.16f*combined+.18f*slide+.08f*unloaded)
-                          : .095f+.09f*combined+.11f*slide;
-  return std::clamp(1.f-demand*cost,.43f,1.f);
+  const float cost = rear ? profile*(.33f+.20f*combined+.15f*slide+.065f*unloaded)
+                          : -.10f+.05f*combined+.08f*slide;
+  return std::clamp(1.f-demand*cost,.21f,1.10f);
 }
 
 struct Rocking {

@@ -1154,6 +1154,77 @@ class RunnerTests: XCTestCase {
     XCTAssertGreaterThan(SteeringInput.normalizedTilt(0.3), 0)
   }
 
+  func testContactPanelsAndRestingDamage() {
+    let hits: [(SIMD3<Float>,RallyPanel)] = [
+      ([0,0,2],.front),([0,0,-2],.rear),([-1,0,0],.left),([1,0,0],.right),([0,1,0],.roof)
+    ]
+    for (point,panel) in hits {
+      XCTAssertEqual(RallyPanel.nearest(point,half:[1,1,2]),panel)
+      var damage = RallyCarDamage()
+      for i in 0..<600 { XCTAssertFalse(damage.impact(speed:0.01,at:Double(i)/60,panel:panel)) }
+      XCTAssertEqual(damage.percent,0)
+      XCTAssertTrue(damage.impact(speed:0.7,at:11,panel:panel))
+      XCTAssertFalse(damage.impact(speed:0.7,at:11.1,panel:panel))
+      XCTAssertEqual(damage.panels,[panel:48])
+      XCTAssertLessThan(damage.power,1)
+      XCTAssertTrue(damage.impact(speed:1,at:12,panel:panel))
+      XCTAssertEqual(damage.power,0)
+    }
+  }
+
+  @MainActor func testTrafficHandoffPreservesIdentityMomentumAndDamage() throws {
+    let fleet = RallyTraffic()
+    let tile = AnchorEntity(world:SIMD3<Float>.zero)
+    fleet.spawn(tile:tile,block:0,count:1)
+    let car = try XCTUnwrap(fleet.cars.first)
+    car.speed = 0.04
+    XCTAssertTrue(car.damage.impact(speed:0.3,at:1,panel:.rear))
+    let start = car.position
+    fleet.selectPhysics(around:[start],pressured:false)
+    let command = try XCTUnwrap(fleet.commands.first)
+    XCTAssertEqual(simd_length(command.velocity),0.04,accuracy:0.0001)
+    fleet.selectPhysics(around:[start+[0.6,0,0]],pressured:false)
+    XCTAssertTrue(car.simulated)
+    fleet.selectPhysics(around:[start+[0.75,0,0]],pressured:false)
+    XCTAssertTrue(car.coasting)
+    XCTAssertTrue(fleet.commands.isEmpty)
+    fleet.selectPhysics(around:[start],pressured:false)
+    let next = try XCTUnwrap(fleet.commands.first)
+    XCTAssertEqual(next.id,command.id)
+    XCTAssertEqual(next.position,start)
+    XCTAssertEqual(next.rotation,command.rotation)
+    XCTAssertEqual(next.velocity,command.velocity)
+    XCTAssertEqual(car.damage.panels[.rear],20)
+    fleet.selectPhysics(around:[start+[0.50,0,0]],pressured:true)
+    XCTAssertFalse(car.simulated)
+  }
+
+  func testDynamicTrafficCollisionThenVehicleReplacement() throws {
+    let world = DBJoltWorld(), id = UUID()
+    installGround(in:world)
+    try world.prepareVehicle(at:.zero,heading:0,profile:"compact")
+    world.setPaused(false)
+    world.driveTraffic(id,at:[0,0.009,-0.09],rotation:[0,0,0,1],
+                       velocity:[0,0,0.65],spin:.zero,profile:"sedan",input:.zero)
+    var struck = false
+    for _ in 0..<30 {
+      let state = world.step(1.0/60)
+      XCTAssertTrue(state.success)
+      let other = try XCTUnwrap(state.opponents[id.uuidString])
+      XCTAssertEqual(other.axles?.count,4)
+      if state.collided && state.metalImpact && other.contactSpeed > 0 { struck = true }
+    }
+    XCTAssertTrue(struck)
+    world.removeStaticMesh(id)
+    try world.prepareVehicle(at:[0.3,0,0],heading:0,profile:"offroad")
+    world.setPaused(false)
+    let next = world.step(1.0/60)
+    XCTAssertTrue(next.success)
+    XCTAssertEqual(next.vehicleCount,1)
+    XCTAssertEqual(next.wheels.count,4)
+    XCTAssertTrue(next.opponents.isEmpty)
+  }
+
   private func installGround(in world: DBJoltWorld) {
     let vertices: [SIMD3<Float>] = [[-5, 0, -5], [5, 0, -5], [5, 0, 5], [-5, 0, 5]]
     let indices: [UInt32] = [0, 2, 1, 0, 3, 2]

@@ -159,6 +159,7 @@ struct RallyVehicleVisual {
       shell.position = [(l-r)*0.23,-roof*0.12,rear*0.5]
     }
     let bike = profile == "motorcycle"
+    let bounds = root.children.first(where:{ $0.name.hasPrefix("car_") })?.visualBounds(relativeTo:root)
     for (panel,value) in damage.panels {
       let key = "damage."+String(panel.rawValue)
       let mark = root.findEntity(named:key) ?? Entity()
@@ -193,14 +194,14 @@ struct RallyVehicleVisual {
       }
       let width:Float = bike ? 0.11 : 0.23
       switch panel {
-      case .front: mark.position = [0,0.015,bike ? 0.31 : 0.456]
-      case .rear: mark.position = [0,0,bike ? -0.33 : -0.465]
+      case .front: mark.position = [0,0.015,(bounds?.max.z ?? (bike ? 0.31 : 0.456)) + 0.003]
+      case .rear: mark.position = [0,0,(bounds?.min.z ?? (bike ? -0.33 : -0.465)) - 0.003]
       case .left,.right:
         mark.orientation = simd_quatf(angle:.pi/2,axis:[0,1,0])
-        mark.position = [panel == .left ? -width : width,0.02,0]
+        mark.position = [panel == .left ? (bounds?.min.x ?? -width)-0.003 : (bounds?.max.x ?? width)+0.003,0.02,0]
       case .roof:
         mark.orientation = simd_quatf(angle:.pi/2,axis:[1,0,0])
-        mark.position = [0,bike ? 0.16 : 0.29,0]
+        mark.position = [0,(bounds?.max.y ?? (bike ? 0.16 : 0.29)) + 0.003,0]
       }
     }
   }

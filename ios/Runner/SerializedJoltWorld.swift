@@ -55,7 +55,16 @@ final class SerializedJoltWorld {
     }
   }
 
-  func removeVehicle() { queue.async { [world] in world.removeVehicle() } }
+  func releaseTraffic() {
+    queue.async { [self] in
+      for id in trafficIDs { world.removeStaticMesh(id) }
+      trafficIDs.removeAll()
+    }
+  }
+  func removeVehicle() {
+    releaseTraffic()
+    queue.async { [world] in world.removeVehicle() }
+  }
   func wings(_ enabled: Bool) { queue.async { [world] in world.setWingsInstalled(enabled) } }
   func boost(_ enabled: Bool) { queue.async { [world] in world.setBoostEnabled(enabled) } }
   func setPaused(_ paused: Bool) { queue.async { [world] in world.setPaused(paused) } }
@@ -192,6 +201,7 @@ struct RallyPhysicsFrame: Sendable {
   let impactCollider: String?
   let operation: String
   let simulationStep, groundedWheelCount, bodyCount, vehicleCount, floorCount, actorCount: Int
+  let metalImpact: Bool
   let collided, standstillHeld: Bool
   let timeStep: Double
 
@@ -213,6 +223,7 @@ struct RallyPhysicsFrame: Sendable {
     vehicleCount = Int(state.vehicleCount)
     floorCount = Int(state.floorCount)
     actorCount = Int(state.actorCount)
+    metalImpact = state.metalImpact
     collided = state.collided
     standstillHeld = state.standstillHeld
     timeStep = state.timeStep

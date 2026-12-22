@@ -187,7 +187,7 @@ final class RallyRace: NSObject {
   private var planning = false
   private var generation = UUID()
   private lazy var gate = RallyGateVisual()
-  private var cars: [StreetCar] = []
+  private(set) var cars: [StreetCar] = []
   private(set) var commands: [RaceDriverInput] = []
   private var drivers = RallyDrivingStyle.opponents.map(RallyRaceDriver.init)
   private var nextDriver = 0

@@ -43,6 +43,11 @@ int main() {
     assert(recoveryTorque(up,true,0,1,0,0,.085f) == 0);
   }
   assert(recoveryTorque(1,true,0,1,1,0,.085f) == 0);
+  Rocking rocking;
+  assert(rocking.sample(1,0,0,.016f)==0);
+  assert(rocking.sample(-1,0,0,.016f)>0);
+  assert(rocking.sample(-1,0,1,.016f)==0);
+  assert(rocking.sample(1,0,0,.016f)==0);
   Flight jump;
   for (int i=0;i<8;++i) jump.advance(0,false,1,.04f,.4f);
   assert(jump.phase == Phase::Jump);

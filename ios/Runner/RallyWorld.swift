@@ -25,8 +25,9 @@ enum RallyPanel: Int, CaseIterable {
 struct RallyCarDamage {
   static let thresholds = [20,40,70,90,100]
   private(set) var panels: [RallyPanel:Int] = [:]
-  var stage: Int { Self.thresholds.filter { percent >= $0 }.count }
-  var power: Float { [1,1,0.84,0.60,0.32,0][stage] }
+  var stage: Int { Self.thresholds.firstIndex { percent < $0 } ?? Self.thresholds.count }
+  private static let output: [Float] = [1,1,0.84,0.60,0.32,0]
+  var power: Float { Self.output[stage] }
   var exhaust: Int { max(smokeLevel,stage >= 3 ? 2 : stage >= 2 ? 1 : 0) }
 
   private(set) var percent = 0

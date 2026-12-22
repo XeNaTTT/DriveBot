@@ -54,6 +54,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     UnlitMaterial(color:$0.withAlphaComponent(0.65))
   }
   private var smokeTime: TimeInterval = 0
+  private var trafficSmokeTime: TimeInterval = 0
+  private var trafficSmokeIndex = 0
   private var smoke: [(entity: ModelEntity, born: TimeInterval, radius: Float)] = []
 
   private let resetButton = UIButton(type: .system)
@@ -96,6 +98,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
   private var displayLink: CADisplayLink?
   private var previousTime: CFTimeInterval = 0
+  private var trafficSelectionDue = false
   private var physicsStepPending = false
   private var physicsFailed = false
   private var trackingInterrupted = false
@@ -1105,7 +1108,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
   }
 
-  @objc private func interact() { performInteraction(preferCar:false) }
+  @MainActor @objc private func interact() { performInteraction(preferCar:false) }
   @objc private func useNearbyCar() { performInteraction(preferCar:true) }
 
   @MainActor private func performInteraction(preferCar:Bool) {
@@ -1135,6 +1138,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         equip(walker)
         avatar = walker
         currentCar?.visual.root.findEntity(named:"rider")?.isEnabled = false
+        district.fleet.selectPhysics(around:[],pressured:false)
+        physics.releaseTraffic()
         mode = .exiting
         transitionTime = 0
         updateMessage()
@@ -1239,6 +1244,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.plume = nil
       self.deployed = false
       target.floorY = ground.y
+      target.physicsFaulted = false
       target.coasting = false
       target.simulated = false
       target.control = .player
@@ -1563,7 +1569,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       } else { checkpointRace.pause() }
       for id in checkpointRace.drainRemoved() { physics.removeStaticMesh(id) }
       refreshLocalMeshes(around:pose.position(relativeTo:nil),time:link.timestamp)
-      if plan.decide && mode == .driving && !physicsStepPending {
+      if plan.decide { trafficSelectionDue = true }
+      if trafficSelectionDue && mode == .driving && !physicsStepPending {
+        trafficSelectionDue = false
         district.fleet.selectPhysics(around:[pose.position(relativeTo:nil)] + checkpointRace.trafficObstacles,
                                      pressured:link.timestamp < pressureUntil)
       }
@@ -1748,7 +1756,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
     let panel = RallyPanel.nearest(car.pose.convert(position:point,from:nil),half:car.half)
     guard applyDamage(car,speed:state.impactSpeed,panel:panel) else { return }
-    if state.impactSpeed >= 0.46 && CACurrentMediaTime() >= pressureUntil && state.impactCollider == nil {
+    if state.impactSpeed >= 0.46 && CACurrentMediaTime() >= pressureUntil && state.metalImpact {
       destruction.spark(at:point,stage:stage)
     }
     if panel == .front && state.impactSpeed >= RallyCarDamage.detachmentSpeed {
@@ -1781,18 +1789,31 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   private func updateSmoke(_ pose: Entity, time: TimeInterval) {
     guard RallyIsolation.enabled("smoke") else { return }
-    guard world.damage.exhaust > 0 || !smoke.isEmpty else { return }
-    let heavy = world.damage.exhaust == 2
-    if time >= pressureUntil, world.damage.exhaust > 0, smoke.count < 8, time - smokeTime > (heavy ? 0.12 : 0.32) {
-      smokeTime = time
+    func emit(from source:Entity, length:Float, heavy:Bool) {
       let material = smokeMaterials[heavy ? 1 : 0]
       let puff = smokePool.popLast() ?? ModelEntity(mesh:smokeMesh,materials:[material])
       puff.model?.materials = [material]
-      let radius: Float = heavy ? 0.003 : 0.0018
-      pose.addChild(puff)
-      let length = vehicleVisualRoot?.scale.x ?? 0.05
+      source.addChild(puff)
       puff.position = [0,0.12*length,0.36*length]
-      smoke.append((puff,time,radius))
+      smoke.append((puff,time,heavy ? 0.003 : 0.0018))
+    }
+    let heavy = world.damage.exhaust == 2
+    if time >= pressureUntil, world.damage.exhaust > 0, smoke.count < 8, time - smokeTime > (heavy ? 0.12 : 0.32) {
+      smokeTime = time
+      emit(from:pose,length:vehicleVisualRoot?.scale.x ?? 0.05,heavy:heavy)
+    }
+    // Share the eight-puff budget. Reserve capacity for the player's engine.
+    if time >= pressureUntil, time >= trafficSmokeTime, smoke.count < 7 {
+      trafficSmokeTime = time + (heavy ? 0.45 : 0.18)
+      let nearby = (district.fleet.cars + checkpointRace.cars).filter {
+        $0.pose !== pose && $0.pose.parent != nil && $0.damage.exhaust > 0 &&
+          simd_distance($0.position,pose.position(relativeTo:nil)) < 0.65
+      }
+      if !nearby.isEmpty {
+        trafficSmokeIndex = (trafficSmokeIndex + 1) % nearby.count
+        let car = nearby[trafficSmokeIndex]
+        emit(from:car.pose,length:car.visual.root.scale.x,heavy:car.damage.exhaust == 2)
+      }
     }
     smoke.removeAll { puff in
       let age = Float(time - puff.born)
@@ -1826,11 +1847,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let now = CACurrentMediaTime()
     if let failure = error as? PhysicsFailure, failure.operation.hasPrefix("step.encode-opponent/") {
       guard let id = UUID(uuidString:String(failure.operation.dropFirst("step.encode-opponent/".count))),
-            checkpointRace.prepareOpponentRecovery(id,district:district) else {
+            district.fleet.isolate(id) || checkpointRace.prepareOpponentRecovery(id,district:district) else {
         stopAfterPhysicsFailure(error); return
       }
       PhysicsDiagnostics.save(physicsReport(error,failure:failure))
-      RallyLog.record("Renngegner Wiederherstellung angefordert \(id) step=\(failure.simulationStep)")
+      RallyLog.record("NPC isoliert \(id) step=\(failure.simulationStep)")
       physics.removeStaticMesh(id)
       previousTime = 0
       physics.setPaused(trackingInterrupted || mode != .driving)
