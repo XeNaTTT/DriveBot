@@ -4,6 +4,7 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 // Read-only observer. All samples use metres, seconds, +Z forward and +Y up.
 namespace RallyStunts {
@@ -243,8 +244,67 @@ struct Detector {
     return ground.drifting>=c.drift;
   }
 };
+struct Scoring {
+  static int score(const Event &e,const Configuration &c) {
+    std::string_view k=e.kind;
+    if(k=="air" || k=="big" || k=="mega") {
+      int base=k=="mega"?c.megaAir:k=="big"?c.bigAir:c.airtime;
+      int start=k=="mega"?c.mega:k=="big"?c.big:c.air;
+      return base+std::max(0,int((e.value-start/hz)*150));
+    }
+    if(k=="long") return std::clamp(int(e.value*c.distanceRate),100,c.jumpCap);
+    if(k=="high") return std::clamp(int(e.value*c.heightRate),100,c.heightCap);
+    if(k=="drift") return std::clamp(int(e.value*c.driftRate)+e.points,50,c.driftCap);
+    if(k=="two") return std::clamp(int(e.value*c.twoRate)+e.points,100,c.twoCap);
+    if(k=="donut") return std::max(15,int(c.donut/e.value));
+    if(k=="near") return c.near;
+    if(k=="fast") return c.fast;
+    if(k=="perfect") return c.clean;
+    if(k=="spin") return c.spins[std::clamp(int(e.value/180)-1,0,3)];
+    if(k=="roll" || k=="back" || k=="front")
+      return e.value>=2 ? c.doubleFlip+int(e.value-2)*c.flip : k=="roll"?c.roll:c.flip;
+    return 0;
+  }
+};
+struct Combo {
+  int chain=0,base=0,left=0;
+  float factor(const Configuration &c) const {
+    return std::min(c.maxFactor,1+std::max(0,chain-1)*c.increment);
+  }
+  int total(const Configuration &c) const {return int(std::round(base*factor(c)));}
+  void apply(unsigned first,bool busy,const Configuration &c,Output &out) {
+    for(unsigned i=first;i<out.count;++i) {
+      auto &e=out.events[i];
+      if(std::string_view(e.kind)=="crash") {
+        out.count=i+(chain>0);
+        *this={};break;
+      }
+      e.points=Scoring::score(e,c);
+      if(e.points>0) {
+        chain=std::min(1000000,chain+1);
+        base=std::min(100000000,base+e.points);
+        left=c.window;
+      }
+    }
+    if(chain && !busy && out.count==first && --left<=0) {
+      out.emit("bank",float(chain),total(c));
+      *this={};
+    }
+    out.remaining=float(left)/c.window;out.total=total(c);out.chain=chain;out.factor=factor(c);
+  }
+};
 struct Engine {
   Configuration cfg;
-  void tick(const Sample &,Output &) {}
+  Detector detector;
+  Combo combo;
+  void tick(const Sample &s,Output &out) {
+    unsigned first=out.count;
+    bool busy=detector.update(s,cfg,out);
+    if(out.interrupted) {
+      detector={};combo={};out={};out.interrupted=true;
+      return;
+    }
+    combo.apply(first,busy,cfg,out);
+  }
 };
 }
