@@ -4,6 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('garage opens the RALLY CUSTOMS workshop', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(theme: buildAppTheme(), home: const ArRacingScreen()),
+    );
+    expect(find.byKey(const Key('open-rally-garage-workshop')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open-rally-garage-workshop')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rally-garage-workshop')), findsOneWidget);
+    expect(find.text('RALLY CUSTOMS'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('close-garage-workshop')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ar-racing-garage')), findsOneWidget);
+  });
   testWidgets('swiping the showroom changes the selected race vehicle', (
     tester,
   ) async {
