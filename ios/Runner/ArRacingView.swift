@@ -1578,7 +1578,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       for id in meshWork.keys where meshRevisions[id] == nil { jobs.insert("retired-\(id)") }
       let tracking = arView.session.currentFrame.map { String(describing:$0.camera.trackingState) } ?? "kein Frame"
       let monitor = RallyPressureMonitor.shared
-      let status = "mode=\(mode) tracking=\(tracking) bodiesLastStep=\(lastBodyCount) jobs=\(jobs.count) mesh=\(meshWork.count)/\(dirtyMeshes.count) MiB=\(RallyLog.memoryMB) warnings=\(monitor.received)"
+      let pursuit = "stars=\(police.stars) police=\(police.units.count) air=\(police.aircraft?.active == true) isolated=\(police.faultCount)"
+      let status = "mode=\(mode) tracking=\(tracking) bodiesLastStep=\(lastBodyCount) jobs=\(jobs.count) mesh=\(meshWork.count)/\(dirtyMeshes.count) MiB=\(RallyLog.memoryMB) warnings=\(monitor.received) \(pursuit)"
       coordinator.checkpoint(arView.scene,time:link.timestamp,session:diagnosticSession,status:status)
       let fps = Int(Double(diagnosticFrames)/interval)
       let cpu = rrProcessCPUSeconds()
@@ -1679,9 +1680,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       if plan.decide, !trackingInterrupted,settingsPanel.isHidden,
          case .normal = arView.session.currentFrame?.camera.trackingState,let parent=carAnchor {
         police.reduced=link.timestamp<pressureUntil
-        police.decide(dt:plan.decisionDelta,player:avatar?.root.position(relativeTo:nil) ?? pose.position(relativeTo:nil),
-          vehicle:mode == .driving ? currentCar?.id : nil,inside:mode == .visiting,view:arView,
-          district:district,parent:parent,physics:physics)
+        RallyPerformance.measure("Pursuit decisions") {
+          police.decide(dt:plan.decisionDelta,player:avatar?.root.position(relativeTo:nil) ?? pose.position(relativeTo:nil),
+            vehicle:mode == .driving ? currentCar?.id : nil,inside:mode == .visiting,
+            canStop:mode == .driving || mode == .onFoot,view:arView,district:district,parent:parent,physics:physics)
+        }
         if police.arrestPending && !preparingSwitch && !physicsStepPending {
           returnAfterArrest()
           return
@@ -1906,7 +1909,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     releaseInputs()
     for u in police.units { police.retire(u,physics) }
     if mode == .takingOver { cancelSwitch() }
-    if let walker=avatar { coordinator.remove(walker.root);avatar=nil }
+    if let walker=avatar { walker.stop();coordinator.remove(walker.root);avatar=nil }
     mode = .driving
     world.inventory.enterVehicle()
     let last=safeSupport.flatMap { $0.car==car.id ? $0.point : nil }
@@ -1942,6 +1945,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.vehicleVisualRoot=replacement.root;self.wheels=replacement.wheels
       self.vehicleTrim=[]
       car.damage=RallyCarDamage();self.world.damage=car.damage
+      self.calibrateSteering()
+      self.refreshBoostVisuals()
       self.rememberSupport(state,transform:pose)
       _ = RallyRenderSystem.apply(state,wheels:self.wheels,chassisTransform:pose,pose:car.pose,visualRoot:replacement.root)
       self.physics.wings(self.world.inventory.wings)
@@ -2053,7 +2058,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let now = CACurrentMediaTime()
     if let failure = error as? PhysicsFailure, failure.operation.hasPrefix("step.encode-opponent/") {
       guard let id = UUID(uuidString:String(failure.operation.dropFirst("step.encode-opponent/".count))),
-            district.fleet.isolate(id) || checkpointRace.prepareOpponentRecovery(id,district:district) else {
+            police.isolate(id) || district.fleet.isolate(id) || checkpointRace.prepareOpponentRecovery(id,district:district) else {
         stopAfterPhysicsFailure(error); return
       }
       PhysicsDiagnostics.save(physicsReport(error,failure:failure))

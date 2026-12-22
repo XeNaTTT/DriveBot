@@ -30,7 +30,7 @@ static inline bool rrOffend(RRWanted *w,int kind,uint64_t event,RRLocation place
   for(int i=0;i<32;++i) if(w->seenEvents[i]==event) return false;
   w->seenEvents[w->cursor++ % 32]=event;
   w->cursor%=32;
-  if(!w->level && w->points+rrOffences[kind]>=100) {
+  if(!w->level && w->points+rrOffences[kind]>=rrThresholds[0]) {
     w->known=place; w->velocity=(RRLocation){0}; w->vehicle=0; w->walking=false;
     w->witnessed=false; w->lastSeen=w->began=w->time;
     w->phase=RRInvestigate; w->reward=0;

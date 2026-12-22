@@ -10,7 +10,10 @@ if [[ ! -f "$jolt/Jolt/Jolt.h" || $(git -C "$jolt" rev-parse HEAD) != "$pin" ]];
 fi
 git -C "$jolt" diff --quiet HEAD -- Jolt
 work=$(mktemp -d)
-trap 'rm -f "$work/tires" "$work/track" "$work/stunts"; rmdir "$work"' EXIT
+trap 'rm -f "$work/tires" "$work/track" "$work/stunts" "$work/pursuit"; rmdir "$work"' EXIT
+compiler_c=${CC:-clang}
+"$compiler_c" -std=c11 "$root/test/rally_pursuit.c" -lm -o "$work/pursuit"
+"$work/pursuit"
 bridge="$root/ios/DriveBotJolt/Sources"
 compiler=${CXX:-clang++}
 "$compiler" -std=c++17 -I"$bridge" "$root/test/rally_tires_test.cpp" -o "$work/tires"

@@ -70,5 +70,27 @@ int main(void) {
     if(n==0) CHECK(switcher.reward==100);
     if(n==1) CHECK(!switcher.reward);
   }
+  for(int tier=0;tier<5;tier++) {
+    RRWanted caseFile={0};
+    for(int i=0;i<rrThresholds[tier];i+=100) rrOffend(&caseFile,RRTheft,i+1,p);
+    CHECK(caseFile.level==tier+1);
+    rrPursue(&caseFile,.05,true,false,p,p,42,false,.5);
+    int end=(int)(rrSearchTimes[tier+1]*20);
+    for(int i=0;i<end-1;++i) rrPursue(&caseFile,.05,false,false,hidden,p,0,false,0);
+    CHECK(caseFile.level==tier+1 && caseFile.phase==RRSearch);
+    rrPursue(&caseFile,.06,false,false,hidden,p,0,false,0);
+    CHECK(caseFile.level==0 && caseFile.phase==RREscaped);
+  }
+  RRWanted accident={0}; accident.time=1;
+  CHECK(rrTrafficImpact(&accident,12,p,.4,true,false,false) && accident.points==40);
+  CHECK(!rrTrafficImpact(&accident,12,p,.4,true,false,false));
+  CHECK(rrTrafficImpact(&accident,13,p,.4,true,false,false) && accident.points==90);
+  CHECK(rrTrafficImpact(&accident,14,p,.5,true,true,false) && accident.points==190);
+  CHECK(rrOffend(&accident,RRDestroyed,15,p) && accident.points==340);
+  CHECK(rrOffend(&accident,RRShot,16,p) && accident.points==420);
+  CHECK(rrTrafficImpact(&accident,17,p,.5,true,true,true) && accident.points==520);
+  CHECK(!rrSight(1.1,1,false,true));
+  CHECK(rrBlock((RRLocation){0,0,0},goal,wall,top)==.5f);
+  CHECK(!rrOffend(&accident,RRShot,20,(RRLocation){NAN,0,0}));
   printf("%d pursuit checks passed\n",checks);
 }

@@ -99,8 +99,10 @@ import UIKit
       aim=known
     }
     let p=position
-    let desired=base+[sin(time*1.6)*0.124*orbit,sin(time*3)*0.007,cos(time*1.6)*0.124*orbit]
-    velocity+=(desired-p)*dt*6-velocity*dt*4
+    let angle=time*1.6, radius:Float=0.124*orbit
+    let desired=base+PolicePoint(sin(angle)*radius,sin(time*3)*0.007,cos(angle)*radius)
+    let acceleration=(desired-p)*6-velocity*4
+    velocity+=acceleration*dt
     if simd_length(velocity)>0.38 { velocity=simd_normalize(velocity)*0.38 }
     let next=p+velocity*dt
     if clear(p,next) { body.setPosition(next,relativeTo:nil) }
@@ -129,9 +131,10 @@ import UIKit
         normal = .zero;normal[i]=offset[i]>0 ? 1 : -1
       }
     }
-    beam.isEnabled = !director.reduced
-    spot.isEnabled=length<0.7 && !director.reduced
-    if length>0.001 && simd_length(normal)>0.9 {
+    let surfaceOK=length>0.001 && simd_length(normal)>0.9 && simd_length(normal).isFinite
+    beam.isEnabled = !director.reduced && surfaceOK
+    spot.isEnabled=length<0.7 && beam.isEnabled
+    if beam.isEnabled {
       beam.setPosition(origin,relativeTo:nil);beam.setOrientation(q,relativeTo:nil)
       beam.scale=PolicePoint(repeating:length)
       spot.setPosition(origin+dir*length+normal*0.0008,relativeTo:nil)

@@ -1,5 +1,7 @@
 # Stunts und persönliche Rekorde
 
+Die [Fahndung in Phase 3](living-world-police.md) ergänzt direkte Stunt-Boni und beschreibt das Verhalten von Combos bei einer Festnahme.
+
 Ausgangspunkt ist Gameplay Physics V3 auf 947047f. Branch feature/stunts-and-records. Die Arbeitskopie war beim Wechsel sauber. Die Fahrzeugabstimmung, Jolt-Integration, Rennplatzierung und Spielwährung bleiben unverändert.
 
 ## Datenfluss
