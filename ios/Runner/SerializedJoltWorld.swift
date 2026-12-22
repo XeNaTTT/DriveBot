@@ -81,6 +81,7 @@ final class SerializedJoltWorld {
     if state.success {
       guard state.chassis?.matrix != nil, state.speedMetersPerSecond.isFinite,
             state.speedMetersPerSecond >= 0, (0...4).contains(state.groundedWheelCount),
+            state.landingSpeed.isFinite, state.lateralSlip.isFinite,
             state.timeStep.isFinite, state.timeStep >= 0, state.supportHeight.isFinite,
             !state.collided || (state.impactSpeed.isFinite && simd_length(state.impactPoint).isFinite),
             state.wheels.count == 4, state.wheels.enumerated().allSatisfy({ $0.offset == $0.element.wheelIndex && $0.element.matrix != nil }),
@@ -183,6 +184,8 @@ struct RallyPhysicsFrame: Sendable {
   let wheels: [RallyPose]
   let opponents: [String:RallyPose]
   let speedMetersPerSecond, supportHeight, impactSpeed: Float
+  let motionPhase: Int
+  let landingSpeed,lateralSlip: Float
   let impactPoint: SIMD3<Float>
   let impactCollider: String?
   let operation: String
@@ -196,6 +199,8 @@ struct RallyPhysicsFrame: Sendable {
     opponents = state.opponents.mapValues(RallyPose.init)
     speedMetersPerSecond = state.speedMetersPerSecond
     supportHeight = state.supportHeight
+    motionPhase = state.motionPhase
+    landingSpeed = state.landingSpeed; lateralSlip = state.lateralSlip
     impactSpeed = state.impactSpeed
     impactPoint = state.impactPoint
     impactCollider = state.impactCollider

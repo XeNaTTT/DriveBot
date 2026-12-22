@@ -35,6 +35,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) float appliedBrake;
 @property(nonatomic) BOOL standstillHeld;
 @property(nonatomic) float appliedSteering;
+@property(nonatomic) NSInteger motionPhase;
+@property(nonatomic) float landingSpeed;
+@property(nonatomic) float lateralSlip;
 @property(nonatomic) BOOL collided;
 @property(nonatomic) float impactSpeed;
 @property(nonatomic) simd_float3 impactPoint;

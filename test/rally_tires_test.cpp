@@ -43,4 +43,14 @@ int main() {
     assert(recoveryTorque(up,true,0,1,0,0,.085f) == 0);
   }
   assert(recoveryTorque(1,true,0,1,1,0,.085f) == 0);
+  Flight jump;
+  for (int i=0;i<8;++i) jump.advance(0,false,1,.04f,.4f);
+  assert(jump.phase == Phase::Jump);
+  assert(jump.advance(3,false,1,0,-.9f) == .9f);
+  assert(jump.phase == Phase::Landing);
+  assert(jump.advance(4,false,1,0,-.9f)==0);
+  jump.advance(0,true,-1,.01f,0);
+  assert(jump.phase == Phase::Tipped);
+  for(int i=0;i<200;++i) jump.advance(0,false,1,-.2f*i,-12);
+  assert(jump.phase == Phase::Lost);
 }

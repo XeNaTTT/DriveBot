@@ -8,6 +8,30 @@ inline float serviceTorque(float mass, float radius) {
   return (mass + .010f) * radius * 3.8f / 4.f;
 }
 
+enum class Phase { Ground, Gap, Jump, Fall, Landing, Tipped, Lost };
+struct Flight {
+  int ticks = 0;
+  bool launched = false;
+  float start = 0;
+  Phase phase = Phase::Ground;
+  float advance(int wheels, bool supported, float up, float y, float vertical) {
+    if (wheels || supported) {
+      const bool landed = ticks >= 3;
+      phase = up < .38f ? Phase::Tipped : landed ? Phase::Landing : Phase::Ground;
+      ticks = 0;
+      launched = false;
+      return landed ? std::max(0.f,-vertical) : 0.f;
+    }
+    if (!ticks) start = y;
+    ++ticks;
+    launched |= vertical > .045f;
+    if (ticks > 180 && start-y > 20.f && vertical < -10.f) phase = Phase::Lost;
+    else if (ticks < 3) phase = Phase::Gap;
+    else phase = launched && y > start-.05f ? Phase::Jump : Phase::Fall;
+    return 0;
+  }
+};
+
 struct ServiceBrake {
   float pressure = 0;
   bool holding = false;

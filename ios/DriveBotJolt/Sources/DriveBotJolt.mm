@@ -219,6 +219,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   BOOL _boostEnabled;
   BOOL _wingsInstalled;
   RallyTires::Rocking _rocking;
+  RallyTires::Flight _flight;
   ChassisImpacts _impacts;
   NSUInteger _floorCount, _actorCount;
   NSInteger _simulationStep;
@@ -284,6 +285,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
          _physics != nullptr;
 }
 - (void)removeVehicle {
+  _flight = {};
   _rocking = {};
   _serviceBrake = {};
   _driveDemand = 0;
@@ -560,6 +562,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
     if (!initialBodyLock.Succeeded())
       return failure(kInvalidVehicle, @"Der Fahrzeugkörper existiert nicht mehr.");
   }
+  float landing = 0, slip = 0;
   if (!_paused && std::isfinite(elapsed) && elapsed > 0) {
     operation = @"step.jolt-update";
     constexpr double timeStep = 1.0 / 60.0;
@@ -655,8 +658,24 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       const int contacts = (int)std::count_if(wheels.begin(), wheels.end(),
         [](const Wheel *wheel) { return wheel && wheel->HasContact(); });
       const float up = (bodies.GetRotation(_car) * Vec3::sAxisY()).GetY();
+      const bool support = _impacts.supports[0].surface.load() != BodyID::cInvalidBodyID;
+      const float touch = _flight.advance(contacts,support,up,bodies.GetPosition(_car).GetY(),linear.GetY());
+      landing = std::max(landing,touch);
+      if (_flight.phase == RallyTires::Phase::Lost) {
+        operation = @"step.outside-world";
+        return failure(kInvalidTransform, @"Fahrzeug weit unterhalb des Spielbereichs.");
+      }
+      bool grade = false;
+      for (auto *wheel : wheels) {
+        if (wheel->HasContact() && wheel->GetContactNormal().GetY() < .998f) grade = true;
+      }
+      if (contacts >= 2 && up > .6f && v.LengthSq() > .025f) {
+        const Vec3 local = bodies.GetRotation(_car).Conjugated() * v;
+        slip = std::max(slip,std::abs(local.GetX()) / std::max(.1f,v.Length()));
+      }
       const bool held = _serviceBrake.holding;
-      if (_serviceBrake.settle(std::hypot(v.GetX(), v.GetZ()), v.GetY(), up, contacts, _throttle)) {
+      if (grade && _brake <= 0) _serviceBrake.holding = false;
+      if ((!grade || _brake > 0) && _serviceBrake.settle(std::hypot(v.GetX(), v.GetZ()), v.GetY(), up, contacts, _throttle)) {
         // Preserve suspension motion and collision corrections. Only cancel
         // sub-millimetre horizontal drift on consecutive resting steps.
         const RVec3 after = bodies.GetPosition(_car);
@@ -691,6 +710,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.chassis = TransformValue(transform, -1);
   if (state.chassis == nil)
     return failure(kBridgeFailed, @"Chassis konnte nicht in skalare Bridge-Werte konvertiert werden.");
+  state.landingSpeed = landing;
+  state.lateralSlip = slip;
+  state.motionPhase = int(_flight.phase);
   state.engineLimitRPM = static_cast<WheeledVehicleController *>(_vehicle->GetController())->GetEngine().mMaxRPM;
   state.speedMetersPerSecond = std::hypot(velocity.GetX(), velocity.GetZ());
   state.appliedThrottle = _throttle;

@@ -1705,6 +1705,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.pedals.observe(standstillHeld:state.standstillHeld)
       if wasReverse != self.pedals.showsReverse { self.updateBrakeButton() }
       if state.collided { self.handleImpact(state) }
+      if state.landingSpeed > 0.72, let car = self.currentCar {
+        let localUp = chassisTransform.columns.1.y
+        let panel:RallyPanel = localUp < 0 ? .roof : chassisTransform.columns.2.y < 0 ? .front : .rear
+        self.applyDamage(car,speed:min(1,(state.landingSpeed-0.65)*0.46),panel:panel)
+      }
 
       if self.world.inventory.boosting {
         let p = chassisTransform.columns.3
@@ -1735,7 +1740,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       blast(box,at:point)
     }
     let panel = RallyPanel.nearest(car.pose.convert(position:point,from:nil),half:car.half)
-    guard world.damage.impact(speed:state.impactSpeed,at:CACurrentMediaTime(),panel:panel) else { return }
+    guard applyDamage(car,speed:state.impactSpeed,panel:panel) else { return }
     if panel == .front && state.impactSpeed >= RallyCarDamage.detachmentSpeed {
       for name in ["hood","bumper"] {
         if let part = car.visual.root.children.first(where:{ $0.name == name }) {
@@ -1743,6 +1748,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
       }
     }
+  }
+
+  @discardableResult private func applyDamage(_ car:StreetCar,speed:Float,panel:RallyPanel) -> Bool {
+    guard world.damage.impact(speed:speed,at:CACurrentMediaTime(),panel:panel) else { return false }
     if world.damage.health == 0 {
       releaseInputs()
       setPedalBoost(false)
@@ -1754,7 +1763,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     UIImpactFeedbackGenerator(style:.heavy).impactOccurred()
     car.visual.showDamage(world.damage,profile:car.profile)
     car.damage = world.damage
-    RallyLog.record("Aufprall \(state.impactSpeed) m/s Health=\(world.damage.health)")
+    RallyLog.record("Aufprall \(panel) \(speed) m/s Health=\(world.damage.health)")
+    return true
   }
 
   private func updateSmoke(_ pose: Entity, time: TimeInterval) {
