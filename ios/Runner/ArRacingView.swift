@@ -512,6 +512,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     beaconButton.isHidden = !playing || mode != .driving || !world.inventory.collected.contains(.siren)
     refreshSiren(active:!beaconButton.isHidden && world.inventory.sirenActive && !trackingInterrupted)
     throttleButton.isHidden = !playing || mode != .driving
+    throttleButton.isEnabled = world.damage.health > 0
+    throttleButton.alpha = throttleButton.isEnabled ? 1 : 0.35
     brakeButton.isHidden = throttleButton.isHidden
     steeringPad.isHidden = !playing || mode != .onFoot
     sprintButton.isHidden = steeringPad.isHidden
@@ -1117,8 +1119,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       currentCar?.floorY = y
       guard abs(y - door.y) < 0.018 else { return }
       let start = SIMD3(door.x, y, door.z)
-      for z: Float in [0.008, -0.002, 0.018] {
-        let side = pose.convert(position: [-0.023, 0, z], to: nil)
+      for offset:SIMD3<Float> in [[-0.023,0,0.008],[-0.023,0,-0.002],[-0.023,0,0.018],[0.024,0,0],[0,0,-0.037],[0,0,0.037]] {
+        let side = pose.position(relativeTo:nil) + simd_quatf(angle:currentCar?.yaw ?? 0,axis:[0,1,0]).act(offset)
         guard let spot = walkingSurface.position([side.x, y, side.z], from: start,
           vehiclePose: pose, hasSceneReconstruction: hasSceneReconstruction), district.permits(spot) else { continue }
         releaseInputs()
@@ -1516,7 +1518,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
     guard !recovering else { return }
     if phase != .ready || mode != .driving || world.damage.percent >= 100 || !settingsPanel.isHidden { checkpointRace.pause() }
-    guard world.damage.percent < 100 else { return }
     if plan.hud {
       if phase == .ready, settingsPanel.isHidden, let visual = vehicleVisualRoot,
          let camera = arView.session.currentFrame?.camera, case .normal = camera.trackingState,
@@ -1547,7 +1548,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                            car:car,install:replaceCollider)
         }
       }
-      if RallyIsolation.enabled("race"), mode == .driving, settingsPanel.isHidden, !trackingInterrupted {
+      if RallyIsolation.enabled("race"), world.damage.health > 0, mode == .driving, settingsPanel.isHidden, !trackingInterrupted {
         let forward = pose.orientation(relativeTo: nil).act(SIMD3<Float>(0,0,1))
         RallyPerformance.measure("Race tick") {
           checkpointRace.tick(view: arView, district: district, car: pose.position(relativeTo: nil),
@@ -1617,7 +1618,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let stepVehicleID = currentCar?.id
     physicsRequest &+= 1
     let request = physicsRequest
-    physics.step(dt,input:drivingInput,opponents:checkpointRace.commands,traffic:district.fleet.commands, completion:coordinator.delivery("step") { [weak self, weak pose] result in
+    var drive = drivingInput
+    drive.x *= world.damage.power
+    if world.damage.health == 0 { drive = [0,1,0] }
+    physics.step(dt,input:drive,opponents:checkpointRace.commands,traffic:district.fleet.commands, completion:coordinator.delivery("step") { [weak self, weak pose] result in
       guard let self else { return }
       guard generation == self.placementGeneration, request == self.physicsRequest else { return }
       self.physicsStepPending = false
@@ -1700,10 +1704,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.pedals.observe(standstillHeld:state.standstillHeld)
       if wasReverse != self.pedals.showsReverse { self.updateBrakeButton() }
       if state.collided { self.handleImpact(state) }
-      if self.world.damage.percent == 100 {
-        self.finishWasted()
-        return
-      }
+
       if self.world.inventory.boosting {
         let p = chassisTransform.columns.3
         self.world.inventory.sample([p.x,p.z], elapsed: Float(dt), speed: state.speedMetersPerSecond)
@@ -1732,14 +1733,23 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
        let box = district.contactBox(collider:id,point:point) {
       blast(box,at:point)
     }
-    if state.impactSpeed >= RallyCarDamage.detachmentSpeed {
+    let panel = RallyPanel.nearest(car.pose.convert(position:point,from:nil),half:car.half)
+    guard world.damage.impact(speed:state.impactSpeed,at:CACurrentMediaTime(),panel:panel) else { return }
+    if panel == .front && state.impactSpeed >= RallyCarDamage.detachmentSpeed {
       for name in ["hood","bumper"] {
         if let part = car.visual.root.children.first(where:{ $0.name == name }) {
           destruction.eject(part,from:point,stage:stage,lift:name == "hood" ? 0.72 : 0.45)
         }
       }
     }
-    guard world.damage.impact(speed:state.impactSpeed,at:CACurrentMediaTime()) else { return }
+    if world.damage.health == 0 {
+      releaseInputs()
+      setPedalBoost(false)
+      checkpointRace.reset()
+      updateMessage()
+      message.text = "Totalschaden · Aussteigen oder zurücksetzen"
+      message.isHidden = false
+    }
     UIImpactFeedbackGenerator(style:.heavy).impactOccurred()
     car.visual.showDamage(world.damage,profile:car.profile)
     car.damage = world.damage
@@ -1748,9 +1758,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   private func updateSmoke(_ pose: Entity, time: TimeInterval) {
     guard RallyIsolation.enabled("smoke") else { return }
-    guard world.damage.smokeLevel > 0 || !smoke.isEmpty else { return }
-    let heavy = world.damage.smokeLevel == 2
-    if world.damage.smokeLevel > 0, smoke.count < 8, time - smokeTime > (heavy ? 0.12 : 0.32) {
+    guard world.damage.exhaust > 0 || !smoke.isEmpty else { return }
+    let heavy = world.damage.exhaust == 2
+    if world.damage.exhaust > 0, smoke.count < 8, time - smokeTime > (heavy ? 0.12 : 0.32) {
       smokeTime = time
       let material = smokeMaterials[heavy ? 1 : 0]
       let puff = smokePool.popLast() ?? ModelEntity(mesh:smokeMesh,materials:[material])
@@ -1772,25 +1782,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       puff.entity.position.x = sin(age * 5) * 0.002
       puff.entity.scale = SIMD3(repeating: puff.radius * (1 + age))
       return false
-    }
-  }
-
-  private func finishWasted() {
-    physics.setPaused(true)
-    root.isUserInteractionEnabled = false
-    let label = UILabel(frame: root.bounds)
-    label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    label.backgroundColor = UIColor.black.withAlphaComponent(0.7)
-    label.textColor = .systemRed
-    label.font = .systemFont(ofSize: 68, weight: .black)
-    label.textAlignment = .center
-    label.text = "WASTED"
-    root.addSubview(label)
-    updateSpeedometer(stopped:true)
-    let token = coordinator.generation
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self,weak label] in
-      guard self?.coordinator.generation == token else { label?.removeFromSuperview(); return }
-      self?.raceEvents.invokeMethod("wasted", arguments: nil)
     }
   }
 

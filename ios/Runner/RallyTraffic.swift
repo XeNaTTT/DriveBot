@@ -76,6 +76,15 @@ final class StreetCar {
     self.floorY = floorY
   }
 
+  func absorb(_ state:RallyPose) {
+    guard state.contactSpeed > 0 else { return }
+    let local = pose.convert(position:state.contactPoint,from:nil)
+    let panel = RallyPanel.nearest(local,half:half)
+    if damage.impact(speed:state.contactSpeed,at:CACurrentMediaTime(),panel:panel) {
+      visual.showDamage(damage,profile:profile)
+    }
+  }
+
   func accessible(from point: SIMD3<Float>) -> Bool {
     guard control != .reserved, control != .driving, speed < 0.012 else { return false }
     let local = pose.convert(position: point, from: nil)
@@ -292,6 +301,7 @@ final class RallyTraffic {
     for car in cars where car.simulated && car.control != .reserved && car.control != .player {
       guard let state = poses[car.id.uuidString], let matrix = state.matrix, car.pose.parent != nil else { continue }
       car.pose.setTransformMatrix(matrix,relativeTo:nil)
+      car.absorb(state)
       car.motion = state.velocity; car.spin = state.spin; car.speed = state.speed
     }
   }
@@ -375,7 +385,7 @@ final class RallyTraffic {
         if car.speed > 0.01 || rate > 0.08 || car.pose.orientation(relativeTo:nil).act([0,1,0]).y < 0.98 { continue }
         car.coasting = false
       }
-      guard car.control != .vacant, let model = car.model else { continue }
+      guard car.damage.health > 0, car.control != .vacant, let model = car.model else { continue }
       guard bays.indices.contains(car.goal) else { continue }
       // Leave a stopped vehicle available while the player is beside it.
       if let pedestrian, StreetMotion.inReach(car.pose.convert(position:pedestrian,from:nil),half:car.half) {
@@ -495,11 +505,11 @@ final class RallyTraffic {
         let forwardSpeed = simd_dot(car.motion,forward)
         let gas = targetSpeed > 0 ? min(0.55,max(0,(targetSpeed-forwardSpeed)*5)) : 0
         let brake:Float = targetSpeed == 0 ? 0.65 : min(1,max(0,(forwardSpeed-targetSpeed)*5))
-        car.input = [gas,max(-1,min(1,-error/0.55)),brake]
+        car.input = [gas * car.damage.power,max(-1,min(1,-error/0.55)),brake]
         car.control = targetSpeed == 0 && car.speed < 0.001 ? .waiting : .driving
         continue
       }
-      car.speed = StreetMotion.advance(speed: car.speed, target: targetSpeed, dt: dt)
+      car.speed = StreetMotion.advance(speed: car.speed, target: targetSpeed * car.damage.power, dt: dt)
       if car.clear { car.pose.setOrientation(simd_quatf(angle: heading,axis: [0,1,0]), relativeTo: nil) }
       car.pose.setPosition(p + forward * (dt*car.speed), relativeTo: nil)
       car.control = targetSpeed == 0 && car.speed < 0.001 ? .waiting : .driving

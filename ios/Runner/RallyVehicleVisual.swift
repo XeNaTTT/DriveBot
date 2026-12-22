@@ -132,17 +132,77 @@ struct RallyVehicleVisual {
   }
 
   func showDamage(_ damage: RallyCarDamage, profile: String) {
-    let name = "car_"+damage.bodyState
-    guard let old = root.children.first(where:{ $0.name.hasPrefix("car_") }),
-          old.name != name, let next = Self.module(profile,damage.bodyState) else { return }
-    next.name = name
-    root.addChild(next)
-    old.removeFromParent()
-    if let hood = root.children.first(where:{ $0.name == "hood" }) {
-      hood.position.z = damage.bodyState == "wreck" ? -0.15 : -0.055
+    // Use front-crumple packages only for front/weapon damage. Never scale axle pivots.
+    let frontal = damage.panels.isEmpty ? damage.percent : damage.panels[.front] ?? 0
+    let state = frontal >= 70 ? "wreck" : frontal >= 20 ? "dented" : "intact"
+    let name = "car_"+state
+    if let old = root.children.first(where:{ $0.name.hasPrefix("car_") }),
+       old.name != name, let next = Self.module(profile,state) {
+      next.name = name
+      root.addChild(next)
+      old.removeFromParent()
+    }
+    if let hood = root.children.first(where:{ $0.name == "hood" }), frontal >= 20 {
+      hood.position.z = frontal >= 70 ? -0.15 : -0.055
       hood.position.y = 0.015
     }
-    root.children.first(where:{ $0.name == "bumper" })?.position.z = damage.bodyState == "wreck" ? -0.19 : -0.075
+    if frontal >= 20 {
+      root.children.first(where:{ $0.name == "bumper" })?.position.z = frontal >= 70 ? -0.19 : -0.075
+    }
+    if let shell = root.children.first(where:{ $0.name.hasPrefix("car_") }) {
+      func crush(_ panel:RallyPanel) -> Float {
+        let n = damage.panels[panel] ?? 0
+        return n < 20 ? 0 : min(0.20,Float(n)*0.002)
+      }
+      let l = crush(.left), r = crush(.right), rear = crush(.rear), roof = crush(.roof)
+      shell.scale = [1-l-r,1-roof,1-rear]
+      shell.position = [(l-r)*0.23,-roof*0.12,rear*0.5]
+    }
+    let bike = profile == "motorcycle"
+    for (panel,value) in damage.panels {
+      let key = "damage."+String(panel.rawValue)
+      let mark = root.findEntity(named:key) ?? Entity()
+      if mark.parent == nil {
+        mark.name = key
+        root.addChild(mark)
+        for i in 0..<3 {
+          let cut = ModelEntity(mesh:.generateBox(size:[0.12,0.014,0.018]),
+                                materials:[UnlitMaterial(color:i == 0 ? .lightGray : .black)])
+          cut.position = [Float(i)*0.024,Float(i)*0.021,0]
+          cut.orientation = simd_quatf(angle:i == 2 ? -0.55 : 0.28,axis:[0,0,1])
+          mark.addChild(cut)
+        }
+      }
+      mark.scale = SIMD3(repeating:min(1,0.36+Float(value)*0.012))
+      if value >= 20, panel == .front, mark.findEntity(named:"lens") == nil {
+        let lamp = ModelEntity(mesh:.generateBox(size:[0.082,0.038,0.015]),materials:[UnlitMaterial(color:.darkGray)])
+        lamp.name = "lens"
+        lamp.position = [0.135,0.045,0]
+        mark.addChild(lamp)
+      }
+      if value >= 40, panel != .roof, !bike, mark.findEntity(named:"glass") == nil {
+        let cracks = Entity()
+        cracks.name = "glass"
+        cracks.position = [0,0.15,panel == .front ? -0.19 : panel == .rear ? 0.16 : 0]
+        for i in 0..<3 {
+          let line = ModelEntity(mesh:.generateBox(size:[0.11,0.005,0.005]),materials:[UnlitMaterial(color:.lightGray)])
+          line.orientation = simd_quatf(angle:Float(i)*1.13,axis:[0,0,1])
+          cracks.addChild(line)
+        }
+        mark.addChild(cracks)
+      }
+      let width:Float = bike ? 0.11 : 0.23
+      switch panel {
+      case .front: mark.position = [0,0.015,bike ? 0.31 : 0.456]
+      case .rear: mark.position = [0,0,bike ? -0.33 : -0.465]
+      case .left,.right:
+        mark.orientation = simd_quatf(angle:.pi/2,axis:[0,1,0])
+        mark.position = [panel == .left ? -width : width,0.02,0]
+      case .roof:
+        mark.orientation = simd_quatf(angle:.pi/2,axis:[1,0,0])
+        mark.position = [0,bike ? 0.16 : 0.29,0]
+      }
+    }
   }
 
   static func build(profile: String) -> Self {

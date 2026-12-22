@@ -12,7 +12,23 @@ struct RallyGameWorld {
   var damage = RallyCarDamage()
 }
 
+enum RallyPanel: Int, CaseIterable {
+  case front, rear, left, right, roof
+  static func nearest(_ point:SIMD3<Float>,half:SIMD3<Float>) -> Self {
+    let v = point / simd_max(half,SIMD3<Float>(repeating:0.0001))
+    if v.y > max(abs(v.x),abs(v.z)) { return .roof }
+    if abs(v.x) > abs(v.z) { return v.x < 0 ? .left : .right }
+    return v.z >= 0 ? .front : .rear
+  }
+}
+
 struct RallyCarDamage {
+  static let thresholds = [20,40,70,90,100]
+  private(set) var panels: [RallyPanel:Int] = [:]
+  var stage: Int { Self.thresholds.filter { percent >= $0 }.count }
+  var power: Float { [1,1,0.84,0.60,0.32,0][stage] }
+  var exhaust: Int { max(smokeLevel,stage >= 3 ? 2 : stage >= 2 ? 1 : 0) }
+
   private(set) var percent = 0
   private var lastHit: TimeInterval = -.infinity
   var health: Int { 100 - percent }
@@ -21,9 +37,12 @@ struct RallyCarDamage {
   static let detachmentSpeed: Float = 0.48
   static let demolitionSpeed: Float = 0.70
 
-  mutating func impact(speed: Float, at time: TimeInterval) -> Bool {
-    guard speed.isFinite, speed > 0.025, time.isFinite else { return false }
-    return hit(at:time,amount:max(1,Int((min(speed,1.5)*68).rounded())))
+  mutating func impact(speed: Float, at time: TimeInterval, panel:RallyPanel = .front) -> Bool {
+    guard speed.isFinite, speed > 0.045, time.isFinite else { return false }
+    let amount = max(1,Int((min(speed,1.5)*68).rounded()))
+    guard hit(at:time,amount:amount,cooldown:0.25) else { return false }
+    panels[panel] = min(100,(panels[panel] ?? 0)+amount)
+    return true
   }
 
   mutating func hit(at time: TimeInterval, amount: Int = 17, cooldown: Double = 0.65) -> Bool {
