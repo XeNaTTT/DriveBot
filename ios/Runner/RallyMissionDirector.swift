@@ -1065,6 +1065,23 @@ final class RallyMissionDirector {
     activeMission = mission
   }
 
+  func handleTrackingInterrupted() { pause(reason: .trackingLoss) }
+  func handleTrackingResumed() { resume(reason: .trackingLoss) }
+  func handleARSessionInterrupted() { pause(reason: .arSessionInterrupted) }
+  func handleARSessionResumed() { resume(reason: .arSessionInterrupted) }
+  func handleAppBackgrounded() { pause(reason: .appBackground) }
+  func handleAppForegrounded() { resume(reason: .appBackground) }
+
+  /// Validates that subsystems required by the active mission (e.g. police) remain available.
+  func verifyRequiredSystems(_ available: RallyMissionRequiredSystem) -> Bool {
+    guard let mission = activeMission, hasActiveMission else { return true }
+    if mission.definition.requiredSystems.contains(.police) && !available.contains(.police) {
+      _ = cancelActiveMission(reason: .invalidEnvironment)
+      return false
+    }
+    return true
+  }
+
   /// Called on vehicle reset or recovery: clears motion sample so resets never grant completion or reward.
   func notifyVehicleReset() {
     guard var mission = activeMission else { return }

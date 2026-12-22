@@ -55,3 +55,12 @@
 - **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
 - **Bekannte Fehler:** keine.
 - **Nächster Arbeitsschritt:** Abschnitt 5 – Polizei-Hooks (`RallyPoliceDirector.swift`) für Geldtransport & Fluchtwagen sowie AR-Robustheit.
+
+## Abschnitt 5 – Verfolgungs- und Transportmissionen
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyPoliceDirector.swift`: `isPursuitSystemAvailable`, `escapedLastPursuit`, `bustedLastPursuit` und `triggerMissionPursuit(stars:at:)` ergänzt – volle Wiederverwendung der bestehenden Fahndungs-KI.
+  - `ios/Runner/RallyMissionDirector.swift`: Lebenszyklus-Pausenmethoden für Trackingverlust, AR-Unterbrechung und Hintergrundwechsel sowie `verifyRequiredSystems(_:)`.
+- **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
+- **Bekannte Fehler:** keine.
+- **Nächster Arbeitsschritt:** Abschnitt 6 – Integration in `RallyRace.swift` (Rennen, Zeitfahren, Sprint, Checkpoint) und Stunt-/Rampen-Logik.
