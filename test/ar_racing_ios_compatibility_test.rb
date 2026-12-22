@@ -31,8 +31,14 @@ class ArRacingIosCompatibilityTest < Minitest::Test
     assert_includes SOURCE, 'steeringPad.isExclusiveTouch = false'
     fx = File.read(File.expand_path('../ios/Runner/RallyPulseEffects.swift', __dir__))
     assert_includes fx, 'alignment: .vertical'
-    assert_includes fx, 'plane.classification == .wall'
+    assert_includes fx, 'case .wall = plane.classification,'
     refute_match(/cameraTransform|\.camera\b|CollisionComponent|PhysicsBodyComponent/, fx)
+  end
+
+  def test_plane_classification_uses_swift_patterns
+    Dir[File.expand_path('../ios/Runner/*.swift', __dir__)].each do |file|
+      refute_match(/\.classification\s*(?:==|!=)\s*\./, File.read(file), file)
+    end
   end
 
   def test_directional_indicator_geometry

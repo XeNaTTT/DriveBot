@@ -209,7 +209,7 @@ final class RallyScanGuide: UIView {
     func hit(_ point: CGPoint) -> (SIMD3<Float>,ARPlaneAnchor)? {
       guard let result = view.raycast(from:point,allowing:.existingPlaneGeometry,alignment:.horizontal).first,
             let plane = result.anchor as? ARPlaneAnchor,
-            plane.classification == .floor || plane.classification == .none else { return nil }
+            plane.classification.isRallyFloor() else { return nil }
       let p = result.worldTransform.columns.3
       guard p.x.isFinite,p.y.isFinite,p.z.isFinite else { return nil }
       return ([p.x,p.y,p.z],plane)

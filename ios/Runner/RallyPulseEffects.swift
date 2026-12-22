@@ -33,7 +33,7 @@ final class RallyPulseEffects {
                                allowing: .existingPlaneGeometry, alignment: .vertical)
     let hit = session.raycast(query).first.flatMap { result -> ARRaycastResult? in
       guard let plane = result.anchor as? ARPlaneAnchor, plane.alignment == .vertical,
-            plane.classification == .wall,
+            case .wall = plane.classification,
             isFiniteTransform(result.worldTransform), isFiniteTransform(plane.transform),
             abs(simd_length(plane.transform.columns.1)-1) < 0.001 else { return nil }
       let p = result.worldTransform.columns.3

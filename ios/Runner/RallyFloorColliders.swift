@@ -1,5 +1,15 @@
 import ARKit
 
+extension ARPlaneAnchor.Classification {
+  func isRallyFloor(allowUnclassified: Bool = true) -> Bool {
+    switch self {
+    case .floor: return true
+    case .none(_): return allowUnclassified
+    default: return false
+    }
+  }
+}
+
 /// Owns the resident solid floor slabs and bounds publication to the serial solver.
 /// All state is touched on the AR session's main delegate queue.
 final class RallyFloorColliders {
@@ -92,10 +102,10 @@ final class RallyFloorColliders {
     var candidates: [(id:UUID,slab:RallyFloorSlab,distance:Float,plane:ARPlaneAnchor)] = []
     for case let plane as ARPlaneAnchor in frame.anchors where plane.alignment == .horizontal {
       guard plane.extent.x > 0.3, plane.extent.z > 0.3, let slab = floorSlab(plane) else { continue }
+      guard plane.classification.isRallyFloor() else { continue }
       if reconstruction {
-        guard let y = placementHeight, abs(slab.center.y-y)<0.012,
-              plane.classification == .floor || plane.classification == .none else { continue }
-      } else if plane.classification != .floor && plane.classification != .none { continue }
+        guard let y = placementHeight, abs(slab.center.y-y)<0.012 else { continue }
+      }
       let distance = interests.reduce(Float.infinity) { min($0,slab.distanceSquared(to:$1)) }
       if distance < 16 { candidates.append((plane.identifier,slab,distance,plane)) }
     }

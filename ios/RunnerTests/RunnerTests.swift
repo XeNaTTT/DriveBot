@@ -1,3 +1,4 @@
+import ARKit
 import Flutter
 import DriveBotJolt
 import RealityKit
@@ -7,6 +8,18 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  func testRallyFloorClassification() {
+    typealias Surface = ARPlaneAnchor.Classification
+    XCTAssertTrue(Surface.floor.isRallyFloor(allowUnclassified: false))
+    for surface in [Surface.none(.unknown), .none(.undetermined), .none(.notAvailable)] {
+      XCTAssertTrue(surface.isRallyFloor())
+      XCTAssertFalse(surface.isRallyFloor(allowUnclassified: false))
+    }
+    for surface in [Surface.wall, .table, .seat, .ceiling, .door, .window] {
+      XCTAssertFalse(surface.isRallyFloor())
+    }
+  }
+
   @MainActor func testSpeedometerSwitchesBetweenDrivingAndWalking() {
     let hud = RallySpeedometer(frame:.zero)
     hud.showSpeed(1,text:RallyWalking.speedText(1),damage:42,wings:true)
