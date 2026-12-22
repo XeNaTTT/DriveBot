@@ -671,7 +671,12 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       }
       if (contacts >= 2 && up > .6f && v.LengthSq() > .025f) {
         const Vec3 local = bodies.GetRotation(_car).Conjugated() * v;
-        slip = std::max(slip,std::abs(local.GetX()) / std::max(.1f,v.Length()));
+        float angle = 0;
+        for (auto *wheel : wheels) if (wheel->HasContact()) {
+          float lateral = static_cast<const WheelWV *>(wheel)->mLateralSlip;
+          if (std::isfinite(lateral)) angle = std::max(angle,std::abs(lateral));
+        }
+        slip = std::max(slip,std::min(angle,std::abs(local.GetX()) / std::max(.1f,v.Length())));
       }
       const bool held = _serviceBrake.holding;
       if (grade && _brake <= 0) _serviceBrake.holding = false;
@@ -772,6 +777,14 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       transformsFinite = IsFiniteMatrix(Matrix(bodies.GetWorldTransform(entry.second.body))) && IsFinite(velocity);
       return failure(kInvalidTransform, @"Ungültiger Zustand eines Renngegners.");
     }
+    const auto &vehicle = entry.second.constraint;
+    NSMutableArray *axles = [NSMutableArray arrayWithCapacity:4];
+    for (uint i = 0; i < 4; ++i) {
+      auto wheel = TransformValue(vehicle->GetWheelWorldTransform(i,Vec3::sAxisY(),Vec3::sAxisX()),i);
+      if (!wheel) { [axles removeAllObjects]; break; }
+      [axles addObject:wheel];
+    }
+    pose.axles = axles;
     pose.velocity = simd_make_float3(velocity.GetX(),velocity.GetY(),velocity.GetZ());
     pose.spin = simd_make_float3(spin.GetX(),spin.GetY(),spin.GetZ());
     auto &hit = _impacts.hits[entry.second.slot];

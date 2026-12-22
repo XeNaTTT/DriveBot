@@ -119,7 +119,7 @@ final class RallyDistrict {
   }
 
   func updateDetail(view: ARView, camera: SIMD3<Float>, time: TimeInterval, walkerPosition: SIMD3<Float>?, parkedCar: Entity?,
-                    raceCars: [SIMD3<Float>] = [],
+                    decisionDelta: Float? = nil, raceCars: [SIMD3<Float>] = [],
                     install: (UUID,[SIMD3<Float>],[UInt32])->Void, unload: (UUID)->Void,
                     updateActor: (UUID, SIMD3<Float>, SIMD3<Float>, Float) -> Void) {
     let dt = Float(min(0.08, max(0, time - (lastFrame ?? time))))
@@ -134,19 +134,21 @@ final class RallyDistrict {
       populateFloor(near:focus, in:view, avoiding:obstacles)
     }
     fleet.pedestrian = walkerPosition
-    fleet.tick(view: view, dt: dt, time: time, camera: camera,
-      obstacles: obstacles,
-      buildings: buildings, mappedFloor: map.covers, floorRoute: { start, goal in
-        let clear = { (p: SIMD3<Float>) in
-          !self.buildings.contains { bounds in
-            p.x > bounds.min.x-0.012 && p.x < bounds.max.x+0.012 &&
-            p.z > bounds.min.z-0.012 && p.z < bounds.max.z+0.012
+    if let decisionDelta {
+      fleet.tick(view: view, dt:min(0.08,decisionDelta), time: time, camera: camera,
+        obstacles: obstacles,
+        buildings: buildings, mappedFloor: map.covers, floorRoute: { start, goal in
+          let clear = { (p: SIMD3<Float>) in
+            !self.buildings.contains { bounds in
+              p.x > bounds.min.x-0.012 && p.x < bounds.max.x+0.012 &&
+              p.z > bounds.min.z-0.012 && p.z < bounds.max.z+0.012
+            }
           }
-        }
-        let pass = { (p: SIMD3<Float>) in self.map.covers(p,radius: 0.012) && clear(p) }
-        if RallyFloorMap.validStrip([start,goal],clear: pass) { return [goal] }
-        return self.map.path(from:start,to:goal,radius:0.012,clear:clear)
-      }, publish: updateActor)
+          let pass = { (p: SIMD3<Float>) in self.map.covers(p,radius: 0.012) && clear(p) }
+          if RallyFloorMap.validStrip([start,goal],clear: pass) { return [goal] }
+          return self.map.path(from:start,to:goal,radius:0.012,clear:clear)
+        }, publish: updateActor)
+    }
     for index in traffic.indices {
       let actor = traffic[index]
       let speed: Float = actor.walker == nil ? 0.045 : 0.010

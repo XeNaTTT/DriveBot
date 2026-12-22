@@ -166,8 +166,10 @@ struct RallyPose: Sendable {
   let matrix: simd_float4x4?
   let wheelIndex: Int
   let positionX,positionY,positionZ,speed,contactSpeed: Float
+  let axles:[simd_float4x4]
   let velocity,spin,contactPoint: SIMD3<Float>
   init(_ value:DBJoltTransform) {
+    axles = value.axles?.compactMap(\.matrix) ?? []
     matrix = value.matrix
     wheelIndex = value.wheelIndex
     positionX = value.positionX

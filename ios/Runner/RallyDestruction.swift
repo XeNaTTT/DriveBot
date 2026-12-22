@@ -37,6 +37,7 @@ final class RallyDestruction {
   private let ash = SimpleMaterial(color: .darkGray, isMetallic:false)
 
   func reset() {
+    sparks.forEach { $0.removeFromParent() }; sparks.removeAll()
     projectile?.entity.removeFromParent()
     projectile = nil
     fragments.forEach { $0.body.removeFromParent() }
@@ -78,10 +79,24 @@ final class RallyDestruction {
       root.addChild(puff)
     }
     bursts.append(Burst(root:root,born:CACurrentMediaTime()))
-    let shake = CAKeyframeAnimation(keyPath:"transform.translation.x")
-    shake.duration = 0.2
-    shake.values = [0,3,-3,2,-1,0]
-    view.layer.add(shake,forKey:"impact")
+  }
+
+  private var sparks: [ModelEntity] = []
+  private var sparkOrigin = SIMD3<Float>.zero
+  private var sparkStart = 0.0
+  func spark(at hit:SIMD3<Float>,stage:Entity) {
+    guard !UIAccessibility.isReduceMotionEnabled, simd_length(hit).isFinite else { return }
+    sparkStart = CACurrentMediaTime()
+    sparkOrigin = stage.convert(position:hit,from:nil)
+    if sparks.isEmpty {
+      let mesh = MeshResource.generateBox(size:[0.00045,0.00045,0.003])
+      sparks = (0..<6).map { _ in ModelEntity(mesh:mesh,materials:[UnlitMaterial(color:.systemYellow)]) }
+    }
+    for (i,spark) in sparks.enumerated() {
+      stage.addChild(spark)
+      spark.setPosition(hit,relativeTo:nil)
+      spark.orientation = simd_quatf(angle:Float(i)*2.4,axis:[0,1,0])
+    }
   }
 
   func eject(_ part: Entity, from hit: SIMD3<Float>, stage: Entity, lift: Float = 0.42) {
@@ -115,6 +130,14 @@ final class RallyDestruction {
   }
 
   func tick(time: Double, onHit: (Int?,SIMD3<Float>)->Void) {
+    if sparks.first?.parent != nil {
+      let age = Float(max(0,time-sparkStart))
+      for spark in sparks {
+        if age > 0.16 { spark.removeFromParent(); continue }
+        let point = spark.orientation.act(SIMD3<Float>(0,age*(0.15-age),age*0.12))
+        spark.position = sparkOrigin + point
+      }
+    }
     if let shot = projectile {
       let t = Float(min(1,max(0,(time-shot.born)/shot.duration)))
       shot.entity.setPosition(shot.start+(shot.end-shot.start)*t,relativeTo:nil)

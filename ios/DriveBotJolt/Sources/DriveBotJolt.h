@@ -6,6 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Explicit scalar transport avoids relying on NSValue's unsupported encoding
 /// of simd_float4x4 (a C struct containing vector fields).
 @interface DBJoltTransform : NSObject
+@property(nonatomic, copy, nullable) NSArray<DBJoltTransform *> *axles;
 @property(nonatomic) float speed;
 @property(nonatomic) simd_float3 velocity;
 @property(nonatomic) simd_float3 spin;

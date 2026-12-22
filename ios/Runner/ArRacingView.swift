@@ -121,6 +121,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var walkingRight = SIMD3<Float>(1,0,0)
   private var wingModel: Entity?
   private var deployed = false
+  private var nextSkid = 0.0
   private var sounds: [String: AVAudioPlayer] = [:]
   private var stripes: Entity?
   private var plume: Entity?
@@ -1571,7 +1572,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       RallyPerformance.measure("Traffic and scenery") {
         district.updateDetail(view: arView, camera: camera, time: link.timestamp,
                               walkerPosition: avatar?.root.position(relativeTo: nil),
-                              parkedCar: pose, raceCars: checkpointRace.trafficObstacles + checkpointRace.reservedLaunchLane,
+                              parkedCar: pose, decisionDelta:plan.decide ? Float(plan.decisionDelta) : nil, raceCars: checkpointRace.trafficObstacles + checkpointRace.reservedLaunchLane,
                               install:replaceCollider,unload:physics.removeStaticMesh) { id, point, half, yaw in
           if publish { actors.append((id,point,half,yaw)) }
         }
@@ -1586,7 +1587,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
       }
       district.fleet.walkAway(dt: Float(link.duration), surface: walkingSurface, reconstruction: hasSceneReconstruction, allowed: district.permits)
-      if link.timestamp >= pressureUntil { updateSmoke(pose, time: link.timestamp) }
+      if !smoke.isEmpty || link.timestamp >= pressureUntil { updateSmoke(pose, time: link.timestamp) }
       let show = simd_distance(camera, pose.position(relativeTo: nil)) < (trimVisible ? 0.9 : 0.75)
       if show != trimVisible {
         for trim in vehicleTrim { trim.isEnabled = show }
@@ -1674,7 +1675,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         for anchor in self.arView.scene.anchors { count(anchor,group:"other") }
         let monitor = RallyPressureMonitor.shared
         let ambient = self.district.fleet.cars.filter { $0.model != nil && $0.control != .player && $0.control != .vacant }.count
-        RallyLog.record("Entities=\(groups) sharedMeshHandles=\(meshResources.count) materialSlots=\(materialSlots) ambientNPC=\(ambient) raceNPC=\(state.opponents.count) lots=\(self.district.colliderIDs.count) residentLots=\(self.district.residentLotCount) thermal=\(ProcessInfo.processInfo.thermalState.rawValue) phys_footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
+        RallyLog.record("Entities=\(groups) sharedMeshHandles=\(meshResources.count) materialSlots=\(materialSlots) ambientNPC=\(ambient) raceNPC=\(self.checkpointRace.commands.count) phase=\(state.motionPhase) slip=\(state.lateralSlip) lots=\(self.district.colliderIDs.count) residentLots=\(self.district.residentLotCount) thermal=\(ProcessInfo.processInfo.thermalState.rawValue) phys_footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
         let staticMeshes = Int(state.bodyCount) - Int(state.vehicleCount) - Int(state.floorCount) - Int(state.actorCount)
         RallyLog.record("Bodies=\(state.bodyCount) constraints=\(state.vehicleCount) floors=\(state.floorCount) actors=\(state.actorCount) staticMeshes=\(staticMeshes)")
         RallyLog.record("Floor supports=\(self.floors.residentCount) floorBatchPending=\(self.floors.batchPending) Mesh installs/interval=\(self.meshUpdates) inFlight=\(self.meshWork.count) dirty=\(self.dirtyMeshes.count) local=\(self.localMeshes.count) views=\(monitor.subscribers) memoryObservers=\(monitor.observerCount) lifecycleObservers=\(2*monitor.subscribers) displayLink=\(self.displayLink != nil) warnings=\(monitor.received)")
@@ -1705,10 +1706,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.pedals.observe(standstillHeld:state.standstillHeld)
       if wasReverse != self.pedals.showsReverse { self.updateBrakeButton() }
       if state.collided { self.handleImpact(state) }
+      let now = CACurrentMediaTime()
+      if state.groundedWheelCount < 2 { self.sounds["skid"]?.stop() }
+      else if now >= self.nextSkid && now >= self.pressureUntil && state.lateralSlip > 0.32 {
+        self.nextSkid = now+0.29
+        self.play("skid",volume:0.23)
+      }
       if state.landingSpeed > 0.72, let car = self.currentCar {
         let localUp = chassisTransform.columns.1.y
         let panel:RallyPanel = localUp < 0 ? .roof : chassisTransform.columns.2.y < 0 ? .front : .rear
-        self.applyDamage(car,speed:min(1,(state.landingSpeed-0.65)*0.46),panel:panel)
+        self.applyDamage(car,speed:min(1,(state.landingSpeed-0.65)*0.46),panel:panel,landing:true)
       }
 
       if self.world.inventory.boosting {
@@ -1741,6 +1748,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
     let panel = RallyPanel.nearest(car.pose.convert(position:point,from:nil),half:car.half)
     guard applyDamage(car,speed:state.impactSpeed,panel:panel) else { return }
+    if state.impactSpeed >= 0.46 && CACurrentMediaTime() >= pressureUntil && state.impactCollider == nil {
+      destruction.spark(at:point,stage:stage)
+    }
     if panel == .front && state.impactSpeed >= RallyCarDamage.detachmentSpeed {
       for name in ["hood","bumper"] {
         if let part = car.visual.root.children.first(where:{ $0.name == name }) {
@@ -1750,7 +1760,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
   }
 
-  @discardableResult private func applyDamage(_ car:StreetCar,speed:Float,panel:RallyPanel) -> Bool {
+  @discardableResult private func applyDamage(_ car:StreetCar,speed:Float,panel:RallyPanel,landing:Bool = false) -> Bool {
     guard world.damage.impact(speed:speed,at:CACurrentMediaTime(),panel:panel) else { return false }
     if world.damage.health == 0 {
       releaseInputs()
@@ -1760,7 +1770,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       message.text = "Totalschaden · Aussteigen oder zurücksetzen"
       message.isHidden = false
     }
-    UIImpactFeedbackGenerator(style:.heavy).impactOccurred()
+    let style:UIImpactFeedbackGenerator.FeedbackStyle = landing ? .rigid : speed > 0.42 ? .heavy : .light
+    UIImpactFeedbackGenerator(style:style).impactOccurred()
+    play(landing ? "landing" : speed > 0.42 ? "crunch" : "tap",volume:0.52)
     car.visual.showDamage(world.damage,profile:car.profile)
     car.damage = world.damage
     RallyLog.record("Aufprall \(panel) \(speed) m/s Health=\(world.damage.health)")
@@ -1771,7 +1783,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard RallyIsolation.enabled("smoke") else { return }
     guard world.damage.exhaust > 0 || !smoke.isEmpty else { return }
     let heavy = world.damage.exhaust == 2
-    if world.damage.exhaust > 0, smoke.count < 8, time - smokeTime > (heavy ? 0.12 : 0.32) {
+    if time >= pressureUntil, world.damage.exhaust > 0, smoke.count < 8, time - smokeTime > (heavy ? 0.12 : 0.32) {
       smokeTime = time
       let material = smokeMaterials[heavy ? 1 : 0]
       let puff = smokePool.popLast() ?? ModelEntity(mesh:smokeMesh,materials:[material])

@@ -77,6 +77,15 @@ final class StreetCar {
   }
 
   func absorb(_ state:RallyPose) {
+    if let matrix = state.matrix, state.axles.count == 4, visual.wheels.count == 4,
+       visual.root.scale.x.isFinite, visual.root.scale.x > 0 {
+      let inverse = matrix.inverse
+      for (wheel,axle) in zip(visual.wheels,state.axles) where wheel.parent === visual.root {
+        var local = rallyWheelModelTransform(chassisLocal:inverse*axle,visualScale:visual.root.scale.x)
+        if isBike { local.columns.3.x = 0 }
+        if isFiniteTransform(local) { wheel.transform.matrix = local }
+      }
+    }
     guard state.contactSpeed > 0 else { return }
     let local = pose.convert(position:state.contactPoint,from:nil)
     let panel = RallyPanel.nearest(local,half:half)
