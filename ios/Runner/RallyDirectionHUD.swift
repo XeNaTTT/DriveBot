@@ -45,6 +45,9 @@ final class RallyDirectionHUD {
     root.addSubview(person)
   }
 
+  var exclusions: [CGRect] {
+    [gate,car,person].filter { $0.shown }.map { $0.frame.insetBy(dx:-6,dy:-6) }
+  }
   func hide() {
     gate.show(false)
     car.show(false)

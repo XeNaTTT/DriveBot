@@ -43,6 +43,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     private let placementPhysicsMode: PlacementPhysicsMode = .fullJolt
   #endif
   private let message = UILabel()
+  private let stuntHUD = RallyStuntHUD()
   private let speed = RallySpeedometer(frame:.zero)
   private let raceEvents: FlutterMethodChannel
   private lazy var drops = MainActor.assumeIsolated { RallyCashDrops() }
@@ -109,6 +110,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     return true
   }
   private func invalidateStunts() {
+    stuntHUD.clear()
     stuntGeneration &+= 1
     RallyRecords.shared.flush()
   }
@@ -503,6 +505,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       brakeButton.widthAnchor.constraint(equalToConstant: 92),
       brakeButton.heightAnchor.constraint(equalToConstant: 58),
     ])
+    root.addSubview(stuntHUD)
     root.addSubview(settingsPanel)
     NSLayoutConstraint.activate([
       settingsPanel.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
@@ -1506,6 +1509,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       }
       self.blast(target,at:point)
     }
+    stuntHUD.count(at:link.timestamp)
     let plan = rrPlanFrame(&gameLoop,link.timestamp)
     if diagnosticFrameStart == 0 { diagnosticFrameStart = link.timestamp }
     let interval = link.timestamp-diagnosticFrameStart
@@ -1559,7 +1563,24 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           avoiding: [checkpointRace.overlay, resetButton, settingsButton, interaction, beaconButton, alternateEntry,
                      throttleButton, brakeButton, equipmentButton, cycleButton,
                      steeringPad, speed, message, sprintButton, staminaBar])
-      } else { directionHUD.hide() }
+        if stuntHUD.presenting && stuntEnabled {
+          var avoid = directionHUD.exclusions
+          for view in [checkpointRace.overlay,resetButton,settingsButton,interaction,beaconButton,
+                       alternateEntry,throttleButton,brakeButton,equipmentButton,cycleButton,
+                       steeringPad,speed,message] as [UIView] where !view.isHidden && view.alpha > 0 {
+            avoid.append(view.convert(view.bounds,to:root).insetBy(dx:-4,dy:-4))
+          }
+          func reserve(_ p:SIMD3<Float>,_ radius:Float) {
+            guard let center = arView.project(p), center.x.isFinite, center.y.isFinite else { return }
+            let distance = max(0.01,simd_distance(p,arView.cameraTransform.translation))
+            let span = max(24,CGFloat(radius/distance)*root.bounds.width)
+            avoid.append(CGRect(x:center.x-span,y:center.y-span,width:2*span,height:2*span))
+          }
+          reserve(visual.convert(position:carModelCenter,to:nil),carRadius)
+          if let gate = checkpointRace.target { reserve(gate,0.10) }
+          stuntHUD.place(in:root,time:link.timestamp,race:checkpointRace.hasEvent,avoiding:avoid)
+        }
+      } else { directionHUD.hide(); stuntHUD.isHidden = true }
       if mode == .driving && phase == .ready && lastSpeed.isFinite {
         updateSpeedometer()
       }
@@ -1693,7 +1714,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           let now = CACurrentMediaTime()
           let model = car.profile == "compact" ? "Urban Camper" : car.profile == "sport" ? "Family Cruiser" :
             car.profile == "offroad" ? "Expedition Beast" : car.title
-          _ = RallyRecords.shared.receive(state.stunts,car:model,inventory:self.world.inventory,time:now)
+          let notice = RallyRecords.shared.receive(state.stunts,car:model,inventory:self.world.inventory,time:now)
+          self.stuntHUD.accept(state.stunts,notice:notice,time:now) { cue in
+            self.play(cue,volume:0.27)
+          }
         }
       }
       self.rememberSupport(state, transform:chassisTransform)
