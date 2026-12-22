@@ -461,8 +461,8 @@ final class RallyDistrict {
                               allowing:.existingPlaneGeometry,alignment:.horizontal)
     if let hit = view.session.raycast(down).first(where: { hit in
       guard let plane = hit.anchor as? ARPlaneAnchor else { return false }
-      return plane.classification == .floor ||
-        (plane.classification == .none && abs(hit.worldTransform.columns.3.y-floorY) < 0.055)
+      return plane.classification.isRallyFloor(
+        allowUnclassified: abs(hit.worldTransform.columns.3.y-floorY) < 0.055)
     }) {
       let p = hit.worldTransform.columns.3
       if p.y.isFinite { sampleY = p.y }
@@ -557,7 +557,7 @@ final class RallyDistrict {
       for dz: Float in [-0.039,0.039] {
         let q = ARRaycastQuery(origin: p+[dx,0.075,dz],direction: [0,-1,0],allowing: .existingPlaneGeometry,alignment: .horizontal)
         guard let hit = view.session.raycast(q).first, let plane = hit.anchor as? ARPlaneAnchor,
-              plane.classification == .floor || plane.classification == .none else { return nil }
+              plane.classification.isRallyFloor() else { return nil }
         let y = hit.worldTransform.columns.3.y
         guard y.isFinite,abs(y-p.y)<0.055,abs(y-(level ?? y))<0.003 else { return nil }
         level = y
