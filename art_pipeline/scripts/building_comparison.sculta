@@ -1,0 +1,3 @@
+hotel = load("art_pipeline/buildings/ocean_breeze_hotel.glb") | move(-180,0,0)
+customs = load("art_pipeline/buildings/rally_customs.glb") | move(0,0,0)
+gas = load("art_pipeline/buildings/sunset_gas.glb") | move(180,0,0)

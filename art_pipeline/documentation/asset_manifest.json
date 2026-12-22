@@ -1,0 +1,103 @@
+{
+  "branch": "art/phase-5-assets",
+  "generated": [
+    {
+      "name": "Palm Cruiser",
+      "category": "vehicle",
+      "status": "generated-and-previewed",
+      "glb": "art_pipeline/vehicles/palm_cruiser.glb",
+      "preview": "art_pipeline/previews/palm_cruiser_preview.png",
+      "source_axes": "Z-up",
+      "source_front": "-Y",
+      "future_realitykit_front": "+Z",
+      "triangle_count": 2384,
+      "lod_status": "working_detail",
+      "lod0_target": "20000-40000",
+      "lod1_target": "5000-12000",
+      "lod2_target": "1000-3000",
+      "external_textures": 0
+    },
+    {
+      "name": "Desert King",
+      "category": "vehicle",
+      "status": "generated-and-previewed",
+      "glb": "art_pipeline/vehicles/desert_king.glb",
+      "preview": "art_pipeline/previews/desert_king_preview.png",
+      "source_axes": "Z-up",
+      "source_front": "-Y",
+      "future_realitykit_front": "+Z",
+      "triangle_count": 2676,
+      "lod_status": "working_detail",
+      "lod0_target": "20000-40000",
+      "lod1_target": "5000-12000",
+      "lod2_target": "1000-3000",
+      "external_textures": 0
+    },
+    {
+      "name": "Sunset Van",
+      "category": "vehicle",
+      "status": "generated-and-previewed",
+      "glb": "art_pipeline/vehicles/sunset_van.glb",
+      "preview": "art_pipeline/previews/sunset_van_preview.png",
+      "source_axes": "Z-up",
+      "source_front": "-Y",
+      "future_realitykit_front": "+Z",
+      "triangle_count": 1448,
+      "lod_status": "working_detail",
+      "lod0_target": "20000-40000",
+      "lod1_target": "5000-12000",
+      "lod2_target": "1000-3000",
+      "external_textures": 0
+    },
+    {
+      "name": "Ocean Breeze Hotel",
+      "category": "building",
+      "status": "generated-and-previewed",
+      "glb": "art_pipeline/buildings/ocean_breeze_hotel.glb",
+      "preview": "art_pipeline/previews/ocean_breeze_hotel_preview.png",
+      "triangle_count": 564,
+      "lod_status": "working_detail",
+      "lod0_target": "8000-20000",
+      "lod1_target": "2000-5000",
+      "lod2_target": "500-1500",
+      "external_textures": 0
+    },
+    {
+      "name": "Rally Customs",
+      "category": "building",
+      "status": "generated-and-previewed",
+      "glb": "art_pipeline/buildings/rally_customs.glb",
+      "preview": "art_pipeline/previews/rally_customs_preview.png",
+      "triangle_count": 1184,
+      "lod_status": "working_detail",
+      "lod0_target": "8000-20000",
+      "lod1_target": "2000-5000",
+      "lod2_target": "500-1500",
+      "external_textures": 0
+    },
+    {
+      "name": "Sunset Gas",
+      "category": "building",
+      "status": "generated-and-previewed",
+      "glb": "art_pipeline/buildings/sunset_gas.glb",
+      "preview": "art_pipeline/previews/sunset_gas_preview.png",
+      "triangle_count": 696,
+      "lod_status": "working_detail",
+      "lod0_target": "8000-20000",
+      "lod1_target": "2000-5000",
+      "lod2_target": "500-1500",
+      "external_textures": 0
+    }
+  ],
+  "lod0_status": "not_exported",
+  "lod1_status": "not_exported",
+  "lod2_status": "exported_as_working_detail",
+  "known_qa": {
+    "watertight": true,
+    "non_manifold": false,
+    "external_textures": false,
+    "wheel_pivots_named": true,
+    "no_existing_assets_modified": true,
+    "assembly_intersections_are_intentionally_overlapping": true
+  }
+}
