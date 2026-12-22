@@ -37,6 +37,7 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
   var clock:Double { wanted.time }
   var stars:Int { Int(wanted.level) }
   var cursor=0
+  var planningIndex=0
   var planAfter=0.0
   var spawnAfter=0.0
   var reduced=false
@@ -181,6 +182,81 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
     c.input=[min(1,max(0,demand))*c.damage.power,max(-1,min(1,-error/0.55)),min(1,max(0,-demand))]
   }
 
+  func offence(_ kind:Int,at point:PolicePoint) {
+    eventID &+= 1
+    _ = rrOffend(&wanted,Int32(kind),eventID,RRLocation(point))
+  }
+
+  func sight(_ eye:PolicePoint,_ facing:PolicePoint,_ target:PolicePoint,
+             view:ARView,district:RallyDistrict,observer:StreetCar?,air:Bool=false) -> Bool {
+    let line=target-eye, range=simd_length(line)
+    guard range.isFinite,range>0.0001,rrSight(range,simd_dot(line/range,facing),false,air) else { return false }
+    let a=RRLocation(eye),b=RRLocation(target)
+    if district.buildings.contains(where:{ rrBlock(a,b,RRLocation($0.min),RRLocation($0.max))<1 }) { return false }
+    for car in district.fleet.cars+units.map({$0.car}) where car !== observer && car.control != .player {
+      let start=car.pose.convert(position:eye,from:nil),end=car.pose.convert(position:target,from:nil)
+      let h=car.half+[0,0.004,0]
+      if rrBlock(RRLocation(start),RRLocation(end),RRLocation(-h),RRLocation(h))<1 { return false }
+    }
+    if !view.scene.raycast(origin:eye,direction:line/range,length:range-0.0001,
+        query:.any,mask:.sceneUnderstanding,relativeTo:nil).isEmpty { return false }
+    let wall=ARRaycastQuery(origin:eye,direction:line/range,allowing:.existingPlaneGeometry,alignment:.vertical)
+    if let hit=view.session.raycast(wall).first {
+      let m=hit.worldTransform.columns.3
+      if simd_distance(eye,[m.x,m.y,m.z])<range { return false }
+    }
+    return true
+  }
+
+  func decide(dt:Double,player:PolicePoint,vehicle:UUID?,inside:Bool,view:ARView,
+              district:RallyDistrict,parent:Entity,physics:SerializedJoltWorld) {
+    guard !wanted.paused,dt>0,simd_length(player).isFinite else { return }
+    let walking=vehicle==nil
+    if rememberedID != vehicle {
+      rememberedID=vehicle;modelSerial &+= 1;previous=nil
+      for u in units { u.seesUntil = -1 }
+    }
+    var v=(player-(previous ?? player))/Float(dt)
+    previous=player
+    if !simd_length(v).isFinite || simd_length(v)>2.5 { v = .zero }
+    deploy(player,parent:parent,view:view,district:district,physics:physics)
+    cursor=(cursor+1)%120
+    let index=cursor%max(1,units.count)
+    let target=player+[0,walking ? 0.014 : 0.004,0]
+    var visible=false,close=false
+    if stars>0 && !units.isEmpty && !inside {
+      let u=units[index], c=u.car
+      let eye=c.position+[0,0.008,0]
+      let dir=c.pose.orientation(relativeTo:nil).act([0,0,1])
+      if c.damage.health>0 && sight(eye,dir,target,view:view,district:district,observer:c) {
+        u.seesUntil=clock+0.29
+        visible=true
+      } else { u.seesUntil = -1 }
+      close=units.contains { $0.seesUntil>=clock && $0.car.damage.health>0 && simd_distance($0.car.position,player)<0.101 }
+    }
+    let old=wanted.phase
+    // Cached sightings may bridge sampling gaps, but must never copy a hidden pose.
+    let cached=units.contains { $0.seesUntil>=clock && $0.car.damage.health>0 } && !inside
+    rrPursue(&wanted,dt,visible || cached,close,
+      visible ? RRLocation(player) : wanted.known,visible ? RRLocation(v) : wanted.velocity,
+      visible ? modelSerial : wanted.vehicle,visible ? walking : wanted.walking,simd_length(v))
+    if wanted.phase==Int32(RREscaped) && old != wanted.phase {
+      if wanted.reward>0 { bonuses.append(("POLIZEI ABGEHÄNGT",Int(wanted.reward))) }
+      patrolUntil=clock+3
+    }
+    if stars==0 { for u in units { u.barrier=false } }
+    let planning=clock>=planAfter
+    let scheduled=planningIndex%max(1,units.count)
+    if planning { planningIndex=(planningIndex+1)%120 }
+    for (i,u) in units.enumerated() {
+      let flash=stars>0 && u.car.damage.health>0
+      u.red?.isEnabled=flash && (reduced || cursor%4<2)
+      u.blue?.isEnabled=flash && (reduced || cursor%4>=2)
+      let plan=planning && i==scheduled && clock>=u.nextPlan
+      if plan { planAfter=clock+(reduced ? 0.28 : 0.12) }
+      drive(u,index:i,dt:dt,view:view,district:district,plan:plan)
+    }
+  }
   func retire(_ u:PoliceUnit,_ physics:SerializedJoltWorld) {
     physics.removeStaticMesh(u.car.id)
     models.recycle(u.car,u.model)

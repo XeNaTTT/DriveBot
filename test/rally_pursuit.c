@@ -36,5 +36,10 @@ int main(void) {
   RRStuck stuck={0};
   for(int i=0;i<14;i++) rrUnstick(&stuck,.067,true,0);
   CHECK(rrUnstick(&stuck,.067,true,0)<0 && stuck.failures==1);
+  RRLocation wall={.3,-1,-1},top={.4,1,1},goal={.6,0,0};
+  CHECK(rrSight(.6,.9,false,false) && !rrSight(.6,-1,false,false));
+  CHECK(!rrSight(.6,1,rrBlock(p,goal,wall,top)<1,false));
+  CHECK(!rrSight(.6,1,rrBlock(p,goal,wall,top)<1,true));
+  CHECK(rrBlock(p,goal,(RRLocation){.2,-1,.1},top)>1);
   printf("%d pursuit checks passed\n",checks);
 }

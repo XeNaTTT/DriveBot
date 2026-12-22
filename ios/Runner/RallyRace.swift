@@ -233,6 +233,7 @@ final class RallyRace: NSObject {
   var trafficObstacles: [Point] { cars.map { $0.position } }
   var hasEvent: Bool { course != nil }
   var holding: Bool { phase == .countdown }
+  var suspendsPursuit: Bool { phase == .countdown || phase == .running || phase == .results }
   private let coordinator: RallySceneCoordinator
   init(root: UIView, telemetry: UIView, coordinator: RallySceneCoordinator? = nil) {
     self.coordinator = coordinator ?? RallySceneCoordinator()

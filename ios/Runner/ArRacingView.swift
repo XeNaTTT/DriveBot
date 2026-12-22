@@ -44,6 +44,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   #endif
   private let message = UILabel()
   private let stuntHUD = RallyStuntHUD()
+  private var police=RallyPoliceDirector()
   private let speed = RallySpeedometer(frame:.zero)
   private let raceEvents: FlutterMethodChannel
   private lazy var drops = MainActor.assumeIsolated { RallyCashDrops() }
@@ -722,6 +723,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    for unit in police.units { police.retire(unit,physics) }
+    police=RallyPoliceDirector()
     invalidateStunts()
     refreshSiren(active:false)
     coordinator.invalidate()
@@ -1056,6 +1059,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard let heading = RallyPulseEffects.heading([facing.x,facing.y,facing.z]),
           [origin.x,origin.y,origin.z].allSatisfy({ $0.isFinite }) else { return }
     let sword = world.inventory.held == .sword
+    if !sword { police.offence(Int(RRShot),at:avatar.root.position(relativeTo:nil)) }
     let start = sword ? avatar.root.position(relativeTo:nil)+[0,0.009,0] : origin
     let range: Float = sword ? 0.032 : 2
     let query = ARRaycastQuery(origin:start,direction:heading,allowing:.existingPlaneGeometry,alignment:.vertical)
@@ -1607,12 +1611,30 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
       } else { checkpointRace.pause() }
       for id in checkpointRace.drainRemoved() { physics.removeStaticMesh(id) }
+      if checkpointRace.suspendsPursuit != police.wanted.paused {
+        police.wanted.paused=checkpointRace.suspendsPursuit
+        police.previous=nil
+        police.wanted.stop=0
+        if police.wanted.paused {
+          for unit in police.units { police.retire(unit,physics) }
+        } else {
+          police.wanted.lastSeen=police.clock
+          police.spawnAfter=police.clock+1
+        }
+      }
+      if plan.decide, !trackingInterrupted,settingsPanel.isHidden,
+         case .normal = arView.session.currentFrame?.camera.trackingState,let parent=carAnchor {
+        police.reduced=link.timestamp<pressureUntil
+        police.decide(dt:plan.decisionDelta,player:avatar?.root.position(relativeTo:nil) ?? pose.position(relativeTo:nil),
+          vehicle:mode == .driving ? currentCar?.id : nil,inside:mode == .visiting,view:arView,
+          district:district,parent:parent,physics:physics)
+      }
       refreshLocalMeshes(around:pose.position(relativeTo:nil),time:link.timestamp)
       if plan.decide { trafficSelectionDue = true }
       if trafficSelectionDue && mode == .driving && !physicsStepPending {
         trafficSelectionDue = false
         district.fleet.selectPhysics(around:[pose.position(relativeTo:nil)] + checkpointRace.trafficObstacles,
-                                     pressured:link.timestamp < pressureUntil)
+                                     pressured:link.timestamp < pressureUntil,slots:4-police.units.count)
       }
       let publish = !actorBatchPending && link.timestamp - lastActorBatch >= 1.0 / 30.0
       var actors: [(UUID,SIMD3<Float>,SIMD3<Float>,Float)] = []
@@ -1677,7 +1699,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     drive.x *= world.damage.power
     if world.damage.health == 0 { drive = [0,1,0] }
     let epoch = stuntEnabled ? stuntGeneration : 0
-    physics.step(dt,input:drive,opponents:checkpointRace.commands,traffic:district.fleet.commands, stuntGeneration:epoch, completion:coordinator.delivery("step") { [weak self, weak pose] result in
+    let traffic=police.commands+district.fleet.commands.prefix(4-police.units.count)
+    physics.step(dt,input:drive,opponents:checkpointRace.commands,traffic:Array(traffic), stuntGeneration:epoch, completion:coordinator.delivery("step") { [weak self, weak pose] result in
       guard let self else { return }
       guard generation == self.placementGeneration, request == self.physicsRequest else { return }
       self.physicsStepPending = false
@@ -1758,6 +1781,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         return
       }
       self.district.fleet.apply(state.opponents)
+      self.police.apply(state.opponents)
       self.checkpointRace.apply(state.opponents)
       let airborne = chassisTransform.columns.1.y > 0.38 && self.world.inventory.shouldGlide(groundedWheels: state.groundedWheelCount)
       if airborne != self.deployed, let wing = self.wingModel {

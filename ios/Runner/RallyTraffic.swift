@@ -282,7 +282,7 @@ final class RallyTraffic {
     return true
   }
 
-  func selectPhysics(around points:[SIMD3<Float>], pressured:Bool) {
+  func selectPhysics(around points:[SIMD3<Float>], pressured:Bool, slots:Int=4) {
     var candidates: [(StreetCar,Float)] = []
     for car in cars {
       guard !car.physicsFaulted, car.control != .player, car.control != .reserved else { car.simulated = false; continue }
@@ -291,7 +291,7 @@ final class RallyTraffic {
       let rank = StreetMotion.physicsRank(distance:distance,active:car.simulated,pressured:pressured)
       if let rank { candidates.append((car,rank)) }
     }
-    let chosen = Set(candidates.sorted { $0.1 < $1.1 }.prefix(4).map { $0.0.id })
+    let chosen = Set(candidates.sorted { $0.1 < $1.1 }.prefix(max(0,slots)).map { $0.0.id })
     for car in cars {
       let next = chosen.contains(car.id)
       if !next && car.simulated {

@@ -54,6 +54,27 @@ static inline int rrPoliceBudget(int level,int cells,bool pressure) {
   return (int)fmin(fmin(pressure ? 2 : 4,capacity),level);
 }
 
+static inline bool rrSight(float distance,float cosine,bool obstructed,bool airborne) {
+  return !obstructed && isfinite(distance) && distance>0 && distance<(airborne ? .94f : .76f)
+    && (distance<.115f || cosine>(airborne ? .54f : .30f));
+}
+// First intersection parameter on a finite segment. Return >1 for a miss.
+static inline float rrBlock(RRLocation a,RRLocation b,RRLocation lo,RRLocation hi) {
+  float start=0,end=1;
+  float origin[]={a.x,a.y,a.z}, delta[]={b.x-a.x,b.y-a.y,b.z-a.z};
+  float low[]={lo.x,lo.y,lo.z}, high[]={hi.x,hi.y,hi.z};
+  for(int i=0;i<3;i++) {
+    if(fabsf(delta[i])<1e-7f) {
+      if(origin[i]<low[i] || origin[i]>high[i]) return 2;
+    } else {
+      float u=(low[i]-origin[i])/delta[i],v=(high[i]-origin[i])/delta[i];
+      start=fmaxf(start,fminf(u,v));end=fminf(end,fmaxf(u,v));
+      if(start>end) return 2;
+    }
+  }
+  return start;
+}
+
 static inline bool rrPathFits(float rise,float headroom,float height,float width,float gap) {
   return fabsf(rise)<=.022f && headroom>height && gap>=width+.004f;
 }
