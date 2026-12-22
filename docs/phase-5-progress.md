@@ -107,3 +107,22 @@
 - **Testergebnisse:** Ausstehend (Xcode/Swift/Flutter nicht auf Windows installiert).
 - **Bekannte Fehler:** keine.
 - **Nächster Arbeitsschritt:** Abschnitt 10 – Automatisierte Tests (`RallyMissionTests.swift`, `test/rally_missions.c`, Flutter-Test), Dokumentation (`docs/dynamic-missions.md`) und lokale statische Verifikation.
+
+## Abschnitt 10 – Tests, Performance und Dokumentation
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/RunnerTests/RallyMissionTests.swift` (neu): 25 deterministische Unit-Tests für sämtliche Anforderungen aus Abschnitt 23 inkl. Taxi-Trinkgeld und Rampen-Erkennung.
+  - `test/rally_missions.c` (neu): Portabler C11-Test für `RallyMissionMath.h` (Zustandsmaschine, Zeitlimits, Anti-Cheat, Auftraggeber-Stufen, 200 Wiederholungen auf begrenztem Prämien-Ledger, Event-Sperre).
+  - `ios/scripts/run_portable_physics.sh`: `rally_missions.c` in die portable Physik-/Logik-Suite aufgenommen.
+  - `test/features/garage/rally_economy_test.dart`: Einmalauszahlung und JSON-Roundtrip für `RallyRewardReason.mission` und `RallyRewardReason.worldEvent`.
+  - `docs/dynamic-missions.md` (neu): Vollständige Systemdokumentation, Performance-Garantien und iPhone-/Codemagic-Abnahme.
+  - `ios/Runner.xcodeproj/project.pbxproj`: `RallyMissionTests.swift` im Target `RunnerTests` registriert.
+- **Tatsächlich ausgeführte lokale Prüfungen (Windows):**
+  - Statische Node.js-Verifikation: **208/208 bestanden** (Klammer-/Syntax-Balance in 26 Dateien, keine `.classification ==/!=`, keine `generateCylinder`-Aufrufe, keine `print(`-Leaks, alle Ruby-Kompatibilitätsverträge aus `test/ar_racing_ios_compatibility_test.rb`, `project.pbxproj`-Referenzen & eindeutige IDs, alle 21 Zieltypen, 4 Auftraggeber, 10 Missionstypen, Bridging-Header, Secret-Check).
+- **Nicht ausführbar unter Windows (für macOS/Codemagic offen):**
+  - `flutter analyze --no-fatal-infos --no-pub` / `flutter test --no-pub` (Flutter/Dart nicht installiert)
+  - `bash ios/scripts/run_portable_physics.sh` (`clang`/Jolt-Checkout fehlen lokal)
+  - `ruby test/ar_racing_ios_compatibility_test.rb` (Ruby nicht installiert)
+  - `bash ios/scripts/run_gameplay_tests.sh` / Xcode-Archivbuild / iPhone-Test (macOS/Xcode fehlen lokal)
+- **Bekannte Fehler:** keine lokalen Verifikationsfehler.
+- **Offene Aufgaben:** Codemagic-/macOS-Build, Ausführung von `RallyMissionTests.swift`, `rally_missions.c`, Flutter-Tests sowie iPhone-Gerätetest.

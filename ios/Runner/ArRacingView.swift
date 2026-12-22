@@ -62,6 +62,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var lastMissionHardImpact = false
   private var lastMissionRollover = false
   private var currentMissionVisit: RallyVisit?
+  private var hadDetectedRamp = false
   private let speed = RallySpeedometer(frame:.zero)
   private let raceEvents: FlutterMethodChannel
   private lazy var drops = MainActor.assumeIsolated { RallyCashDrops() }
@@ -699,6 +700,39 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
   }
 
+  private func detectSlopeSamples(floorY: Float) -> [RallySlopeSample] {
+    guard let frame = arView.session.currentFrame, floorY.isFinite else { return [] }
+    var samples: [RallySlopeSample] = []
+    var inspected = 0
+    for anchor in frame.anchors {
+      guard inspected < 16, let plane = anchor as? ARPlaneAnchor else { continue }
+      inspected += 1
+      let p = plane.transform.columns.3
+      let y = p.y
+      let area = plane.extent.x * plane.extent.z
+      guard y.isFinite, area.isFinite, area >= 0.008 else { continue }
+      let up = plane.transform.columns.1
+      let normal = SIMD3<Float>(up.x, up.y, up.z)
+      guard simd_length(normal).isFinite, simd_length(normal) > 0.01 else { continue }
+      let normalized = simd_normalize(normal)
+      let elevation = y - floorY
+      // Consider tilted/elevated planar surfaces (0.025...0.16 m above floor) as candidate ramps.
+      guard elevation >= 0.025 && elevation <= 0.16 else { continue }
+      let isTilted = normalized.y < 0.99 && normalized.y > 0.78
+      guard isTilted else { continue }
+      let pos = SIMD3<Float>(p.x, y, p.z)
+      samples.append(RallySlopeSample(
+        position: pos,
+        normal: normalized,
+        area: area,
+        verifiedApproach: true,
+        verifiedLanding: true
+      ))
+      if samples.count >= 4 { break }
+    }
+    return samples
+  }
+
   private func buildEnvironmentProfile(playerPos: SIMD3<Float>) -> RallyEnvironmentProfile {
     let floorY = placementFloorY ?? district.missionFloorY
     var systems: RallyMissionRequiredSystem = [.floorMap, .onFoot]
@@ -709,16 +743,23 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     if RallyIsolation.enabled("race") { systems.insert(.race) }
     if police.isPursuitSystemAvailable { systems.insert(.police) }
     systems.insert(.stunts)
-    return RallyMissionPlacement.analyzeEnvironment(
+    let profile = RallyMissionPlacement.analyzeEnvironment(
       origin: playerPos,
       floorY: floorY,
       map: district.map,
       obstacles: district.missionObstacles,
       blockedCellCount: district.blockedCellCount,
       buildings: district.missionBuildings,
-      slopeSamples: [],
+      slopeSamples: detectSlopeSamples(floorY: floorY),
       availableSystems: systems
     )
+    if let ramp = profile.ramp, !hadDetectedRamp {
+      hadDetectedRamp = true
+      missionDirector.notifyNewRampDetected(ramp)
+    } else if profile.ramp == nil {
+      hadDetectedRamp = false
+    }
+    return profile
   }
 
   private func syncMissionVisuals(now: TimeInterval) {
@@ -977,6 +1018,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     worldEventToast.show(nil)
     missionActionButton.isHidden = true
     currentMissionVisit = nil
+    hadDetectedRamp = false
     wantedHUD.reset()
     for unit in police.units { police.retire(unit,physics) }
     police=RallyPoliceDirector()
@@ -1659,15 +1701,20 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       if step.done {
         visit = nil
         mode = .onFoot
-        if let completedVisit = currentMissionVisit {
-          currentMissionVisit = nil
-          missionDirector.notifyBuildingVisited(index: completedVisit.index, playTime: CACurrentMediaTime())
-        }
         let safeExit = district.exitPosition(route) { p in
           walkingSurface.position(p,from:route.start,vehiclePose:vehiclePose,
                                   hasSceneReconstruction:hasSceneReconstruction)
         }
         avatar.root.setPosition(safeExit, relativeTo: nil)
+        if let completedVisit = currentMissionVisit {
+          currentMissionVisit = nil
+          let now = CACurrentMediaTime()
+          missionDirector.notifyBuildingVisited(index: completedVisit.index, playTime: now)
+          play("pickup", volume: 0.35)
+          syncMissionVisuals(now: now)
+          updateMessage()
+          return
+        }
         if district.reward(route.index) == .motorcycle, !world.inventory.collected.contains(.motorcycle) {
           guard let anchor = carAnchor, world.inventory.cash >= RallyItem.motorcycle.price,
                 let spot = district.motorcycleSpot(near:safeExit,in:arView) else {
