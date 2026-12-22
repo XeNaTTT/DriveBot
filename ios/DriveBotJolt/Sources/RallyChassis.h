@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -22,13 +23,40 @@ inline Profile profileFor(std::string_view name) {
   // SI values for a 50 mm car. Suspension retains millimetres of travel so it
   // stays above Jolt's numerical tolerances rather than being visually scaled
   // from the former 300 mm setup.
-  if (name == "motorcycle") return {.050f,.009f,34,.0014f,.0047f,5.1f,.78f,1.30f,.14f,.034f,-.0012f,1.08f,1.f,.8f};
-  if (name == "convertible") return {.054f, .0086f, 34, .0014f,.0047f,5.1f,.78f,1.18f,.18f,.035f,-.0013f,1.f,1.f,1.18f};
-  if (name == "sedan") return {.066f,.0077f,30,.0015f,.0050f,4.8f,.76f,.97f,.38f,.039f,-.0006f,1.f,.96f,1.f};
-  if (name == "pickup") return {.090f,.0081f,26,.0020f,.0060f,4.3f,.75f,.86f,.62f,.043f,.0009f,1.04f,.9f,.93f};
-  if (name == "sport") return {.105f,.010f,30,.0016f,.0057f,4.4f,.76f,1.20f,.46f,.050f,.002f,1.01f,.78f,.94f};
-  if (name == "offroad") return {.095f, .008f, 26, .0020f, .0065f, 4.2f, .75f,.88f,.76f,.050f,.0015f,1.12f,.9f,.85f};
-  return {.085f, .0085f, 28, .0018f, .0055f, 4.6f, .76f,1.04f,.24f,.050f,.0005f,1.f,.95f,1.f};
+  const std::string text(name);
+  const auto separator = text.find('|');
+  const std::string_view base = separator == std::string::npos
+    ? std::string_view(text) : std::string_view(text.data(), separator);
+  const std::string_view tuning = separator == std::string::npos
+    ? std::string_view{} : std::string_view(text.data() + separator + 1);
+  Profile profile;
+  if (base == "motorcycle") profile = {.050f,.009f,34,.0014f,.0047f,5.1f,.78f,1.30f,.14f,.034f,-.0012f,1.08f,1.f,.8f};
+  else if (base == "convertible") profile = {.054f, .0086f, 34, .0014f,.0047f,5.1f,.78f,1.18f,.18f,.035f,-.0013f,1.f,1.f,1.18f};
+  else if (base == "sedan") profile = {.066f,.0077f,30,.0015f,.0050f,4.8f,.76f,.97f,.38f,.039f,-.0006f,1.f,.96f,1.f};
+  else if (base == "pickup") profile = {.090f,.0081f,26,.0020f,.0060f,4.3f,.75f,.86f,.62f,.043f,.0009f,1.04f,.9f,.93f};
+  else if (base == "sport") profile = {.105f,.010f,30,.0016f,.0057f,4.4f,.76f,1.20f,.46f,.050f,.002f,1.01f,.78f,.94f};
+  else if (base == "offroad") profile = {.095f, .008f, 26, .0020f, .0065f, 4.2f, .75f,.88f,.76f,.050f,.0015f,1.12f,.9f,.85f};
+  else profile = {.085f, .0085f, 28, .0018f, .0055f, 4.6f, .76f,1.04f,.24f,.050f,.0005f,1.f,.95f,1.f};
+
+  if (tuning.find("engine=1") != std::string_view::npos) profile.torque *= 1.10f;
+  if (tuning.find("engine=2") != std::string_view::npos) profile.torque *= 1.20f;
+  if (tuning.find("engine=3") != std::string_view::npos) profile.torque *= 1.35f;
+  if (tuning.find("turbo") != std::string_view::npos) profile.torque *= 1.08f;
+  if (tuning.find("sport-suspension") != std::string_view::npos) {
+    profile.clearance *= .85f; profile.suspension *= .78f;
+    profile.centerY *= .75f; profile.grip *= 1.06f;
+  } else if (tuning.find("rally-suspension") != std::string_view::npos) {
+    profile.suspension *= 1.30f; profile.frequency *= .90f;
+  } else if (tuning.find("offroad-suspension") != std::string_view::npos) {
+    profile.clearance *= 1.25f; profile.suspension *= 1.45f;
+    profile.grip *= .96f;
+  }
+  if (tuning.find("sport-tires") != std::string_view::npos) profile.grip *= 1.12f;
+  if (tuning.find("drift-tires") != std::string_view::npos) profile.drift *= 1.35f;
+  if (tuning.find("offroad-tires") != std::string_view::npos) profile.grip *= 1.05f;
+  profile.torque = std::min(profile.torque, .014f);
+  profile.pace = std::min(profile.pace, 1.45f);
+  return profile;
 }
 inline Vec3 halfSize(const Profile &profile,bool bike) {
   return Vec3(profile.length*(bike ? .15f : .23f),.0035f,profile.length*.46f);

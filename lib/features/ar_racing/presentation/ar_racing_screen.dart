@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../application/motion_steering_service.dart';
 import 'caravan_palette.dart';
+import '../../garage/presentation/rally_garage_workshop.dart';
 
 typedef ArRaceBackgroundBuilder = Widget Function(BuildContext context);
 
@@ -160,6 +161,27 @@ class _GarageViewState extends State<_GarageView> {
               );
               return Stack(
                 children: [
+                  Align(
+                    alignment: Alignment.topLeft,
+                    child: FilledButton.icon(
+                      key: const Key('open-rally-garage-workshop'),
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                RallyGarageWorkshop(initialVehicleId: model.id),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.build_circle),
+                      label: const Text('RALLY CUSTOMS'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xff18c8c5),
+                        foregroundColor: const Color(0xff102027),
+                        minimumSize: const Size(0, 44),
+                      ),
+                    ),
+                  ),
                   if (widget.accountEntryPoint != null)
                     Align(
                       alignment: Alignment.topRight,

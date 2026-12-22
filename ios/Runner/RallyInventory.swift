@@ -61,14 +61,19 @@ struct RallyInventory {
   var boosting = false
   private var previous: SIMD2<Float>?
 
+  private static let cashDefaultsKey = "room_rallye.native.cash.v1"
+  private mutating func persistCash() {
+    UserDefaults.standard.set(cash, forKey: Self.cashDefaultsKey)
+  }
   static func starter() -> Self {
     var bag = Self()
     _ = bag.pick(.sword)
     _ = bag.pick(.blaster)
+    bag.cash = max(0, UserDefaults.standard.object(forKey:cashDefaultsKey) as? Int ?? 1500)
     return bag
   }
 
-  private(set) var cash = 0
+  private(set) var cash = 1500
   static let victoryPrize = 250
   private var lastPaidRace: UUID?
 
@@ -76,13 +81,15 @@ struct RallyInventory {
     guard lastPaidRace != race else { return }
     lastPaidRace = race
     cash += Self.victoryPrize
+    persistCash()
   }
 
-  mutating func collectBill() { cash += 50 }
+  mutating func collectBill() { cash += 50; persistCash() }
 
   mutating func purchase(_ item: RallyItem) -> Bool {
     guard cash >= item.price, pick(item) else { return false }
     cash -= item.price
+    persistCash()
     return true
   }
 
