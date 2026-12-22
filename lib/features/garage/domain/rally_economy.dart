@@ -6,6 +6,8 @@ enum RallyRewardReason {
   personalRecord,
   policeEscape,
   buildingDiscovery,
+  mission,
+  worldEvent,
   vehicleSale,
   stolenVehicleClaim,
   garageUpgrade,

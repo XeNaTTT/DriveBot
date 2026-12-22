@@ -432,6 +432,30 @@ final class RallyDistrict {
 
   func reward(_ index: Int) -> RallyItem? { rewards[index] }
 
+  var missionFloorY: Float { lastFloor }
+  var blockedCellCount: Int { blockedCells.count }
+  var missionObstacles: [RallyObstacleBox] {
+    buildings.map { RallyObstacleBox(min: $0.min, max: $0.max) }
+  }
+  var missionBuildings: [RallyReachableBuilding] {
+    scenery.indices.compactMap { index in
+      guard !destroyed.contains(index) else { return nil }
+      let lot = scenery[index]
+      let door = lot.parent.convert(position: [0, 0, lot.entryZ], to: nil)
+      return RallyReachableBuilding(index: index, entry: door, center: lot.center, isShop: rewards[index] != nil)
+    }
+  }
+  func isBuildingIntact(_ index: Int) -> Bool {
+    scenery.indices.contains(index) && !destroyed.contains(index)
+  }
+  func missionVisit(_ index: Int, from start: SIMD3<Float>, now: TimeInterval) -> RallyVisit? {
+    guard isBuildingIntact(index) else { return nil }
+    let lot = scenery[index]
+    let entry = lot.parent.convert(position: [0, 0, lot.entryZ], to: nil)
+    let exit = lot.parent.convert(position: [0, 0, lot.entryZ + RallyScale.metres(4.6 - 2.75)], to: nil)
+    return RallyVisit(index: index, start: start, entry: entry, exit: exit, began: now)
+  }
+
   var raceReservation: ((SIMD3<Float>)->Bool)?
   static func remainingLots(near focus: SIMD3<Float>, streets: [RallyNeighborhood]) -> Int {
     var total = 0, local = 0

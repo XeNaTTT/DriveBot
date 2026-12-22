@@ -6,6 +6,8 @@ import UIKit
 final class RallyDirectionHUD {
   private final class Badge: UIView {
     let pointer = UIImageView(image: UIImage(systemName: "arrowtriangle.right.fill"))
+    let symbol = UIImageView()
+    let distanceLabel = UILabel()
     var shown = false
 
     init(icon: String, color: UIColor) {
@@ -13,16 +15,27 @@ final class RallyDirectionHUD {
       isUserInteractionEnabled = false
       backgroundColor = UIColor.black.withAlphaComponent(0.63)
       layer.cornerRadius = 18
-      let symbol = UIImageView(image: UIImage(systemName: icon))
+      symbol.image = UIImage(systemName: icon)
       symbol.tintColor = color
       symbol.contentMode = .scaleAspectFit
       symbol.frame = CGRect(x: 8, y: 9, width: 19, height: 18)
       addSubview(symbol)
+      distanceLabel.font = .monospacedDigitSystemFont(ofSize: 9, weight: .bold)
+      distanceLabel.textColor = .white
+      distanceLabel.textAlignment = .center
+      distanceLabel.frame = CGRect(x: -6, y: 35, width: 48, height: 12)
+      distanceLabel.isHidden = true
+      addSubview(distanceLabel)
       pointer.tintColor = color
       pointer.contentMode = .scaleAspectFit
       pointer.bounds.size = CGSize(width: 10, height: 10)
       addSubview(pointer)
       alpha = 0
+    }
+
+    func setTint(_ color: UIColor) {
+      symbol.tintColor = color
+      pointer.tintColor = color
     }
 
     required init?(coder: NSCoder) { fatalError("Storyboard initialization unsupported") }
@@ -37,25 +50,29 @@ final class RallyDirectionHUD {
   }
 
   private let gate = Badge(icon:"flag.checkered",color:.systemYellow)
+  private let mission = Badge(icon:"mappin.circle.fill",color:.systemOrange)
   private let car = Badge(icon: "car.fill", color: .systemPink)
   private let person = Badge(icon: "figure.walk", color: .systemTeal)
   init(root: UIView) {
     root.addSubview(gate)
+    root.addSubview(mission)
     root.addSubview(car)
     root.addSubview(person)
   }
 
   var exclusions: [CGRect] {
-    [gate,car,person].filter { $0.shown }.map { $0.frame.insetBy(dx:-6,dy:-6) }
+    [gate,mission,car,person].filter { $0.shown }.map { $0.frame.insetBy(dx:-6,dy:-6) }
   }
   func hide() {
     gate.show(false)
+    mission.show(false)
     car.show(false)
     person.show(false)
   }
 
   func update(root: UIView, camera: ARCamera, orientation: UIInterfaceOrientation,
               vehicle: SIMD3<Float>?, vehicleRadius: Float, walker: SIMD3<Float>?, walkerRadius: Float, checkpoint: SIMD3<Float>? = nil,
+              missionTarget: SIMD3<Float>? = nil, missionColor: UIColor? = nil, missionDistanceText: String? = nil,
               avoiding controls: [UIView]) {
     let size = root.bounds.size
     guard size.width > 50, size.height > 50, orientation != .unknown else { hide(); return }
@@ -88,7 +105,11 @@ final class RallyDirectionHUD {
       badge.show(true)
       blocked.append(rect(badge.frame.insetBy(dx: -pad, dy: -pad)))
     }
+    if let missionColor { mission.setTint(missionColor) }
+    mission.distanceLabel.text = missionDistanceText
+    mission.distanceLabel.isHidden = missionDistanceText == nil
     place(gate,target:checkpoint,radius:0.085)
+    place(mission,target:missionTarget,radius:0.065)
     place(car,target: vehicle,radius: vehicleRadius)
     place(person,target: walker,radius: walkerRadius)
   }

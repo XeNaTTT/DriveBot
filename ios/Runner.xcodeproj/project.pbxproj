@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
+		D50300000000000000000001 /* RallyMissionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50400000000000000000001 /* RallyMissionTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		DBA100000000000000000001 /* ArKitRuntimeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA100000000000000000101 /* ArKitRuntimeController.swift */; };
@@ -43,6 +44,19 @@
 		DCA100000000000000000003 /* RallyPoliceAir.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA200000000000000000003 /* RallyPoliceAir.swift */; };
 		DCA100000000000000000002 /* RallyPoliceDirector.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA200000000000000000002 /* RallyPoliceDirector.swift */; };
 		DCA100000000000000000001 /* RallyPoliceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA200000000000000000001 /* RallyPoliceModels.swift */; };
+		D50100000000000000000001 /* RallyMissionConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000001 /* RallyMissionConfiguration.swift */; };
+		D50100000000000000000002 /* RallyMissionDefinition.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000002 /* RallyMissionDefinition.swift */; };
+		D50100000000000000000003 /* RallyMissionObjective.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000003 /* RallyMissionObjective.swift */; };
+		D50100000000000000000004 /* RallyMissionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000004 /* RallyMissionState.swift */; };
+		D50100000000000000000005 /* RallyMissionPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000005 /* RallyMissionPlacement.swift */; };
+		D50100000000000000000006 /* RallyMissionGiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000006 /* RallyMissionGiver.swift */; };
+		D50100000000000000000007 /* RallyMissionProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000007 /* RallyMissionProgress.swift */; };
+		D50100000000000000000008 /* RallyMissionGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000008 /* RallyMissionGenerator.swift */; };
+		D50100000000000000000009 /* RallyMissionVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000009 /* RallyMissionVisuals.swift */; };
+		D5010000000000000000000A /* RallyMissionDirector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5020000000000000000000A /* RallyMissionDirector.swift */; };
+		D5010000000000000000000B /* RallyWorldEventDirector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5020000000000000000000B /* RallyWorldEventDirector.swift */; };
+		D5010000000000000000000C /* RallyMissionRewards.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5020000000000000000000C /* RallyMissionRewards.swift */; };
+		D5010000000000000000000D /* RallyMissionHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5020000000000000000000D /* RallyMissionHUD.swift */; };
 		EAA81F00000000000000000F /* RallyRaceDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA81F00000000000000010F /* RallyRaceDriver.swift */; };
 		EAB91300000000000000000F /* RallyRace.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB91300000000000000010F /* RallyRace.swift */; };
 		EAB91400000000000000000F /* RallyGateVisual.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB91400000000000000010F /* RallyGateVisual.swift */; };
@@ -84,6 +98,7 @@
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
+		D50400000000000000000001 /* RallyMissionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -120,6 +135,19 @@
 		DCA200000000000000000003 /* RallyPoliceAir.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyPoliceAir.swift; sourceTree = "<group>"; };
 		DCA200000000000000000002 /* RallyPoliceDirector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyPoliceDirector.swift; sourceTree = "<group>"; };
 		DCA200000000000000000001 /* RallyPoliceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyPoliceModels.swift; sourceTree = "<group>"; };
+		D50200000000000000000001 /* RallyMissionConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionConfiguration.swift; sourceTree = "<group>"; };
+		D50200000000000000000002 /* RallyMissionDefinition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionDefinition.swift; sourceTree = "<group>"; };
+		D50200000000000000000003 /* RallyMissionObjective.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionObjective.swift; sourceTree = "<group>"; };
+		D50200000000000000000004 /* RallyMissionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionState.swift; sourceTree = "<group>"; };
+		D50200000000000000000005 /* RallyMissionPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionPlacement.swift; sourceTree = "<group>"; };
+		D50200000000000000000006 /* RallyMissionGiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionGiver.swift; sourceTree = "<group>"; };
+		D50200000000000000000007 /* RallyMissionProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionProgress.swift; sourceTree = "<group>"; };
+		D50200000000000000000008 /* RallyMissionGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionGenerator.swift; sourceTree = "<group>"; };
+		D50200000000000000000009 /* RallyMissionVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionVisuals.swift; sourceTree = "<group>"; };
+		D5020000000000000000000A /* RallyMissionDirector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionDirector.swift; sourceTree = "<group>"; };
+		D5020000000000000000000B /* RallyWorldEventDirector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyWorldEventDirector.swift; sourceTree = "<group>"; };
+		D5020000000000000000000C /* RallyMissionRewards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionRewards.swift; sourceTree = "<group>"; };
+		D5020000000000000000000D /* RallyMissionHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionHUD.swift; sourceTree = "<group>"; };
 		EAA81F00000000000000010F /* RallyRaceDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyRaceDriver.swift; sourceTree = "<group>"; };
 		EAB91300000000000000010F /* RallyRace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyRace.swift; sourceTree = "<group>"; };
 		EAB91400000000000000010F /* RallyGateVisual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyGateVisual.swift; sourceTree = "<group>"; };
@@ -155,6 +183,7 @@
 			isa = PBXGroup;
 			children = (
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
+				D50400000000000000000001 /* RallyMissionTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -233,6 +262,19 @@
 				DCA200000000000000000003 /* RallyPoliceAir.swift */,
 				DCA200000000000000000002 /* RallyPoliceDirector.swift */,
 				DCA200000000000000000001 /* RallyPoliceModels.swift */,
+				D50200000000000000000001 /* RallyMissionConfiguration.swift */,
+				D50200000000000000000002 /* RallyMissionDefinition.swift */,
+				D50200000000000000000003 /* RallyMissionObjective.swift */,
+				D50200000000000000000004 /* RallyMissionState.swift */,
+				D50200000000000000000005 /* RallyMissionPlacement.swift */,
+				D50200000000000000000006 /* RallyMissionGiver.swift */,
+				D50200000000000000000007 /* RallyMissionProgress.swift */,
+				D50200000000000000000008 /* RallyMissionGenerator.swift */,
+				D50200000000000000000009 /* RallyMissionVisuals.swift */,
+				D5020000000000000000000A /* RallyMissionDirector.swift */,
+				D5020000000000000000000B /* RallyWorldEventDirector.swift */,
+				D5020000000000000000000C /* RallyMissionRewards.swift */,
+				D5020000000000000000000D /* RallyMissionHUD.swift */,
 				EAA81F00000000000000010F /* RallyRaceDriver.swift */,
 				EAB91300000000000000010F /* RallyRace.swift */,
 				EAB91400000000000000010F /* RallyGateVisual.swift */,
@@ -392,6 +434,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+				D50300000000000000000001 /* RallyMissionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -431,6 +474,19 @@
 				DCA100000000000000000003 /* RallyPoliceAir.swift in Sources */,
 				DCA100000000000000000002 /* RallyPoliceDirector.swift in Sources */,
 				DCA100000000000000000001 /* RallyPoliceModels.swift in Sources */,
+				D50100000000000000000001 /* RallyMissionConfiguration.swift in Sources */,
+				D50100000000000000000002 /* RallyMissionDefinition.swift in Sources */,
+				D50100000000000000000003 /* RallyMissionObjective.swift in Sources */,
+				D50100000000000000000004 /* RallyMissionState.swift in Sources */,
+				D50100000000000000000005 /* RallyMissionPlacement.swift in Sources */,
+				D50100000000000000000006 /* RallyMissionGiver.swift in Sources */,
+				D50100000000000000000007 /* RallyMissionProgress.swift in Sources */,
+				D50100000000000000000008 /* RallyMissionGenerator.swift in Sources */,
+				D50100000000000000000009 /* RallyMissionVisuals.swift in Sources */,
+				D5010000000000000000000A /* RallyMissionDirector.swift in Sources */,
+				D5010000000000000000000B /* RallyWorldEventDirector.swift in Sources */,
+				D5010000000000000000000C /* RallyMissionRewards.swift in Sources */,
+				D5010000000000000000000D /* RallyMissionHUD.swift in Sources */,
 				EAA81F00000000000000000F /* RallyRaceDriver.swift in Sources */,
 				EAB91300000000000000000F /* RallyRace.swift in Sources */,
 				EAB91400000000000000000F /* RallyGateVisual.swift in Sources */,

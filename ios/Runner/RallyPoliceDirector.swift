@@ -229,6 +229,28 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
     _ = rrOffend(&wanted,Int32(kind),eventID,RRLocation(point))
   }
 
+  var isPursuitSystemAvailable: Bool { true }
+  var escapedLastPursuit: Bool { wanted.phase == Int32(RREscaped) }
+  var bustedLastPursuit: Bool { wanted.phase == Int32(RRBusted) }
+
+  /// Raises the existing wanted state to at least `requestedStars` (1...5) for missions.
+  /// Reuses the single police director and pursuit AI without spawning a parallel system.
+  func triggerMissionPursuit(stars requestedStars: Int, at point: PolicePoint) {
+    let clamped = max(1, min(5, requestedStars))
+    guard !wanted.paused, [point.x, point.y, point.z].allSatisfy(\.isFinite) else { return }
+    var guardCount = 0
+    while stars < clamped && guardCount < 16 {
+      guardCount += 1
+      eventID &+= 1
+      _ = rrOffend(&wanted, Int32(RRPoliceHit), eventID, RRLocation(point))
+    }
+    wanted.witnessed = true
+    wanted.lastSeen = clock
+    wanted.known = RRLocation(point)
+    wanted.phase = Int32(RRPursuit)
+    spawnAfter = min(spawnAfter, clock + 0.1)
+  }
+
   func sight(_ eye:PolicePoint,_ facing:PolicePoint,_ target:PolicePoint,
              view:ARView,district:RallyDistrict,observer:StreetCar?,air:Bool=false) -> Bool {
     let line=target-eye, range=simd_length(line)

@@ -80,5 +80,38 @@ void main() {
         30,
       );
     });
+
+    test('mission and world event rewards pay once and serialize cleanly', () {
+      final economy = RallyEconomy(wallet: RallyWallet(balance: 1500));
+      expect(
+        economy.awardOnce(
+          rewardId: 'mission-maya-1',
+          amount: 1000,
+          reason: RallyRewardReason.mission,
+        ),
+        isTrue,
+      );
+      expect(
+        economy.awardOnce(
+          rewardId: 'mission-maya-1',
+          amount: 1000,
+          reason: RallyRewardReason.mission,
+        ),
+        isFalse,
+      );
+      expect(
+        economy.awardOnce(
+          rewardId: 'event-cargo-1',
+          amount: 350,
+          reason: RallyRewardReason.worldEvent,
+        ),
+        isTrue,
+      );
+      expect(economy.balance, 2850);
+      final encoded = economy.history.first.toJson();
+      final decoded = RallyTransaction.fromJson(encoded);
+      expect(decoded.reason, RallyRewardReason.worldEvent);
+      expect(decoded.amount, 350);
+    });
   });
 }

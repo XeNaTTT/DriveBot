@@ -210,7 +210,14 @@ final class RallyRace: NSObject {
   private var rankingPending = false
   private var distances: [(gate:Int,remaining:Float)] = []
   private var finalRank: Int?
-  var winningRaceID: UUID? { phase == .results && finalRank == 1 ? generation : nil }
+  var winningRaceID: UUID? { phase == .results && finalRank == 1 && !suppressStandaloneVictoryPrize ? generation : nil }
+  var suppressStandaloneVictoryPrize = false
+  var missionVariant: RallyMissionRaceVariant?
+  var isMissionRaceFinished: Bool { phase == .results }
+  var missionPlayerRank: Int? { finalRank }
+  var missionCheckpointsPassed: Int { progress[0] }
+  var missionTotalCheckpoints: Int { course?.gates.count ?? 0 }
+  var isActivelyRacing: Bool { phase == .countdown || phase == .running }
   private var flashUntil = 0.0
   private var previousPhysicsClock: Double?
   private var replayRequested = false
@@ -287,7 +294,26 @@ final class RallyRace: NSObject {
     opponentPoses = 0
     cars.removeAll(); commands.removeAll(); previous = nil; previousTime = nil
     replayRequested = false; nextGridCheck = 0
+    suppressStandaloneVictoryPrize = false; missionVariant = nil
     nextPlan = 0; phase = .waiting; panel.isHidden = true; dismissed = nil
+  }
+
+  /// Launches a mission-driven race, time trial, sprint or checkpoint challenge.
+  /// Reuses the existing RallyCourse & RallyGateVisual without creating virtual roads.
+  func startMissionRace(course plan: RallyCourse, variant: RallyMissionRaceVariant, in view: ARView) {
+    reset()
+    missionVariant = variant
+    suppressStandaloneVictoryPrize = true
+    let root = AnchorEntity(world: SIMD3<Float>.zero)
+    root.name = "diag.race"
+    coordinator.mount(root, in: view)
+    anchor = root
+    course = plan
+    stage(plan)
+    clock = 0
+    lastCount = 0
+    phase = .countdown
+    panel.isHidden = false
   }
   func drainRemoved() -> [UUID] { defer { removals.removeAll() }; return removals }
   func apply(_ poses: [String:RallyPose]) {
@@ -360,15 +386,18 @@ final class RallyRace: NSObject {
       light.position = [0,Float(y),0.006]; housing.addChild(light); return light
     }
     _ = box([0.003,0.044,0.003],.darkGray,[0.11,0.022,0.025],grid)
-    for (i,lane) in RallyCourse.lanes.enumerated() {
-      let model = StreetModel.allCases[i%3], visual = RallyVehicleVisual.street(model,cache:&cache)
-      let pose = Entity()
-      anchor.addChild(pose); pose.addChild(visual.root)
-      pose.position = track.gridPosition(lane)+[0,0.009,0]
-      let car = StreetCar(pose:pose,visual:visual,model:model,profile:model.rawValue,floorY:track.start.y)
-      pose.orientation = simd_quatf(angle:heading,axis:[0,1,0])
-      cars.append(car)
-      commands.append(RaceDriverInput(id:car.id,spawn:[pose.position.x,track.start.y,pose.position.z],heading:heading,profile:model.rawValue))
+    let spawnRivals = (missionVariant == nil || missionVariant == .npcRace)
+    if spawnRivals {
+      for (i,lane) in RallyCourse.lanes.enumerated() {
+        let model = StreetModel.allCases[i%3], visual = RallyVehicleVisual.street(model,cache:&cache)
+        let pose = Entity()
+        anchor.addChild(pose); pose.addChild(visual.root)
+        pose.position = track.gridPosition(lane)+[0,0.009,0]
+        let car = StreetCar(pose:pose,visual:visual,model:model,profile:model.rawValue,floorY:track.start.y)
+        pose.orientation = simd_quatf(angle:heading,axis:[0,1,0])
+        cars.append(car)
+        commands.append(RaceDriverInput(id:car.id,spawn:[pose.position.x,track.start.y,pose.position.z],heading:heading,profile:model.rawValue))
+      }
     }
   }
   func prepareOpponentRecovery(_ id: UUID, district: RallyDistrict) -> Bool {
@@ -655,12 +684,12 @@ final class RallyRace: NSObject {
     nextHUD = clock+0.1
     let positions = [car]+cars.map { $0.position }
     if phase == .running { updateDistances(positions:positions,track:track,district:district) }
-    let rank = 1+(1...4).filter { i in
+    let rank = 1+(cars.indices.map { $0 + 1 }).filter { i in
       if let t = finish[i] { return t < (finish[0] ?? .infinity) }
       if progress[i] != progress[0] { return progress[i] > progress[0] }
       guard progress[0]<track.gates.count else { return false }
       let p = track.gates[progress[0]]
-      if distances.count == 5, distances[i].gate == progress[i], distances[0].gate == progress[0] {
+      if distances.count == cars.count + 1, distances[i].gate == progress[i], distances[0].gate == progress[0] {
         return distances[i].remaining < distances[0].remaining
       }
       return simd_distance(p,positions[i]) < simd_distance(p,car)
@@ -670,11 +699,12 @@ final class RallyRace: NSObject {
       UserDefaults.standard.set(rank,forKey:"rally.lastRank."+track.key)
     }
     label.textColor = clock < flashUntil ? .systemGreen : .white
-    label.text = String(format:"Platz %d/5   ·   Tor %d/%d\n%02d:%05.2f", finalRank ?? rank, progress[0],track.gates.count, Int(finish[0] ?? clock)/60,(finish[0] ?? clock).truncatingRemainder(dividingBy:60))
+    let rankLabel = cars.isEmpty ? "Solo" : "Platz \(finalRank ?? rank)/\(cars.count + 1)"
+    label.text = String(format:"%@   ·   Tor %d/%d\n%02d:%05.2f", rankLabel, progress[0],track.gates.count, Int(finish[0] ?? clock)/60,(finish[0] ?? clock).truncatingRemainder(dividingBy:60))
     if phase == .results {
-      if finalRank == 1 { label.text! += "   +$\(RallyInventory.victoryPrize)" }
+      if finalRank == 1 && !suppressStandaloneVictoryPrize { label.text! += "   +$\(RallyInventory.victoryPrize)" }
       label.text! += String(format:"\nBestzeit %.2f s",UserDefaults.standard.double(forKey:"rally.best."+track.key))
-      for i in 1...4 { label.text! += "\nNPC \(i)  "+(finish[i].map { String(format:"%.2f s",$0) } ?? "unterwegs") }
+      for i in cars.indices { label.text! += "\nNPC \(i + 1)  "+(finish[i + 1].map { String(format:"%.2f s",$0) } ?? "unterwegs") }
       if replayRequested { label.text! += "\nStartaufstellung belegt" }
     }
   }
