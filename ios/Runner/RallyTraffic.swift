@@ -27,7 +27,7 @@ enum StreetControl { case parked, driving, waiting, reserved, vacant, player }
 final class StreetCar {
   let id = UUID()
   let pose: Entity
-  let visual: RallyVehicleVisual
+  var visual: RallyVehicleVisual
   let model: StreetModel?
   let profile: String
   var title: String { isBike ? "Sunset Moto" : model?.title ?? "Wohnmobil" }

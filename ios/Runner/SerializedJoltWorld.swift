@@ -204,6 +204,7 @@ struct RallyPhysicsFrame: Sendable {
   let operation: String
   let simulationStep, groundedWheelCount, bodyCount, vehicleCount, floorCount, actorCount: Int
   let metalImpact: Bool
+  let playerInitiated: Bool
   let collided, standstillHeld: Bool
   let timeStep: Double
 
@@ -227,6 +228,7 @@ struct RallyPhysicsFrame: Sendable {
     floorCount = Int(state.floorCount)
     actorCount = Int(state.actorCount)
     metalImpact = state.metalImpact
+    playerInitiated = state.playerInitiated
     collided = state.collided
     standstillHeld = state.standstillHeld
     timeStep = state.timeStep

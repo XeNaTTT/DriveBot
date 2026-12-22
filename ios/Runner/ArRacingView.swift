@@ -1628,6 +1628,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         police.decide(dt:plan.decisionDelta,player:avatar?.root.position(relativeTo:nil) ?? pose.position(relativeTo:nil),
           vehicle:mode == .driving ? currentCar?.id : nil,inside:mode == .visiting,view:arView,
           district:district,parent:parent,physics:physics)
+        if police.arrestPending && !preparingSwitch && !physicsStepPending {
+          returnAfterArrest()
+          return
+        }
       }
       refreshLocalMeshes(around:pose.position(relativeTo:nil),time:link.timestamp)
       if plan.decide { trafficSelectionDue = true }
@@ -1828,8 +1832,59 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     destruction.explode(at:point,stage:stage,view:arView)
   }
 
+  @MainActor private func returnAfterArrest() {
+    guard let car=currentCar else { return }
+    police.arrestPending=false
+    invalidateStunts()
+    releaseInputs()
+    for u in police.units { police.retire(u,physics) }
+    if mode == .takingOver { cancelSwitch() }
+    if let walker=avatar { coordinator.remove(walker.root);avatar=nil }
+    mode = .driving
+    world.inventory.enterVehicle()
+    let last=safeSupport.flatMap { $0.car==car.id ? $0.point : nil }
+    let base=last ?? PolicePoint(car.position.x,car.floorY,car.position.z)
+    let cell=RallyCell(base)
+    var safe=base
+    for offset in [(0,0),(1,0),(-1,0),(0,1),(0,-1),(2,0),(0,2)] {
+      let next=cell.offset(offset.0,offset.1)
+      guard let y=district.map.floor(next) else { continue }
+      let p=next.point(y)
+      guard district.map.covers(p,radius:0.03),police.open(p,0.036,district),
+        police.canDrive(arView,p,p+[0,0,0.001],.utility),
+        !district.fleet.cars.contains(where:{ $0 !== car && simd_distance($0.position,p)<0.065 }) else { continue }
+      safe=p;break
+    }
+    recovering=true
+    previousTime=0
+    physics.releaseTraffic()
+    let generation=placementGeneration
+    physics.prepareVehicle(at:safe,heading:car.yaw,profile:car.profile,completion:coordinator.delivery("arrest") { [weak self] result in
+      guard let self, generation==self.placementGeneration,self.currentCar === car else { return }
+      self.recovering=false
+      guard case .success(let state)=result,let pose=state.chassis?.matrix else {
+        if case .failure(let error)=result { self.stopAfterPhysicsFailure(error) }
+        return
+      }
+      var cache=[StreetModel:Entity]()
+      let replacement=car.model.map { RallyVehicleVisual.street($0,cache:&cache) } ??
+        (car.isBike ? RallyVehicleVisual.motorcycle() : RallyVehicleVisual.build(profile:car.profile))
+      replacement.root.scale=car.visual.root.scale
+      self.coordinator.remove(car.visual.root)
+      car.visual=replacement;car.pose.addChild(replacement.root)
+      self.vehicleVisualRoot=replacement.root;self.wheels=replacement.wheels
+      self.vehicleTrim=[]
+      car.damage=RallyCarDamage();self.world.damage=car.damage
+      self.rememberSupport(state,transform:pose)
+      _ = RallyRenderSystem.apply(state,wheels:self.wheels,chassisTransform:pose,pose:car.pose,visualRoot:replacement.root)
+      self.physics.wings(self.world.inventory.wings)
+      self.physics.setPaused(self.trackingInterrupted)
+      self.updateMessage()
+    })
+  }
   @MainActor private func handleImpact(_ state: RallyPhysicsFrame) {
     guard let car = currentCar, let stage = carAnchor, state.impactSpeed.isFinite else { return }
+    police.collision(state,car:car,traffic:district.fleet)
     let point = state.impactPoint
     guard simd_length(point).isFinite else { return }
     if state.impactSpeed >= RallyCarDamage.demolitionSpeed,

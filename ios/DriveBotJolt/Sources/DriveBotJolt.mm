@@ -37,6 +37,7 @@ class ChassisImpacts final : public ContactListener {
   float speed = 0;
   simd_float3 point{};
   BodyID other;
+  bool initiated = false;
   struct Support {
     std::atomic<uint32_t> chassis{BodyID::cInvalidBodyID};
     std::atomic<uint32_t> surface{BodyID::cInvalidBodyID};
@@ -78,6 +79,11 @@ class ChassisImpacts final : public ContactListener {
     speed = closing;
     point = simd_make_float3(contact.GetX(), contact.GetY(), contact.GetZ());
     other = a.GetID().GetIndexAndSequenceNumber() == id ? b.GetID() : a.GetID();
+    const bool first = other == b.GetID();
+    const Vec3 normal = first ? m.mWorldSpaceNormal : -m.mWorldSpaceNormal;
+    const float own = (first ? a : b).GetPointVelocity(contact).Dot(normal);
+    const float incoming = -(first ? b : a).GetPointVelocity(contact).Dot(normal);
+    initiated = own > .16f && own > incoming + .035f;
   }
 };
 
@@ -789,6 +795,11 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.impactSpeed = _impacts.speed;
   state.collided = _impacts.speed > 0;
   if (state.collided) {
+    state.playerInitiated = _impacts.initiated;
+    for (const auto &item : _opponents) {
+      if (item.second.body == _impacts.other)
+        state.impactCollider = [NSString stringWithUTF8String:item.first.c_str()];
+    }
     state.impactPoint = _impacts.point;
     state.metalImpact = std::any_of(_opponents.begin(),_opponents.end(),[&](const auto &entry) {
       return entry.second.body == _impacts.other;

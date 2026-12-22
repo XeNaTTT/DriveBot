@@ -21,6 +21,8 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
   var retiredAt:Double?
   var barrier=false
   var post:PolicePoint?
+  var leavePost=0.0
+  var crossFrom:PolicePoint?
   var destroyed=false
   let red,blue:Entity?
   init(_ car:StreetCar,_ model:PoliceModel) {
@@ -45,6 +47,8 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
   var patrolUntil=0.0
   var eventID:UInt64=0
   var lastImpact = -10.0
+  var nextBlock=0.0
+  var arrestPending=false
   var previous:PolicePoint?
   var rememberedID:UUID?
   var modelSerial:UInt64=0
@@ -143,7 +147,11 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
     } else if hunting {
       u.role = .search
       target=known+[sin(offset)*0.18,0,cos(offset)*0.18]
-    } else if u.barrier { u.role = .blocker; target=u.post ?? known }
+    } else if u.barrier {
+      u.role = .blocker
+      if let approach=u.crossFrom,simd_distance(approach,p)<0.046 { u.crossFrom=nil; u.route=[] }
+      target=u.crossFrom ?? u.post ?? known
+    }
     else if index==0 { u.role = .pursuer }
     else if index==1 { u.role = .interceptor; target+=moving*0.47+ahead*0.06+lateral*0.039 }
     else { u.role = .flank; target+=lateral*sign*0.053+moving*0.18 }
@@ -161,7 +169,7 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
     let look=p+forward*min(0.09,0.042+c.speed*0.16)
     let foot=wanted.walking && stars>0
     let finalDistance=simd_distance(p,target)
-    let hold=foot && simd_distance(known,p)<0.085 || finalDistance<0.042
+    let hold=foot && simd_distance(known,p)<0.085 || finalDistance<(u.barrier ? 0.024 : 0.042)
     let neighbors=district.fleet.cars.filter { $0.control != .player } + units.map { $0.car }
     let crowded=neighbors.contains { $0 !== c && simd_distance($0.position,look)<0.038 }
     let ground=p-[0,0.009,0]
@@ -177,7 +185,7 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
     }
     guard !hold,!crowded,clear,dist>0.001 else { return }
     let top:Float=stars==0 ? 0.09 : min(0.78,0.32+Float(stars)*0.085)
-    let desired=rrBrakeTarget(finalDistance,top,error,foot)
+    let desired=rrBrakeTarget(finalDistance+(u.barrier ? 0.02 : 0),top,error,foot)
     let demand=(desired-simd_dot(c.motion,forward))*4
     c.input=[min(1,max(0,demand))*c.damage.power,max(-1,min(1,-error/0.55)),min(1,max(0,-demand))]
   }
@@ -244,7 +252,8 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
       if wanted.reward>0 { bonuses.append(("POLIZEI ABGEHÄNGT",Int(wanted.reward))) }
       patrolUntil=clock+3
     }
-    if stars==0 { for u in units { u.barrier=false } }
+    if wanted.phase==Int32(RRBusted) && old != wanted.phase { arrestPending=true }
+    roadblock(view,district)
     let planning=clock>=planAfter
     let scheduled=planningIndex%max(1,units.count)
     if planning { planningIndex=(planningIndex+1)%120 }
@@ -255,6 +264,52 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
       let plan=planning && i==scheduled && clock>=u.nextPlan
       if plan { planAfter=clock+(reduced ? 0.28 : 0.12) }
       drive(u,index:i,dt:dt,view:view,district:district,plan:plan)
+    }
+  }
+  func roadblock(_ view:ARView,_ district:RallyDistrict) {
+    for u in units where u.barrier && (clock>=u.leavePost || stars<3 || wanted.phase != Int32(RRPursuit)) {
+      u.barrier=false;u.route=[];u.nextPlan=0
+    }
+    guard stars>=3, !reduced, !wanted.walking,wanted.phase==Int32(RRPursuit),clock>=nextBlock,
+          !units.contains(where:{$0.barrier}),let u=units.last,units.count>=2 else { return }
+    nextBlock=clock+1.2
+    var v=wanted.velocity.point;v.y=0
+    guard simd_length(v)>0.08 else { return }
+    let dir=simd_normalize(v),side=PolicePoint(dir.z,0,-dir.x)
+    for distance:Float in [0.64,0.46,0.37] {
+      var p=wanted.known.point+dir*distance
+      guard let h=district.map.floor(RallyCell(p)) else { continue }
+      p.y=h
+      let bypass=p+side*0.096, start=p-side*0.068
+      guard rrRoadblock(wanted.level,distance,district.map.covers(p,radius:0.065),
+        district.map.covers(bypass,radius:0.05),district.entry(at:p) != nil),
+        open(p,0.085,district),open(bypass,0.055,district),
+        canDrive(view,start,p,u.model),canDrive(view,bypass-dir*0.07,bypass+dir*0.07,.utility),
+        !district.fleet.cars.contains(where:{simd_distance($0.position,bypass)<0.06}) else { continue }
+      u.post=p;u.crossFrom=start;u.leavePost=clock+7;u.barrier=true;u.route=[];u.nextPlan=0
+      nextBlock=clock+12
+      break
+    }
+  }
+
+  func collision(_ state:RallyPhysicsFrame,car:StreetCar,traffic:RallyTraffic) {
+    guard !wanted.paused,clock-lastImpact>0.85,let raw=state.impactCollider,
+          let id=UUID(uuidString:raw) else { return }
+    let unit=units.first { $0.car.id==id }
+    guard unit != nil || traffic.cars.contains(where:{$0.id==id && $0.model != nil}) else { return }
+    let barrier=unit?.barrier==true && unit?.crossFrom==nil &&
+      simd_distance(unit?.post ?? car.position,car.position)<0.08
+    eventID &+= 1
+    if rrTrafficImpact(&wanted,eventID,RRLocation(car.position),state.impactSpeed,state.playerInitiated,unit != nil,barrier) {
+      lastImpact=clock
+      if barrier {
+        unit?.barrier=false
+        bonuses.append(("SPERRE DURCHBROCHEN",250))
+      }
+      if let u=unit,u.car.damage.health==0 && !u.destroyed {
+        u.destroyed=true
+        offence(Int(RRDestroyed),at:car.position)
+      }
     }
   }
   func retire(_ u:PoliceUnit,_ physics:SerializedJoltWorld) {

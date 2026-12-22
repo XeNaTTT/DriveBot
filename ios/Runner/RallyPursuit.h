@@ -54,6 +54,10 @@ static inline int rrPoliceBudget(int level,int cells,bool pressure) {
   return (int)fmin(fmin(pressure ? 2 : 4,capacity),level);
 }
 
+static inline bool rrRoadblock(int level,float approach,bool broad,bool bypass,bool entrance) {
+  return level>=3 && approach>.34f && broad && bypass && !entrance;
+}
+
 static inline bool rrSight(float distance,float cosine,bool obstructed,bool airborne) {
   return !obstructed && isfinite(distance) && distance>0 && distance<(airborne ? .94f : .76f)
     && (distance<.115f || cosine>(airborne ? .54f : .30f));

@@ -41,5 +41,14 @@ int main(void) {
   CHECK(!rrSight(.6,1,rrBlock(p,goal,wall,top)<1,false));
   CHECK(!rrSight(.6,1,rrBlock(p,goal,wall,top)<1,true));
   CHECK(rrBlock(p,goal,(RRLocation){.2,-1,.1},top)>1);
+  CHECK(!rrRoadblock(4,.6,true,false,false) && !rrRoadblock(3,.6,true,true,true));
+  CHECK(rrRoadblock(3,.6,true,true,false) && !rrRoadblock(2,.6,true,true,false));
+  rrOffend(&w,RRTheft,278,p);
+  for(int i=0;i<20;i++) rrPursue(&w,.067,true,true,p,p,1,false,.01);
+  CHECK(w.stop>1 && w.phase==RRPursuit);
+  rrPursue(&w,.067,true,true,p,p,1,false,.18);
+  CHECK(w.stop==0 && w.points==150);
+  for(int i=0;i<46;i++) rrPursue(&w,.067,true,true,p,p,1,false,.01);
+  CHECK(w.phase==RRBusted && w.points==0);
   printf("%d pursuit checks passed\n",checks);
 }
