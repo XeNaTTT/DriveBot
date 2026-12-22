@@ -41,6 +41,12 @@ enum RallyDiagnosticUI {
       vc.present(alert,animated:true)
     }
   }
+  static func records() {
+    let sheet = UINavigationController(rootViewController:RallyRecordsView(style:.insetGrouped))
+    sheet.overrideUserInterfaceStyle = .dark
+    sheet.modalPresentationStyle = .fullScreen
+    present(sheet)
+  }
   static func settings() {
     RallyPressureMonitor.shared.flush()
     RallyDiagnostics.shared.access({ journal in (journal.incidentCount,journal.records().filter(\.isIncident)) }) { result in

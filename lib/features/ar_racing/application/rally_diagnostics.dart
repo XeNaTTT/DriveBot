@@ -97,3 +97,11 @@ Future<void> rallyDiagnosticsReady() async {
     // Native diagnostics are optional in embeddings without the game plugin.
   }
 }
+
+Future<void> showRallyRecords() async {
+  try {
+    await _channel.invokeMethod<void>('records');
+  } on MissingPluginException {
+    // Widget tests and embeddings without the native game.
+  }
+}
