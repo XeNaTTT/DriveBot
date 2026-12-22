@@ -1235,6 +1235,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.plume = nil
       self.deployed = false
       target.floorY = ground.y
+      target.coasting = false
+      target.simulated = false
       target.control = .player
       self.coordinator.record("switch.commit.\(target.id)",target.pose)
       self.currentCar = target
@@ -1558,6 +1560,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       } else { checkpointRace.pause() }
       for id in checkpointRace.drainRemoved() { physics.removeStaticMesh(id) }
       refreshLocalMeshes(around:pose.position(relativeTo:nil),time:link.timestamp)
+      if plan.decide && mode == .driving && !physicsStepPending {
+        district.fleet.selectPhysics(around:[pose.position(relativeTo:nil)] + checkpointRace.trafficObstacles,
+                                     pressured:link.timestamp < pressureUntil)
+      }
       let publish = !actorBatchPending && link.timestamp - lastActorBatch >= 1.0 / 30.0
       var actors: [(UUID,SIMD3<Float>,SIMD3<Float>,Float)] = []
       RallyPerformance.measure("Traffic and scenery") {
@@ -1611,7 +1617,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let stepVehicleID = currentCar?.id
     physicsRequest &+= 1
     let request = physicsRequest
-    physics.step(dt,input:drivingInput,opponents:checkpointRace.commands, completion:coordinator.delivery("step") { [weak self, weak pose] result in
+    physics.step(dt,input:drivingInput,opponents:checkpointRace.commands,traffic:district.fleet.commands, completion:coordinator.delivery("step") { [weak self, weak pose] result in
       guard let self else { return }
       guard generation == self.placementGeneration, request == self.physicsRequest else { return }
       self.physicsStepPending = false
@@ -1678,6 +1684,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         self.recoverVehicle(after:PhysicsFailure.invalidDecodedState(state))
         return
       }
+      self.district.fleet.apply(state.opponents)
       self.checkpointRace.apply(state.opponents)
       let airborne = chassisTransform.columns.1.y > 0.38 && self.world.inventory.shouldGlide(groundedWheels: state.groundedWheelCount)
       if airborne != self.deployed, let wing = self.wingModel {

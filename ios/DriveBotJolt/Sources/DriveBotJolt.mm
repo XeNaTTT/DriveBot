@@ -27,7 +27,7 @@ namespace {
 namespace Layers { static constexpr ObjectLayer STATIC = 0, MOVING = 1; }
 NSString *const DBJoltErrorDomain = @"de.drivebot.jolt";
 
-// Only the player chassis uses MOVING. Ignore support contacts with the floor.
+// One fixed slot per chassis. No allocation or scene access on contact worker threads.
 class ChassisImpacts final : public ContactListener {
  public:
   std::atomic<uint32_t> player{BodyID::cInvalidBodyID};
@@ -38,7 +38,9 @@ class ChassisImpacts final : public ContactListener {
   struct Support {
     std::atomic<uint32_t> chassis{BodyID::cInvalidBodyID};
     std::atomic<uint32_t> surface{BodyID::cInvalidBodyID};
-  } supports[5];
+  } supports[9];
+  struct Hit { float speed = 0; simd_float3 point{}; };
+  Hit hits[9];
   void recordSupport(const Body &a, const Body &b, const ContactManifold &m) {
     const bool above = m.mWorldSpaceNormal.GetY() > .65f;
     if (!above && m.mWorldSpaceNormal.GetY() >= -.65f) return;
@@ -54,13 +56,21 @@ class ChassisImpacts final : public ContactListener {
   void OnContactAdded(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &) override {
     recordSupport(a,b,m);
     const auto id = player.load();
-    if (a.GetID().GetIndexAndSequenceNumber() != id && b.GetID().GetIndexAndSequenceNumber() != id) return;
+
     if (std::abs(m.mWorldSpaceNormal.GetY()) > .65f) return;
-    float closing = (a.GetLinearVelocity() - b.GetLinearVelocity()).Dot(m.mWorldSpaceNormal);
-    if (!std::isfinite(closing) || closing <= .025f || m.mRelativeContactPointsOn1.empty()) return;
+    if (m.mRelativeContactPointsOn1.empty()) return;
     const auto contact = m.GetWorldSpaceContactPointOn1(0);
     if (!std::isfinite(contact.GetX()) || !std::isfinite(contact.GetY()) || !std::isfinite(contact.GetZ())) return;
+    const float closing = (a.GetPointVelocity(contact)-b.GetPointVelocity(contact)).Dot(m.mWorldSpaceNormal);
+    if (!std::isfinite(closing) || closing <= .045f) return;
     std::lock_guard<std::mutex> guard(lock);
+    for (int i=1;i<9;++i) {
+      auto body = supports[i].chassis.load();
+      if ((body == a.GetID().GetIndexAndSequenceNumber() || body == b.GetID().GetIndexAndSequenceNumber()) &&
+          closing > hits[i].speed)
+        hits[i] = {closing,simd_make_float3(contact.GetX(),contact.GetY(),contact.GetZ())};
+    }
+    if (a.GetID().GetIndexAndSequenceNumber()!=id && b.GetID().GetIndexAndSequenceNumber()!=id) return;
     if (closing <= speed) return;
     speed = closing;
     point = simd_make_float3(contact.GetX(), contact.GetY(), contact.GetZ());
@@ -269,7 +279,7 @@ static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float hea
   return YES;
 }
 
-struct RaceOpponent { BodyID body; Ref<VehicleConstraint> constraint; float mass, turn, drive; int slot; };
+struct RaceOpponent { BodyID body; Ref<VehicleConstraint> constraint; float mass, turn, drive; int slot; int stunned = 0; };
 static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   world->RemoveStepListener(racer.constraint);
   world->RemoveConstraint(racer.constraint);
@@ -523,6 +533,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       std::min({halfSize.x, halfSize.y, halfSize.z}) <= .0001f) return;
   auto &bodies = _physics->GetBodyInterface();
   std::string key(identifier.UUIDString.UTF8String);
+  if (_opponents.count(key)) return;
   RVec3 position(center.x, center.y, center.z);
   Quat rotation = Quat::sRotation(Vec3::sAxisY(), heading);
   auto found = _meshes.find(key);
@@ -550,17 +561,40 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
 }
 - (void)driveOpponent:(NSUUID *)identifier from:(simd_float3)spawn heading:(float)heading
                profile:(NSString *)profile throttle:(float)throttle steering:(float)steering brake:(float)brake {
+  [self drive:identifier from:spawn heading:heading profile:profile throttle:throttle steering:steering brake:brake traffic:NO];
+}
+
+- (void)driveTraffic:(NSUUID *)identifier at:(simd_float3)p rotation:(simd_float4)q
+            velocity:(simd_float3)v spin:(simd_float3)w profile:(NSString *)profile input:(simd_float3)input {
+  const std::string key(identifier.UUIDString.UTF8String);
+  const bool fresh = !_opponents.count(key);
+  if (!IsFinite(p) || !IsFinite(v) || !IsFinite(w) || !std::isfinite(simd_length(q)) ||
+      std::abs(simd_length(q)-1.f) > .01f || !IsFinite(input)) return;
+  if (fresh && _meshes.count(key)) [self removeStaticMesh:identifier];
+  [self drive:identifier from:p heading:0 profile:profile throttle:input.x steering:input.y brake:input.z traffic:YES];
+  auto it = _opponents.find(key);
+  if (fresh && it != _opponents.end()) {
+    auto &bi = _physics->GetBodyInterface();
+    bi.SetPositionAndRotation(it->second.body,RVec3(p.x,p.y,p.z),Quat(q.x,q.y,q.z,q.w).Normalized(),EActivation::Activate);
+    bi.SetLinearAndAngularVelocity(it->second.body,Vec3(v.x,v.y,v.z),Vec3(w.x,w.y,w.z));
+  }
+}
+
+- (void)drive:(NSUUID *)identifier from:(simd_float3)spawn heading:(float)heading
+      profile:(NSString *)profile throttle:(float)throttle steering:(float)steering brake:(float)brake traffic:(BOOL)traffic {
   if (!IsFinite(spawn) || !std::isfinite(heading)) return;
   const std::string key(identifier.UUIDString.UTF8String);
   auto it = _opponents.find(key);
   if (it == _opponents.end()) {
-    if (_opponents.size() >= 4) return;
+    if (_opponents.size() >= 8) return;
     RaceOpponent racer{};
     racer.mass = ProfileNamed(profile).mass;
-    racer.slot = 1;
+    racer.slot = traffic ? 5 : 1;
     while (std::any_of(_opponents.begin(), _opponents.end(), [&](const auto &entry) {
       return entry.second.slot == racer.slot;
     })) ++racer.slot;
+    if (racer.slot > (traffic ? 8 : 4)) return;
+    _impacts.hits[racer.slot] = {};
     if (!CreateRallyVehicle(_physics, spawn, heading, profile, racer.body, racer.constraint, nullptr)) return;
     _impacts.supports[racer.slot].surface.store(BodyID::cInvalidBodyID);
     _impacts.supports[racer.slot].chassis.store(racer.body.GetIndexAndSequenceNumber());
@@ -571,6 +605,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   const float turn = std::isfinite(steering) ? std::clamp(steering,-1.f,1.f) : 0.f;
   const float stop = std::isfinite(brake) ? std::clamp(brake,0.f,1.f) : 1.f;
   it->second.turn = turn; it->second.drive = drive;
+  if (it->second.stunned > 0) { controller->SetDriverInput(0,0,0,0); return; }
   controller->SetDriverInput(drive,turn,stop,0);
   if (drive != 0) _physics->GetBodyInterface().ActivateBody(it->second.body);
 }
@@ -712,6 +747,14 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
         return failure(kUpdateFailed, [NSString stringWithFormat:
           @"Jolt Update meldete EPhysicsUpdateError=%u.", (unsigned)updateError]);
       auto &bodies = _physics->GetBodyInterface();
+      for (auto &entry : _opponents) {
+        auto &r = entry.second;
+        if (_impacts.hits[r.slot].speed > .24f) r.stunned = 30;
+        if (r.stunned > 0) {
+          --r.stunned;
+          static_cast<WheeledVehicleController *>(r.constraint->GetController())->SetDriverInput(0,0,0,0);
+        }
+      }
       const Vec3 v = bodies.GetLinearVelocity(_car);
       const auto &wheels = _vehicle->GetWheels();
       const int contacts = (int)std::count_if(wheels.begin(), wheels.end(),
@@ -805,12 +848,18 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   for (const auto &entry : _opponents) {
     DBJoltTransform *pose = TransformValue(bodies.GetWorldTransform(entry.second.body), -1);
     const Vec3 velocity = bodies.GetLinearVelocity(entry.second.body);
-    if (!pose || !IsFinite(velocity)) {
+    const Vec3 spin = bodies.GetAngularVelocity(entry.second.body);
+    if (!pose || !IsFinite(velocity) || !IsFinite(spin)) {
       operation = [@"step.encode-opponent/" stringByAppendingString:
         [NSString stringWithUTF8String:entry.first.c_str()]];
       transformsFinite = IsFiniteMatrix(Matrix(bodies.GetWorldTransform(entry.second.body))) && IsFinite(velocity);
       return failure(kInvalidTransform, @"Ungültiger Zustand eines Renngegners.");
     }
+    pose.velocity = simd_make_float3(velocity.GetX(),velocity.GetY(),velocity.GetZ());
+    pose.spin = simd_make_float3(spin.GetX(),spin.GetY(),spin.GetZ());
+    auto &hit = _impacts.hits[entry.second.slot];
+    pose.contactSpeed = hit.speed; pose.contactPoint = hit.point;
+    hit = {};
     pose.speed = std::hypot(velocity.GetX(),velocity.GetZ());
     opponents[[NSString stringWithUTF8String:entry.first.c_str()]] = pose;
   }

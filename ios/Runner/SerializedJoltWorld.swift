@@ -14,6 +14,7 @@ struct PlacementContactError: LocalizedError {
 final class SerializedJoltWorld {
   private let queue = DispatchQueue(label: "de.drivebot.physics", qos: .userInteractive)
   private let world = DBJoltWorld()
+  private var trafficIDs = Set<UUID>() // queue only
 
   func prepareVehicle(
     at position: SIMD3<Float>, heading: Float, profile: String,
@@ -58,8 +59,15 @@ final class SerializedJoltWorld {
   func wings(_ enabled: Bool) { queue.async { [world] in world.setWingsInstalled(enabled) } }
   func boost(_ enabled: Bool) { queue.async { [world] in world.setBoostEnabled(enabled) } }
   func setPaused(_ paused: Bool) { queue.async { [world] in world.setPaused(paused) } }
-  func step(_ elapsed: Double, input: SIMD3<Float> = .zero, opponents: [RaceDriverInput], completion: @escaping @MainActor (Result<RallyPhysicsFrame, Error>) -> Void) {
+  func step(_ elapsed: Double, input: SIMD3<Float> = .zero, opponents: [RaceDriverInput], traffic:[RallyTrafficInput] = [], completion: @escaping @MainActor (Result<RallyPhysicsFrame, Error>) -> Void) {
     queue.async { [world] in
+      let next = Set(traffic.map(\.id))
+      for id in self.trafficIDs.subtracting(next) { world.removeStaticMesh(id) }
+      self.trafficIDs = next
+      for cmd in traffic {
+        world.driveTraffic(cmd.id,at:cmd.position,rotation:cmd.rotation,velocity:cmd.velocity,
+                           spin:cmd.spin,profile:cmd.profile,input:cmd.input)
+      }
       world.setThrottle(input.x,brake:input.y,steering:input.z)
       for cmd in opponents {
         world.driveOpponent(cmd.id,from:cmd.spawn,heading:cmd.heading,profile:cmd.profile,throttle:cmd.throttle,steering:cmd.steer,brake:cmd.brake)
@@ -76,7 +84,7 @@ final class SerializedJoltWorld {
             state.timeStep.isFinite, state.timeStep >= 0, state.supportHeight.isFinite,
             !state.collided || (state.impactSpeed.isFinite && simd_length(state.impactPoint).isFinite),
             state.wheels.count == 4, state.wheels.enumerated().allSatisfy({ $0.offset == $0.element.wheelIndex && $0.element.matrix != nil }),
-            state.opponents.values.allSatisfy({ $0.matrix != nil && $0.speed.isFinite }) else {
+            state.opponents.values.allSatisfy({ $0.matrix != nil && $0.speed.isFinite && simd_length($0.velocity).isFinite && simd_length($0.spin).isFinite && $0.contactSpeed.isFinite && simd_length($0.contactPoint).isFinite }) else {
         return .failure(PhysicsFailure.invalidDecodedState(state))
       }
       return .success(state)
@@ -156,7 +164,8 @@ struct PhysicsFailure: LocalizedError {
 struct RallyPose: Sendable {
   let matrix: simd_float4x4?
   let wheelIndex: Int
-  let positionX,positionY,positionZ,speed: Float
+  let positionX,positionY,positionZ,speed,contactSpeed: Float
+  let velocity,spin,contactPoint: SIMD3<Float>
   init(_ value:DBJoltTransform) {
     matrix = value.matrix
     wheelIndex = value.wheelIndex
@@ -164,6 +173,8 @@ struct RallyPose: Sendable {
     positionY = value.positionY
     positionZ = value.positionZ
     speed = value.speed
+    velocity = value.velocity; spin = value.spin
+    contactSpeed = value.contactSpeed; contactPoint = value.contactPoint
   }
 }
 

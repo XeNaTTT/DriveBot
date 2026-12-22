@@ -7,6 +7,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// of simd_float4x4 (a C struct containing vector fields).
 @interface DBJoltTransform : NSObject
 @property(nonatomic) float speed;
+@property(nonatomic) simd_float3 velocity;
+@property(nonatomic) simd_float3 spin;
+@property(nonatomic) float contactSpeed;
+@property(nonatomic) simd_float3 contactPoint;
 @property(nonatomic) NSInteger wheelIndex; // -1 for the chassis
 @property(nonatomic) float positionX;
 @property(nonatomic) float positionY;
@@ -74,6 +78,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)updateActor:(NSUUID *)identifier center:(simd_float3)center halfSize:(simd_float3)halfSize heading:(float)heading
     NS_SWIFT_NAME(updateActor(_:center:halfSize:heading:));
 - (nullable DBJoltTransform *)actorPose:(NSUUID *)identifier NS_SWIFT_NAME(actorPose(_:));
+- (void)driveTraffic:(NSUUID *)identifier at:(simd_float3)position rotation:(simd_float4)rotation
+            velocity:(simd_float3)velocity spin:(simd_float3)spin profile:(NSString *)profile input:(simd_float3)input
+    NS_SWIFT_NAME(driveTraffic(_:at:rotation:velocity:spin:profile:input:));
 - (void)driveOpponent:(NSUUID *)identifier from:(simd_float3)spawn heading:(float)heading profile:(NSString *)profile
              throttle:(float)throttle steering:(float)steering brake:(float)brake
     NS_SWIFT_NAME(driveOpponent(_:from:heading:profile:throttle:steering:brake:));
