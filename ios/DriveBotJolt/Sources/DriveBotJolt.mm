@@ -743,7 +743,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
           const auto &r = entry.second;
           auto &n = s.others[s.count++];
           sample(n,r.body,r.half);
-          n.contact = _physics->WereBodiesInContact(_car,r.body) || _impacts.other == r.body && _impacts.speed > 0;
+          n.contact = _physics->WereBodiesInContact(_car,r.body) || (_impacts.other == r.body && _impacts.speed > 0);
         }
         _stunts.tick(s,report);
       }
@@ -860,6 +860,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
     state.stuntInterrupted = report.interrupted;
     state.stuntDistance = report.distance; state.stuntPeak = report.peak;
     state.stuntTotal = report.total; state.stuntChain = report.chain;
+    state.bankedFactor = report.bankedFactor;
     state.stuntFactor = report.factor; state.stuntRemaining = report.remaining;
     state.stuntProgress = report.progress;
     if (report.active) state.stuntActive = [NSString stringWithUTF8String:report.active];

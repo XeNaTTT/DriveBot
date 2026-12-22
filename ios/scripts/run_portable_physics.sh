@@ -10,11 +10,13 @@ if [[ ! -f "$jolt/Jolt/Jolt.h" || $(git -C "$jolt" rev-parse HEAD) != "$pin" ]];
 fi
 git -C "$jolt" diff --quiet HEAD -- Jolt
 work=$(mktemp -d)
-trap 'rm -f "$work/tires" "$work/track"; rmdir "$work"' EXIT
+trap 'rm -f "$work/tires" "$work/track" "$work/stunts"; rmdir "$work"' EXIT
 bridge="$root/ios/DriveBotJolt/Sources"
 compiler=${CXX:-clang++}
 "$compiler" -std=c++17 -I"$bridge" "$root/test/rally_tires_test.cpp" -o "$work/tires"
 "$work/tires"
+"$compiler" -std=c++17 -DNDEBUG -I"$jolt" "$root/test/rally_stunts.cpp" -o "$work/stunts"
+"$work/stunts"
 sources=("$bridge/RallyPhysicsSystem.cpp")
 while IFS= read -r -d '' file; do
   case "$file" in

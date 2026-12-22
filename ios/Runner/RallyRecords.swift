@@ -53,7 +53,7 @@ struct RallyTrick: Sendable {
 struct RallyStuntFrame: Sendable {
   let events: [RallyTrick]
   let active: String?
-  let progress, distance, peak, factor, remaining: Float
+  let progress, distance, peak, factor, bankedFactor, remaining: Float
   let total, chain: Int
   let interrupted: Bool
   init(_ s: DBJoltVehicleState) {
@@ -63,6 +63,7 @@ struct RallyStuntFrame: Sendable {
     distance = s.stuntDistance
     peak = s.stuntPeak
     factor = s.stuntFactor
+    bankedFactor = s.bankedFactor
     remaining = s.stuntRemaining
     total = s.stuntTotal
     chain = s.stuntChain
@@ -154,7 +155,7 @@ struct RallyRecordNotice {
       case "bank":
         mark("bank",Double(event.points))
         mark("chain",Double(event.value))
-        mark("factor",Double(frame.factor > 1 ? frame.factor : min(5,1+(event.value-1)/2)))
+        mark("factor",Double(frame.bankedFactor))
         improve("total",value:(best["total"]?.value ?? 0)+Double(event.points),vehicle:"",upgrades:[])
       case "crash": break
       default: break

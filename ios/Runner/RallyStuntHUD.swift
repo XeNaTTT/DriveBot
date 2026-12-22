@@ -7,6 +7,7 @@ import UIKit
   private let mint = UIColor(red:0.19,green:1,blue:0.86,alpha:1)
   private let pink = UIColor(red:1,green:0.26,blue:0.62,alpha:1)
   private let gold = UIColor(red:1,green:0.82,blue:0.31,alpha:1)
+  private var lastDetail = 0.0
   private var last = "", preview = "", bonus = "", notice = ""
   private var expires = 0.0, recordUntil = 0.0, started = 0.0
   private var prior = 0, target = 0, shown = -1
@@ -41,7 +42,7 @@ import UIKit
     bar.layer.cornerRadius = 1.5
     addSubview(bar)
   }
-  required init?(coder:NSCoder) { nil }
+  required init?(coder:NSCoder) { return nil }
 
   func clear() {
     visible = false
@@ -75,16 +76,27 @@ import UIKit
       if record.count > 1 { notice += "   +\(record.count-1) PB" }
       recordUntil = time+2
     }
-    preview = f.active.map { RallyTrick.title($0)+"  "+RallyTrick.format($0,Double(f.progress)) } ?? ""
+    if f.active == nil { preview = "" }
+    else if time >= lastDetail, let key = f.active {
+      lastDetail = time + 0.09
+      preview = RallyTrick.title(key)+"  "+RallyTrick.format(key,Double(f.progress))
+    }
     remaining = CGFloat(f.remaining)
     let next = bank?.points ?? f.total
     if next != target {
       prior = target > next ? 0 : max(shown,0)
       target = next; started = time
     }
-    multiplier.text = f.chain > 0 ? RallyTrick.format("factor",Double(f.factor)) : ""
+    if event != nil {
+      let factor = bank == nil ? f.factor : f.bankedFactor
+      multiplier.text = crash ? "" : RallyTrick.format("factor",Double(factor))
+    }
     expires = max(recordUntil,time+(crash || bank != nil ? 1.45 : 0.35))
-    if !visible { alpha = 1; visible = true }
+    if !visible {
+      layer.removeAllAnimations()
+      alpha = 1
+      visible = true
+    }
     guard event != nil || record != nil else { return }
     layer.removeAllAnimations()
     alpha = 1
@@ -150,6 +162,11 @@ import UIKit
     heading.text = !preview.isEmpty ? preview : last.isEmpty ? "NEUER REKORD" : last
     detail.text = golden ? notice : bonus
     detail.textColor = golden ? gold : last=="CRASH!" ? pink : .systemOrange
-    bar.frame = CGRect(x:12,y:h-5,width:(w-24)*remaining,height:3)
+    let next = CGRect(x:12,y:h-5,width:(w-24)*remaining,height:3)
+    if next.width < bar.frame.width && next.width > 0 && !UIAccessibility.isReduceMotionEnabled {
+      UIView.animate(withDuration:0.1,delay:0,options:[.beginFromCurrentState,.curveLinear]) {
+        self.bar.frame = next
+      }
+    } else { bar.frame = next }
   }
 }

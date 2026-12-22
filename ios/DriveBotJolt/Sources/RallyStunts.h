@@ -21,6 +21,7 @@ struct Configuration {
   int near=200,clean=250,fast=50;
   float distanceRate=540,heightRate=3100,driftRate=640,twoRate=700;
   int jumpCap=1000,heightCap=750,driftCap=1000,twoCap=500;
+  float maxSpeed=8, maxSpin=100, stepSlack=.009f, maxDeltaV=3.5f;
   float increment=.5f, maxFactor=5;
 };
 struct Neighbor {
@@ -43,6 +44,7 @@ struct Output {
   unsigned count=0;
   float distance=0, peak=0, progress=0, factor=1, remaining=0;
   int total=0, chain=0;
+  float bankedFactor=0;
   const char *active=nullptr;
   bool interrupted=false;
   void emit(const char *kind,float value=0,int points=0) {
@@ -63,8 +65,8 @@ struct Rotation {
 struct Flight {
   Vec3 start=Vec3::sZero(),end=Vec3::sZero();
   int ticks=0,settled=0,wait=0;
-  float high=0,hit=0;
-  bool precise=true;
+  float high=0;
+  bool precise=true,launched=false;
   Rotation pitch,roll,yaw;
   void rotate(Quat from,const Sample &s) {
     // Shortest quaternion arc. Angular velocity rejects transform-only corrections.
@@ -143,7 +145,7 @@ struct Ground {
   unsigned side=0;
   bool fast=false;
   Passing passing;
-  void update(const Sample &s,const Sample &prev,float speed,float moved,const Configuration &c,Output &out) {
+  void update(const Sample &s,const Neighbor &prev,float speed,float moved,const Configuration &c,Output &out) {
     if(speed<c.rearm*s.limit) fast=false;
     if(!fast && speed>=c.top*s.limit*(s.nos?1.5f:1.f) && s.gas>.7f && bits(s.mask)>=3) {
       out.emit("fast",speed); fast=true;
@@ -180,7 +182,8 @@ struct Ground {
   }
 };
 struct Detector {
-  Sample prev;
+  Neighbor prev;
+  unsigned previousMask=0;
   bool initialized=false,armed=false,airborne=false;
   int steady=0;
   Flight flight;
@@ -189,38 +192,43 @@ struct Detector {
     out.active=nullptr;out.progress=0;
     if(!std::isfinite(s.p.LengthSq()+s.v.LengthSq()+s.q.LengthSq()+s.omega.LengthSq()+s.normal.LengthSq()+
                       s.slip+s.gas+s.impact+s.landing+s.limit) || !s.q.IsNormalized() || s.assist ||
-       s.mask>15 || s.count>8 || s.limit<=0 || s.v.LengthSq()>64 || s.omega.LengthSq()>10000) {
+       s.mask>15 || s.count>8 || s.limit<=0 || s.v.LengthSq()>c.maxSpeed*c.maxSpeed || s.omega.LengthSq()>c.maxSpin*c.maxSpin) {
       out.interrupted=true;return false;
     }
     Vec3 step=s.p-prev.p;
     float moved=horizontal(step), speed=horizontal(s.v),up=(s.q*Vec3::sAxisY()).GetY();
     bool stable=bits(s.mask)>=3 && up>.65f;
-    if(initialized && (step.Length()>.009f+std::max(prev.v.Length(),s.v.Length())/hz ||
-        std::abs(prev.q.Dot(s.q))<.75f || (s.v-prev.v).Length()>3.5f)) {
+    if(initialized && (s.id!=prev.id || step.Length()>c.stepSlack+std::max(prev.v.Length(),s.v.Length())/hz ||
+        std::abs(prev.q.Dot(s.q))<.75f || ((s.v-prev.v).Length()>c.maxDeltaV && !s.mask && !s.supported))) {
       out.interrupted=true;return false;
     }
-    Sample last=prev;prev=s;initialized=true;
+    Neighbor last=prev;
+    unsigned lastMask=previousMask;
+    prev=s;previousMask=s.mask;initialized=true;
     if(!armed) {
       steady=stable?steady+1:0;
       armed=steady>=c.warmup;
       return false;
     }
-    if(s.impact>=c.crash || (up<.35f && (s.supported || s.mask)) || s.landing>c.hardLanding) {
-      out.emit("crash"); *this={};return false;
+    if(s.impact>=c.crash || (up<.35f && (s.supported || s.mask)) || (s.landing>c.hardLanding && up<.55f)) {
+      if(airborne && flight.ticks>=c.air) out.emit("failed");
+      else out.emit("crash");
+      *this={};return false;
     }
     if(moved>.00008f && speed>.008f) out.distance+=step.Length();
     out.peak=std::max(out.peak,speed);
     if(!airborne && !s.mask && !s.supported) {
-      if(!last.mask || (last.v.GetY()<c.launch && horizontal(last.v)<c.minSpeed)) {
+      if(!lastMask || (last.v.GetY()<c.launch && horizontal(last.v)<c.minSpeed)) {
         armed=false; steady=0;ground={};return false;
       }
-      airborne=true;flight={};flight.start=last.p;
+      airborne=true;flight={};flight.start=last.p;flight.launched=last.v.GetY()>=c.launch;
       bool latch=ground.fast;ground={};ground.fast=latch;
     }
     if(airborne) {
       auto &f=flight;
       if(!s.mask && !s.supported && !f.wait) {
         ++f.ticks;
+        f.launched |= s.v.GetY()>=c.launch;
         f.high=std::max(f.high,s.p.GetY()-f.start.GetY());
         f.rotate(last.q,s);
         if(f.ticks>=c.air) {
@@ -230,18 +238,26 @@ struct Detector {
         if(f.ticks>360) out.interrupted=true;
         return true;
       }
-      if(!f.wait) f.end=s.p;
+      if(!f.wait) {
+        f.end=s.p;
+        // A missing flat mesh patch is not a launch. Descending ledges require
+        // real horizontal travel and a lower landing surface.
+        if(f.ticks>=c.air && !f.launched &&
+           (f.end.GetY()>f.start.GetY()-.02f || horizontal(f.end-f.start)<c.travel)) {
+          out.interrupted=true;return false;
+        }
+      }
       ++f.wait;
       f.settled=stable?f.settled+1:0;
       f.precise &= s.landing<=c.perfect && s.impact<.12f && speed>.07f &&
                    s.omega.Length()<c.spin && (s.q*Vec3::sAxisY()).Dot(s.normal)>=c.alignment;
       if(f.settled>=c.confirm) { f.finish(c,out); airborne=false; }
-      else if(f.wait>=45) {out.emit("crash");*this={};}
+      else if(f.wait>=45) {out.emit("failed");*this={};}
       return true;
     }
     if(up>.48f && bits(s.mask)>=2) ground.update(s,last,speed,moved,c,out);
     else { bool latch=ground.fast;ground={};ground.fast=latch; }
-    return ground.drifting>=c.drift;
+    return ground.drifting>0;
   }
 };
 struct Scoring {
@@ -275,6 +291,10 @@ struct Combo {
   void apply(unsigned first,bool busy,const Configuration &c,Output &out) {
     for(unsigned i=first;i<out.count;++i) {
       auto &e=out.events[i];
+      if(std::string_view(e.kind)=="failed") {
+        e.kind="crash";
+        *this={};break;
+      }
       if(std::string_view(e.kind)=="crash") {
         out.count=i+(chain>0);
         *this={};break;
@@ -288,6 +308,7 @@ struct Combo {
     }
     if(chain && !busy && out.count==first && --left<=0) {
       out.emit("bank",float(chain),total(c));
+      out.bankedFactor=factor(c);
       *this={};
     }
     out.remaining=float(left)/c.window;out.total=total(c);out.chain=chain;out.factor=factor(c);

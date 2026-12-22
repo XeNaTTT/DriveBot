@@ -32,8 +32,14 @@ NS_ASSUME_NONNULL_BEGIN
 @interface DBJoltVehicleState : NSObject
 @property(nonatomic,copy,nullable) NSArray<DBStuntEvent *> *stuntEvents;
 @property(nonatomic,copy,nullable) NSString *stuntActive;
-@property(nonatomic) float stuntProgress, stuntDistance, stuntPeak, stuntFactor, stuntRemaining;
-@property(nonatomic) NSInteger stuntTotal, stuntChain;
+@property(nonatomic) float stuntProgress;
+@property(nonatomic) float stuntDistance;
+@property(nonatomic) float stuntPeak;
+@property(nonatomic) float stuntFactor;
+@property(nonatomic) float bankedFactor;
+@property(nonatomic) float stuntRemaining;
+@property(nonatomic) NSInteger stuntTotal;
+@property(nonatomic) NSInteger stuntChain;
 @property(nonatomic) BOOL stuntInterrupted;
 @property(nonatomic) BOOL success;
 @property(nonatomic) NSInteger errorCode;
@@ -106,7 +112,7 @@ NS_ASSUME_NONNULL_BEGIN
                heading:(float)heading
             identifier:(NSUUID *)identifier
     NS_SWIFT_NAME(replaceFloor(at:extent:heading:identifier:));
-- (void)useStuntGeneration:(NSUInteger)generation;
+- (void)useStuntGeneration:(NSUInteger)generation NS_SWIFT_NAME(useStuntGeneration(_:));
 - (DBJoltVehicleState *)step:(double)elapsedSeconds;
 @end
 
