@@ -92,3 +92,18 @@
 - **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
 - **Bekannte Fehler:** keine.
 - **Nächster Arbeitsschritt:** Abschnitt 9 – HUD (`RallyMissionHUD`), `RallyMissionRewards`, `RallyDirectionHUD`, `RallyInventory`, `ArRacingView` und Flutter-Wirtschaftsanbindung.
+
+## Abschnitt 9 – HUD und Wirtschaftsintegration
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyMissionRewards.swift` (neu): Doppelte Einmalauszahlungs-Absicherung (C11-Ringpuffer + persistenter Store) sowie Flutter-Payload.
+  - `ios/Runner/RallyMissionHUD.swift` (neu): `RallyMissionHUD` (Safe Area oben links), `RallyMissionOfferView`, `RallyMissionResultView` (Erfolg/Fehlschlag mit Haptik & Retry), `RallyWorldEventToast`.
+  - `ios/Runner/RallyInventory.swift`: `awardMission(id:amount:)` mit begrenzter Prämienhistorie (256 IDs).
+  - `ios/Runner/RallyDirectionHUD.swift`: Missions-Richtungspfeil in Auftraggeberfarbe mit Entfernungslabel.
+  - `ios/Runner/ArRacingView.swift`: Ereignisbasierte Einbindung in bestehende 15-Hz-/10-Hz-Takte, keine neue Game Loop, Unterdrückung doppelter Rennprämien, AR-Pausen-/Reset-Hooks.
+  - `lib/features/garage/domain/rally_economy.dart`: `RallyRewardReason.mission` und `RallyRewardReason.worldEvent`.
+  - `lib/features/ar_racing/presentation/ar_racing_screen.dart`: `missionReward`-Handler auf dem bestehenden MethodChannel.
+  - `ios/Runner.xcodeproj/project.pbxproj`: `RallyMissionRewards.swift` und `RallyMissionHUD.swift` registriert.
+- **Testergebnisse:** Ausstehend (Xcode/Swift/Flutter nicht auf Windows installiert).
+- **Bekannte Fehler:** keine.
+- **Nächster Arbeitsschritt:** Abschnitt 10 – Automatisierte Tests (`RallyMissionTests.swift`, `test/rally_missions.c`, Flutter-Test), Dokumentation (`docs/dynamic-missions.md`) und lokale statische Verifikation.

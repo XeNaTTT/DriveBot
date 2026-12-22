@@ -46,6 +46,22 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let stuntHUD = RallyStuntHUD()
   private lazy var wantedHUD=RallyWantedHUD(root:root,speed:speed)
   private var police=RallyPoliceDirector()
+  private let missionProgress = RallyMissionProgressStore()
+  private lazy var missionRewards = RallyMissionRewards(progress: missionProgress)
+  private lazy var missionDirector = RallyMissionDirector(progress: missionProgress)
+  private let worldEventDirector = RallyWorldEventDirector()
+  private lazy var missionVisuals = RallyMissionVisuals(coordinator: coordinator)
+  private let missionHUD = RallyMissionHUD()
+  private let missionOfferView = RallyMissionOfferView()
+  private let missionResultView = RallyMissionResultView()
+  private let worldEventToast = RallyWorldEventToast()
+  private let missionActionButton = UIButton(type: .system)
+  private var lastMissionTime: TimeInterval = 0
+  private var lastTreasurePing: TimeInterval = 0
+  private var lastMissionStuntFrame: RallyStuntFrame?
+  private var lastMissionHardImpact = false
+  private var lastMissionRollover = false
+  private var currentMissionVisit: RallyVisit?
   private let speed = RallySpeedometer(frame:.zero)
   private let raceEvents: FlutterMethodChannel
   private lazy var drops = MainActor.assumeIsolated { RallyCashDrops() }
@@ -509,6 +525,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     ])
     root.addSubview(stuntHUD)
     _ = wantedHUD
+    configureMissionUI()
     root.addSubview(settingsPanel)
     NSLayoutConstraint.activate([
       settingsPanel.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
@@ -516,6 +533,232 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       settingsPanel.widthAnchor.constraint(equalToConstant: 280)
     ])
     updateMessage()
+  }
+
+  private func configureMissionUI() {
+    root.addSubview(missionHUD)
+    root.addSubview(missionOfferView)
+    root.addSubview(missionResultView)
+    root.addSubview(worldEventToast)
+
+    missionActionButton.isHidden = true
+    missionActionButton.setTitleColor(.black, for: .normal)
+    missionActionButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .black)
+    missionActionButton.backgroundColor = UIColor.systemTeal
+    missionActionButton.layer.cornerRadius = 18
+    missionActionButton.layer.shadowColor = UIColor.black.cgColor
+    missionActionButton.layer.shadowOpacity = 0.4
+    missionActionButton.layer.shadowRadius = 6
+    missionActionButton.translatesAutoresizingMaskIntoConstraints = false
+    missionActionButton.contentEdgeInsets = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
+    missionActionButton.addTarget(self, action: #selector(handleMissionAction), for: .touchUpInside)
+    root.addSubview(missionActionButton)
+
+    let guide = root.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      missionHUD.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
+      missionHUD.topAnchor.constraint(equalTo: guide.topAnchor, constant: 58),
+      missionHUD.widthAnchor.constraint(lessThanOrEqualToConstant: 236),
+
+      missionOfferView.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
+      missionOfferView.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
+      missionOfferView.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
+      missionOfferView.leadingAnchor.constraint(greaterThanOrEqualTo: guide.leadingAnchor, constant: 16),
+      missionOfferView.trailingAnchor.constraint(lessThanOrEqualTo: guide.trailingAnchor, constant: -16),
+
+      missionResultView.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
+      missionResultView.topAnchor.constraint(equalTo: guide.topAnchor, constant: 56),
+      missionResultView.widthAnchor.constraint(lessThanOrEqualToConstant: 330),
+
+      worldEventToast.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
+      worldEventToast.topAnchor.constraint(equalTo: missionHUD.bottomAnchor, constant: 8),
+
+      missionActionButton.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
+      missionActionButton.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -24),
+      missionActionButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+    ])
+
+    missionOfferView.onAccept = { [weak self] id in
+      guard let self else { return }
+      let accepted = self.missionDirector.acceptOffer(
+        id: id,
+        initialVehicleID: self.currentCar?.id,
+        currentJumpRecord: RallyRecords.shared.best["long"]?.value ?? 0,
+        currentStuntTotal: Int(RallyRecords.shared.best["total"]?.value ?? 0)
+      )
+      self.missionDirector.resume(reason: .offerPreview)
+      if accepted {
+        self.applyMissionVehicleFlag()
+        self.syncMissionVisuals(now: CACurrentMediaTime())
+      }
+      self.updateMessage()
+    }
+    missionOfferView.onDismiss = { [weak self] in
+      self?.missionDirector.dismissOfferPreview()
+      self?.missionDirector.resume(reason: .offerPreview)
+      self?.updateMessage()
+    }
+    missionResultView.onRetry = { [weak self] in
+      guard let self else { return }
+      _ = self.missionDirector.retryLastMission(
+        initialVehicleID: self.currentCar?.id,
+        currentJumpRecord: RallyRecords.shared.best["long"]?.value ?? 0,
+        currentStuntTotal: Int(RallyRecords.shared.best["total"]?.value ?? 0)
+      )
+      self.applyMissionVehicleFlag()
+      self.syncMissionVisuals(now: CACurrentMediaTime())
+    }
+    missionResultView.onFreeRoam = { [weak self] in
+      self?.missionDirector.dismissResult()
+      self?.missionResultView.hide()
+    }
+
+    missionDirector.onMissionCompleted = { [weak self] result, rewardID in
+      guard let self else { return }
+      let record = self.missionRewards.payoutMission(result: result, rewardID: rewardID) { id, amount in
+        self.world.inventory.awardMission(id: id, amount: amount)
+      }
+      if let record {
+        self.raceEvents.invokeMethod("missionReward", arguments: record.channelPayload())
+      }
+      self.missionResultView.show(result)
+      self.play("best", volume: 0.45)
+      self.updateMessage()
+    }
+    missionDirector.onMissionFailed = { [weak self] result in
+      self?.missionResultView.show(result)
+      self?.play("crunch", volume: 0.35)
+    }
+    missionDirector.onMissionCleanup = { [weak self] vehicleID in
+      guard let self else { return }
+      if let vehicleID, let car = self.district.fleet.cars.first(where: { $0.id == vehicleID }) {
+        car.isMissionVehicle = false
+      }
+      self.missionVisuals.clearActiveProps()
+      self.currentMissionVisit = nil
+      if self.checkpointRace.missionVariant != nil {
+        self.checkpointRace.reset()
+      }
+    }
+    worldEventDirector.onEventSpawned = { [weak self] event in
+      self?.worldEventToast.show(event)
+      self?.play("pickup", volume: 0.25)
+    }
+    worldEventDirector.onEventCompleted = { [weak self] event in
+      guard let self else { return }
+      let record = self.missionRewards.payoutWorldEvent(event: event) { id, amount in
+        self.world.inventory.awardMission(id: id, amount: amount)
+      }
+      if let record {
+        self.raceEvents.invokeMethod("missionReward", arguments: record.channelPayload())
+      }
+      self.worldEventToast.show(nil)
+      self.play("bank", volume: 0.4)
+      self.updateMessage()
+    }
+    worldEventDirector.onEventExpired = { [weak self] _ in
+      self?.worldEventToast.show(nil)
+    }
+  }
+
+  private func applyMissionVehicleFlag() {
+    guard let id = missionDirector.activeMissionVehicleID,
+          let car = district.fleet.cars.first(where: { $0.id == id }) else { return }
+    car.isMissionVehicle = true
+  }
+
+  @MainActor @objc private func handleMissionAction() {
+    guard let prompt = missionDirector.pendingActionPrompt, phase == .ready, settingsPanel.isHidden else { return }
+    let playerPos = avatar?.root.position(relativeTo: nil) ?? currentCar?.position ?? .zero
+    if prompt.kind == .viewOffer {
+      if let offer = missionDirector.openOfferPreview(id: prompt.targetID) {
+        releaseInputs()
+        missionDirector.pause(reason: .offerPreview)
+        missionOfferView.present(offer, seed: missionProgress.totalCompleted)
+      }
+      return
+    }
+    if prompt.kind == .enterMissionBuilding,
+       let obj = missionDirector.activeMission?.currentObjective,
+       let bIndex = obj.buildingIndex,
+       let avatar,
+       let route = district.missionVisit(bIndex, from: avatar.root.position(relativeTo: nil), now: CACurrentMediaTime()) {
+      releaseInputs()
+      visit = route
+      currentMissionVisit = route
+      mode = .visiting
+      updateMessage()
+      return
+    }
+    if missionDirector.performAction(prompt.kind, at: playerPos, playTime: lastMissionTime) {
+      play("pickup", volume: 0.35)
+      if let pursuit = missionDirector.consumePursuitRequest() {
+        police.triggerMissionPursuit(stars: pursuit.stars, at: pursuit.origin)
+      }
+      syncMissionVisuals(now: lastMissionTime)
+    }
+  }
+
+  private func buildEnvironmentProfile(playerPos: SIMD3<Float>) -> RallyEnvironmentProfile {
+    let floorY = placementFloorY ?? district.missionFloorY
+    var systems: RallyMissionRequiredSystem = [.floorMap, .onFoot]
+    if !district.missionBuildings.isEmpty { systems.insert(.buildings) }
+    if district.fleet.cars.contains(where: { $0.model != nil && $0.control != .player }) {
+      systems.insert(.traffic)
+    }
+    if RallyIsolation.enabled("race") { systems.insert(.race) }
+    if police.isPursuitSystemAvailable { systems.insert(.police) }
+    systems.insert(.stunts)
+    return RallyMissionPlacement.analyzeEnvironment(
+      origin: playerPos,
+      floorY: floorY,
+      map: district.map,
+      obstacles: district.missionObstacles,
+      blockedCellCount: district.blockedCellCount,
+      buildings: district.missionBuildings,
+      slopeSamples: [],
+      availableSystems: systems
+    )
+  }
+
+  private func syncMissionVisuals(now: TimeInterval) {
+    guard phase == .ready else { return }
+    missionVisuals.syncOffers(missionDirector.hasActiveMission ? [] : missionDirector.offers, in: arView)
+    guard let mission = missionDirector.activeMission, missionDirector.hasActiveMission else {
+      missionVisuals.clearActiveProps()
+      return
+    }
+    let giverColor = RallyMissionGiver.giver(for: mission.definition.giverID).uiColor
+    let target = missionDirector.activeTargetPoint
+    missionVisuals.showWaypoint(at: target, color: giverColor, in: arView)
+
+    switch mission.definition.kind {
+    case .expressDelivery:
+      if mission.carryingItemName != nil {
+        missionVisuals.showParcel(at: nil, attachedTo: currentCar?.pose, in: arView)
+      } else {
+        missionVisuals.showParcel(at: target, attachedTo: nil, in: arView)
+      }
+    case .cashTransport:
+      if mission.carryingItemName != nil {
+        let holder: Entity? = (mode == .onFoot ? avatar?.handAnchor : currentCar?.pose)
+        missionVisuals.showBriefcase(attachedTo: holder)
+      } else {
+        missionVisuals.showBriefcase(attachedTo: nil)
+      }
+    case .taxiRide, .getawayDriver:
+      missionVisuals.showNPC(at: mission.passengerBoarded ? nil : target, heading: 0, in: arView)
+    case .treasureHunt:
+      missionVisuals.showTreasure(at: target, color: giverColor, in: arView)
+    case .roadsideAssistance:
+      missionVisuals.showBreakdownHazard(at: target, in: arView)
+      missionVisuals.showNPC(at: target.map { $0 + [0.032, 0, 0] }, heading: -.pi / 2, in: arView)
+    case .precisionDriving:
+      missionVisuals.showPrecisionLayout(mission.precisionLayout, color: giverColor, in: arView)
+    default:
+      break
+    }
+    missionVisuals.animate(time: now, treasurePulse: missionDirector.treasureGlowIntensity)
   }
 
   private func updateMessage() {
@@ -725,6 +968,15 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    missionDirector.reset()
+    worldEventDirector.reset()
+    missionVisuals.reset()
+    missionHUD.update(nil)
+    missionOfferView.dismiss()
+    missionResultView.hide()
+    worldEventToast.show(nil)
+    missionActionButton.isHidden = true
+    currentMissionVisit = nil
     wantedHUD.reset()
     for unit in police.units { police.retire(unit,physics) }
     police=RallyPoliceDirector()
@@ -810,6 +1062,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     pressureUntil = now + 30
     district.pressureUntil = pressureUntil
     checkpointRace.reduceResources(until:pressureUntil)
+    missionVisuals.reduceResources()
     guard first else { return }
     previousTime = 0
     smokePool.removeAll()
@@ -828,6 +1081,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     invalidateStunts()
     releaseInputs()
     settingsPanel.isHidden.toggle()
+    if settingsPanel.isHidden { missionDirector.resume(reason: .settingsMenu) }
+    else { missionDirector.pause(reason: .settingsMenu) }
     RallyLog.record(settingsPanel.isHidden ? "Spiel fortgesetzt" : "Pause Einstellungen")
     root.bringSubviewToFront(settingsPanel)
     updateMessage()
@@ -955,6 +1210,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     if mode == .takingOver && !preparingSwitch { cancelSwitch() }
     trackingInterrupted = true
     checkpointRace.pause()
+    missionDirector.handleTrackingInterrupted()
     releaseInputs()
     physics.setPaused(true)
     previousTime = 0
@@ -1403,6 +1659,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       if step.done {
         visit = nil
         mode = .onFoot
+        if let completedVisit = currentMissionVisit {
+          currentMissionVisit = nil
+          missionDirector.notifyBuildingVisited(index: completedVisit.index, playTime: CACurrentMediaTime())
+        }
         let safeExit = district.exitPosition(route) { p in
           walkingSurface.position(p,from:route.start,vehiclePose:vehiclePose,
                                   hasSceneReconstruction:hasSceneReconstruction)
@@ -1562,6 +1822,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
     stuntHUD.count(at:link.timestamp)
     police.aircraft?.spin(link.timestamp)
+    missionVisuals.animate(time: link.timestamp, treasurePulse: missionDirector.treasureGlowIntensity)
     let plan = rrPlanFrame(&gameLoop,link.timestamp)
     if diagnosticFrameStart == 0 { diagnosticFrameStart = link.timestamp }
     let interval = link.timestamp-diagnosticFrameStart
@@ -1615,17 +1876,35 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           guard rrTrackWalker(mode == .driving, true, model.root.isEnabled) else { return nil }
           return model.root.convert(position: [0,height/2,0], to: nil)
         }
+        let missionTarget = missionDirector.activeTargetPoint
+        let missionColor = missionDirector.activeGiverColorHex.map { hex in
+          UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        let missionOrigin = avatar?.root.position(relativeTo: nil) ?? visual.convert(position: carModelCenter, to: nil)
+        let missionDistText = missionTarget.map { String(format: "%.1f m", simd_distance(missionOrigin, $0)).replacingOccurrences(of: ".", with: ",") }
+        missionHUD.update(missionDirector.hudSnapshot(playerPosition: missionOrigin))
+        if let prompt = missionDirector.pendingActionPrompt, settingsPanel.isHidden, !trackingInterrupted {
+          missionActionButton.isHidden = false
+          missionActionButton.setTitle("  \(prompt.title)", for: .normal)
+          missionActionButton.setImage(UIImage(systemName: prompt.symbolName), for: .normal)
+          missionActionButton.tintColor = .black
+        } else {
+          missionActionButton.isHidden = true
+        }
         directionHUD.update(root: root, camera: camera, orientation: orientation,
           vehicle: visual.convert(position: carModelCenter, to: nil), vehicleRadius: carRadius,
           walker: walker, walkerRadius: height * 0.56, checkpoint: checkpointRace.target,
+          missionTarget: missionTarget, missionColor: missionColor, missionDistanceText: missionDistText,
           avoiding: [checkpointRace.overlay, resetButton, settingsButton, interaction, beaconButton, alternateEntry,
                      throttleButton, brakeButton, equipmentButton, cycleButton,
-                     steeringPad, speed, message, sprintButton, staminaBar,wantedHUD])
+                     steeringPad, speed, message, sprintButton, staminaBar, wantedHUD,
+                     missionHUD, missionOfferView, missionResultView, worldEventToast, missionActionButton])
         if stuntHUD.presenting && stuntEnabled {
           var avoid = directionHUD.exclusions
           for view in [checkpointRace.overlay,resetButton,settingsButton,interaction,beaconButton,
                        alternateEntry,throttleButton,brakeButton,equipmentButton,cycleButton,
-                       steeringPad,speed,message,wantedHUD] as [UIView] where !view.isHidden && view.alpha > 0 {
+                       steeringPad,speed,message,wantedHUD,missionHUD,missionOfferView,
+                       missionResultView,worldEventToast,missionActionButton] as [UIView] where !view.isHidden && view.alpha > 0 {
             avoid.append(view.convert(view.bounds,to:root).insetBy(dx:-4,dy:-4))
           }
           func reserve(_ p:SIMD3<Float>,_ radius:Float) {
@@ -1659,7 +1938,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           checkpointRace.tick(view: arView, district: district, car: pose.position(relativeTo: nil),
                               playerForward: forward, speed: lastSpeed,
                               playerHalfWidth: currentCar?.half.x ?? 0.013, time: link.timestamp, decisionDelta:plan.decide ? plan.decisionDelta : nil)
-          if let winner = checkpointRace.winningRaceID {
+          if let winner = checkpointRace.winningRaceID, !missionDirector.suppressesStandaloneRaceReward {
             world.inventory.awardVictory(winner)
           }
         }
@@ -1696,6 +1975,96 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         district.fleet.emergencyLanes=police.stars==0 ? [] : police.units.compactMap {
           $0.car.damage.health>0 ? RallyPriorityLane(origin:$0.car.position,yaw:$0.car.yaw) : nil
         }
+      }
+      if plan.decide {
+        let playerPos = avatar?.root.position(relativeTo: nil) ?? pose.position(relativeTo: nil)
+        let profile = buildEnvironmentProfile(playerPos: playerPos)
+        let dt = lastMissionTime > 0 ? min(0.25, max(0, link.timestamp - lastMissionTime)) : 0
+        lastMissionTime = link.timestamp
+        let trackingOK: Bool
+        if case .normal = arView.session.currentFrame?.camera.trackingState { trackingOK = !trackingInterrupted }
+        else { trackingOK = false }
+        let stuntFrame = lastMissionStuntFrame
+        lastMissionStuntFrame = nil
+        let jumpDist = stuntFrame?.events.first(where: { $0.kind == "long" })?.value ?? 0
+        let airtime = stuntFrame?.events.first(where: { ["air", "big", "mega"].contains($0.kind) })?.value ?? 0
+        let driftDist = stuntFrame?.events.first(where: { $0.kind == "drift" })?.value ?? 0
+        let cleanLanding = stuntFrame?.events.contains(where: { $0.kind == "perfect" }) ?? false
+        let stuntCrash = stuntFrame?.events.contains(where: { $0.kind == "crash" }) ?? false
+        let coneHitIndex = mode == .driving ? missionDirector.checkPrecisionConeHits(at: playerPos) : nil
+        if let coneHitIndex { missionVisuals.toppleCone(at: coneHitIndex) }
+        let missionTelemetry = RallyMissionTelemetry(
+          playTime: link.timestamp,
+          dt: dt,
+          position: playerPos,
+          headingYaw: currentCar?.yaw ?? 0,
+          speed: lastSpeed.isFinite ? lastSpeed : 0,
+          isOnFoot: mode == .onFoot,
+          isVisitingBuilding: mode == .visiting,
+          visitedBuildingIndex: nil,
+          vehicleID: currentCar?.id,
+          vehicleDamagePercent: world.damage.percent,
+          hardImpactThisTick: lastMissionHardImpact,
+          rolloverThisTick: lastMissionRollover,
+          coneHitThisTick: coneHitIndex != nil,
+          wantedStars: police.stars,
+          policeEscapedThisTick: police.escapedLastPursuit,
+          policeBustedThisTick: police.bustedLastPursuit,
+          raceActive: checkpointRace.isActivelyRacing,
+          raceFinished: checkpointRace.isMissionRaceFinished,
+          raceRank: checkpointRace.missionPlayerRank,
+          raceCheckpointsPassed: checkpointRace.missionCheckpointsPassed,
+          raceTotalCheckpoints: checkpointRace.missionTotalCheckpoints,
+          stuntJumpDistance: jumpDist,
+          stuntAirtime: airtime,
+          stuntDriftDistance: driftDist,
+          stuntPointsEarned: Int(RallyRecords.shared.best["total"]?.value ?? 0),
+          stuntComboMultiplier: stuntFrame?.factor ?? 1,
+          stuntCleanLanding: cleanLanding,
+          stuntCrashThisTick: stuntCrash,
+          currentJumpRecord: RallyRecords.shared.best["long"]?.value ?? 0,
+          trackingNormal: trackingOK
+        )
+        lastMissionHardImpact = false
+        lastMissionRollover = false
+        missionDirector.tick(missionTelemetry)
+        if let pursuit = missionDirector.consumePursuitRequest() {
+          police.triggerMissionPursuit(stars: pursuit.stars, at: pursuit.origin)
+        }
+        if let raceReq = missionDirector.consumeRaceLaunchRequest() {
+          checkpointRace.startMissionRace(course: raceReq.course, variant: raceReq.variant, in: arView)
+        }
+        if !missionDirector.hasActiveMission {
+          let trafficDesc = district.fleet.cars.compactMap { car -> RallyTrafficVehicleDescriptor? in
+            guard let model = car.model, car.control != .player else { return nil }
+            return RallyTrafficVehicleDescriptor(id: car.id, position: car.position, modelName: model.title, colorName: car.colorName)
+          }
+          _ = missionDirector.refreshOffers(
+            profile: profile,
+            map: district.map,
+            playerPosition: playerPos,
+            vehicleProfile: currentCar?.profile ?? vehicleID,
+            vehicleWidth: (currentCar?.half.x ?? 0.013) * 2,
+            trafficVehicles: trafficDesc,
+            currentJumpRecord: RallyRecords.shared.best["long"]?.value ?? 0,
+            playTime: link.timestamp
+          )
+        }
+        if let pingInterval = missionDirector.treasurePingInterval, link.timestamp - lastTreasurePing >= pingInterval {
+          lastTreasurePing = link.timestamp
+          play("tap", volume: 0.18)
+        }
+        worldEventDirector.tick(
+          dt: dt,
+          playerPosition: playerPos,
+          profile: profile,
+          hasActiveMission: missionDirector.hasActiveMission,
+          raceActive: checkpointRace.isActivelyRacing,
+          wantedStars: police.stars,
+          visitingBuilding: mode == .visiting,
+          trackingNormal: trackingOK
+        )
+        syncMissionVisuals(now: link.timestamp)
       }
       if plan.decide { trafficSelectionDue = true }
       if trafficSelectionDue && mode == .driving && !physicsStepPending {
@@ -1812,6 +2181,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           let model = car.profile == "compact" ? "Urban Camper" : car.profile == "sport" ? "Family Cruiser" :
             car.profile == "offroad" ? "Expedition Beast" : car.title
           let notice = RallyRecords.shared.receive(state.stunts,car:model,inventory:self.world.inventory,time:now)
+          self.lastMissionStuntFrame = state.stunts
           self.stuntHUD.accept(state.stunts,notice:notice,time:now) { cue in
             self.play(cue,volume:0.27)
           }
@@ -1926,6 +2296,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       safe=p;break
     }
     recovering=true
+    missionDirector.notifyVehicleReset()
     previousTime=0
     physics.releaseTraffic()
     let generation=placementGeneration
@@ -1965,6 +2336,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       blast(box,at:point)
     }
     let panel = RallyPanel.nearest(car.pose.convert(position:point,from:nil),half:car.half)
+    if state.impactSpeed >= 0.25 { lastMissionHardImpact = true }
+    if panel == .roof { lastMissionRollover = true }
     guard applyDamage(car,speed:state.impactSpeed,panel:panel) else { return }
     if state.impactSpeed >= 0.46 && CACurrentMediaTime() >= pressureUntil && state.metalImpact {
       destruction.spark(at:point,stage:stage)
@@ -2079,6 +2452,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     PhysicsDiagnostics.save(report)
     RallyLog.record("Wiederherstellung \(recoveryCount) Fehler=\(failure.operation) step=\(failure.simulationStep) dt=\(failure.timeStep)")
     recovering = true
+    missionDirector.notifyVehicleReset()
     checkpointRace.pause()
     releaseInputs()
     previousTime = 0
@@ -2148,6 +2522,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           let frame = arView.session.currentFrame,
           case .normal = frame.camera.trackingState else { return }
     trackingInterrupted = false
+    missionDirector.handleTrackingResumed()
     guard !physicsFailed, phase == .interrupted else { return }
     physics.setPaused(mode != .driving)
     phase = carAnchor == nil ? .scanning : .ready
@@ -2209,6 +2584,15 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       dirtyMeshes.remove(anchor.identifier)
       meshRevisions.removeValue(forKey: anchor.identifier)
       if hadPlane || published { physics.removeStaticMesh(anchor.identifier) }
+    }
+    if phase == .ready, missionDirector.hasActiveMission || !missionDirector.offers.isEmpty {
+      let playerPos = avatar?.root.position(relativeTo: nil) ?? currentCar?.position ?? .zero
+      _ = missionDirector.handleEnvironmentChange(
+        playerPosition: playerPos,
+        map: district.map,
+        obstacles: district.missionObstacles,
+        buildings: district.missionBuildings
+      )
     }
   }
 

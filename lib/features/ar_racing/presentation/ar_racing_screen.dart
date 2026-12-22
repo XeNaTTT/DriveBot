@@ -8,18 +8,21 @@ import 'caravan_palette.dart';
 import '../../garage/presentation/rally_garage_workshop.dart';
 
 typedef ArRaceBackgroundBuilder = Widget Function(BuildContext context);
+typedef ArMissionRewardCallback = void Function(Map<String, Object?> payload);
 
 class ArRacingScreen extends StatefulWidget {
   const ArRacingScreen({
     this.motionService = const MockMotionSteeringService(),
     this.accountEntryPoint,
     this.backgroundBuilder,
+    this.onMissionReward,
     super.key,
   });
 
   final MotionSteeringService motionService;
   final Widget? accountEntryPoint;
   final ArRaceBackgroundBuilder? backgroundBuilder;
+  final ArMissionRewardCallback? onMissionReward;
 
   @override
   State<ArRacingScreen> createState() => _ArRacingScreenState();
@@ -61,6 +64,7 @@ class _ArRacingScreenState extends State<ArRacingScreen> {
               onClose: _finishRace,
               vehicleID: caravanModels[_selected].id,
               backgroundBuilder: widget.backgroundBuilder,
+              onMissionReward: widget.onMissionReward,
             )
           : _GarageView(
               selected: _selected,
@@ -473,11 +477,13 @@ class _RaceView extends StatefulWidget {
     required this.onClose,
     required this.vehicleID,
     this.backgroundBuilder,
+    this.onMissionReward,
   });
 
   final VoidCallback onClose;
   final String vehicleID;
   final ArRaceBackgroundBuilder? backgroundBuilder;
+  final ArMissionRewardCallback? onMissionReward;
 
   @override
   State<_RaceView> createState() => _RaceViewState();
@@ -489,7 +495,13 @@ class _RaceViewState extends State<_RaceView> {
   void _bind(int id) {
     _events = MethodChannel('drivebot/race/$id')
       ..setMethodCallHandler((call) async {
-        if (mounted && call.method == 'wasted') widget.onClose();
+        if (!mounted) return;
+        if (call.method == 'wasted') {
+          widget.onClose();
+        } else if (call.method == 'missionReward' && call.arguments is Map) {
+          final args = Map<String, Object?>.from(call.arguments as Map);
+          widget.onMissionReward?.call(args);
+        }
       });
   }
 

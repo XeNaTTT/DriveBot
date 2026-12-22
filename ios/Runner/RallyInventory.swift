@@ -76,12 +76,25 @@ struct RallyInventory {
   private(set) var cash = 1500
   static let victoryPrize = 250
   private var lastPaidRace: UUID?
+  private var paidMissionRewards: [String] = []
 
   mutating func awardVictory(_ race: UUID) {
     guard lastPaidRace != race else { return }
     lastPaidRace = race
     cash += Self.victoryPrize
     persistCash()
+  }
+
+  /// Credits a mission or spontaneous event reward at most once per reward ID.
+  mutating func awardMission(id: String, amount: Int) -> Bool {
+    guard !id.isEmpty, amount > 0, !paidMissionRewards.contains(id) else { return false }
+    paidMissionRewards.append(id)
+    if paidMissionRewards.count > 256 {
+      paidMissionRewards.removeFirst(paidMissionRewards.count - 256)
+    }
+    cash += amount
+    persistCash()
+    return true
   }
 
   mutating func collectBill() { cash += 50; persistCash() }

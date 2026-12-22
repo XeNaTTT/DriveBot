@@ -54,6 +54,8 @@
 		D50100000000000000000009 /* RallyMissionVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000009 /* RallyMissionVisuals.swift */; };
 		D5010000000000000000000A /* RallyMissionDirector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5020000000000000000000A /* RallyMissionDirector.swift */; };
 		D5010000000000000000000B /* RallyWorldEventDirector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5020000000000000000000B /* RallyWorldEventDirector.swift */; };
+		D5010000000000000000000C /* RallyMissionRewards.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5020000000000000000000C /* RallyMissionRewards.swift */; };
+		D5010000000000000000000D /* RallyMissionHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5020000000000000000000D /* RallyMissionHUD.swift */; };
 		EAA81F00000000000000000F /* RallyRaceDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA81F00000000000000010F /* RallyRaceDriver.swift */; };
 		EAB91300000000000000000F /* RallyRace.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB91300000000000000010F /* RallyRace.swift */; };
 		EAB91400000000000000000F /* RallyGateVisual.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB91400000000000000010F /* RallyGateVisual.swift */; };
@@ -142,6 +144,8 @@
 		D50200000000000000000009 /* RallyMissionVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionVisuals.swift; sourceTree = "<group>"; };
 		D5020000000000000000000A /* RallyMissionDirector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionDirector.swift; sourceTree = "<group>"; };
 		D5020000000000000000000B /* RallyWorldEventDirector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyWorldEventDirector.swift; sourceTree = "<group>"; };
+		D5020000000000000000000C /* RallyMissionRewards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionRewards.swift; sourceTree = "<group>"; };
+		D5020000000000000000000D /* RallyMissionHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyMissionHUD.swift; sourceTree = "<group>"; };
 		EAA81F00000000000000010F /* RallyRaceDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyRaceDriver.swift; sourceTree = "<group>"; };
 		EAB91300000000000000010F /* RallyRace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyRace.swift; sourceTree = "<group>"; };
 		EAB91400000000000000010F /* RallyGateVisual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyGateVisual.swift; sourceTree = "<group>"; };
@@ -266,6 +270,8 @@
 				D50200000000000000000009 /* RallyMissionVisuals.swift */,
 				D5020000000000000000000A /* RallyMissionDirector.swift */,
 				D5020000000000000000000B /* RallyWorldEventDirector.swift */,
+				D5020000000000000000000C /* RallyMissionRewards.swift */,
+				D5020000000000000000000D /* RallyMissionHUD.swift */,
 				EAA81F00000000000000010F /* RallyRaceDriver.swift */,
 				EAB91300000000000000010F /* RallyRace.swift */,
 				EAB91400000000000000010F /* RallyGateVisual.swift */,
@@ -475,6 +481,8 @@
 				D50100000000000000000009 /* RallyMissionVisuals.swift in Sources */,
 				D5010000000000000000000A /* RallyMissionDirector.swift in Sources */,
 				D5010000000000000000000B /* RallyWorldEventDirector.swift in Sources */,
+				D5010000000000000000000C /* RallyMissionRewards.swift in Sources */,
+				D5010000000000000000000D /* RallyMissionHUD.swift in Sources */,
 				EAA81F00000000000000000F /* RallyRaceDriver.swift in Sources */,
 				EAB91300000000000000000F /* RallyRace.swift in Sources */,
 				EAB91400000000000000000F /* RallyGateVisual.swift in Sources */,
