@@ -29,15 +29,34 @@ struct ServiceBrake {
 };
 
 inline float lateralFactor(float speedSquared, float steering, float wheelbase, float longitudinalSlip,
-                           float sideSlip, bool rear) {
-  if (!std::isfinite(wheelbase) || wheelbase <= 0 || !std::isfinite(speedSquared) ||
+                           float sideSlip, bool rear, float profile = 1.f, float loadRatio = 1.f) {
+  if (!std::isfinite(profile) || !std::isfinite(loadRatio) || !std::isfinite(wheelbase) || wheelbase <= 0 || !std::isfinite(speedSquared) ||
       !std::isfinite(steering) || !std::isfinite(longitudinalSlip) || !std::isfinite(sideSlip)) return 1.f;
   const float acceleration = speedSquared * std::abs(std::tan(steering)) / wheelbase;
-  const float demand = std::min(1.f, acceleration / 4.f);
-  const float combined = std::clamp(longitudinalSlip, 0.f, 1.f) * .16f;
-  const float slide = std::clamp(sideSlip / .40f, 0.f, 1.f) * (rear ? .19f : .12f);
-  return 1.f - demand * (.15f + combined + slide);
+  const float x = std::clamp(acceleration / 5.f,0.f,1.f);
+  const float demand = x*x*(3.f-2.f*x);
+  const float combined = std::clamp(std::abs(longitudinalSlip),0.f,1.f);
+  const float slide = std::clamp(std::abs(sideSlip)/.42f,0.f,1.f);
+  const float unloaded = std::clamp(1.f-loadRatio,0.f,1.f);
+  const float cost = rear ? profile*(.17f+.16f*combined+.18f*slide+.08f*unloaded)
+                          : .095f+.09f*combined+.11f*slide;
+  return std::clamp(1.f-demand*cost,.43f,1.f);
 }
+
+struct Rocking {
+  float last = 0, window = 0, pulse = 0;
+  float sample(float turn,float drive,float up,float dt) {
+    if (up > .38f || dt <= 0) { last = window = pulse = 0; return drive; }
+    pulse = std::max(0.f,pulse-dt);
+    window = std::max(0.f,window-dt);
+    if (std::abs(turn) > .35f) {
+      if (window > 0 && last*turn < 0) { pulse = .16f; }
+      if (turn*last <= 0 || window == 0) window = .65f;
+      last = turn;
+    }
+    return pulse > 0 ? .5f : drive;
+  }
+};
 
 inline float recoveryTorque(float up, bool supported, float speedSquared, float steering,
                             float drive, float rollRate, float mass) {

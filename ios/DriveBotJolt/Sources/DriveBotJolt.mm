@@ -1,6 +1,7 @@
 #include <Jolt/Jolt.h>
 #include <mutex>
 #include "RallyTires.h"
+#include "RallyChassis.h"
 #import "DriveBotJolt.h"
 #import <os/log.h>
 #include <Jolt/RegisterTypes.h>
@@ -158,125 +159,16 @@ static void SetError(NSError **error, NSInteger code, NSString *message) {
   if (error) *error = [NSError errorWithDomain:DBJoltErrorDomain code:code
     userInfo:@{NSLocalizedDescriptionKey: message}];
 }
-struct Profile {
-  float mass, torque, steer, clearance, suspension, frequency, damping;
-  float pace, launchSeconds; // unscaled m/s and full-throttle rise time
-  float normalSpeed() const { return .75f * pace; }
-};
+using RallyChassis::Profile;
 static Profile ProfileNamed(NSString *name) {
-  // SI values for a 50 mm car. Suspension retains millimetres of travel so it
-  // stays above Jolt's numerical tolerances rather than being visually scaled
-  // from the former 300 mm setup.
-  if ([name isEqualToString:@"motorcycle"]) return {.050f,.009f,34,.0014f,.0047f,5.1f,.78f,1.30f,.14f};
-  if ([name isEqualToString:@"convertible"]) return {.054f, .0086f, 34, .0014f,.0047f,5.1f,.78f,1.18f,.18f};
-  if ([name isEqualToString:@"sedan"]) return {.066f,.0077f,30,.0015f,.0050f,4.8f,.76f,.97f,.38f};
-  if ([name isEqualToString:@"pickup"]) return {.090f,.0081f,26,.0020f,.0060f,4.3f,.75f,.86f,.62f};
-  if ([name isEqualToString:@"sport"]) return {.075f, .009f, 30, .0015f, .0050f, 5.0f, .78f,1.20f,.46f};
-  if ([name isEqualToString:@"offroad"]) return {.095f, .008f, 26, .0020f, .0065f, 4.2f, .75f,.88f,.76f};
-  return {.085f, .0085f, 28, .0018f, .0055f, 4.6f, .76f,1.04f,.24f};
+  return RallyChassis::profileFor(name.UTF8String ?: "");
 }
-static BOOL CreateRallyVehicle(PhysicsSystem *_physics, simd_float3 p, float heading, NSString *name,
-                              BodyID &_car, Ref<VehicleConstraint> &_vehicle, NSError **error, bool player = false) {
-  const Profile profile = ProfileNamed(name);
-  // ARKit and Jolt both use metres and +Y up, with the car's longitudinal axis
-  // on Z. Visible length is 0.050 m; the simpler collider is 0.046 m long.
-  const bool bike = [name isEqualToString:@"motorcycle"];
-  const float length = bike ? .034f : [name isEqualToString:@"convertible"] ? .035f :
-                       [name isEqualToString:@"sedan"] ? .039f :
-                       [name isEqualToString:@"pickup"] ? .043f : .050f;
-  const float halfWidth = length * (bike ? .15f : .23f), halfHeight = .0035f, halfLength = length * .46f;
-  const float radius = length * .09f, axleOffset = length * .33f;
-  auto shapeResult = OffsetCenterOfMassShapeSettings(
-    Vec3(0, [name isEqualToString:@"sport"] ? .0025f : [name isEqualToString:@"offroad"] ? -.0018f : -.0004f, 0), new BoxShape(Vec3(halfWidth, halfHeight, halfLength), .001f)).Create();
-  if (shapeResult.HasError()) {
-    SetError(error, 2, @"Die Kollisionsform des Fahrzeugs konnte nicht erstellt werden.");
-    return NO;
-  }
-  BodyCreationSettings body(shapeResult.Get(), RVec3(p.x, p.y + .011f, p.z),
-    Quat::sRotation(Vec3::sAxisY(), heading), EMotionType::Dynamic, Layers::MOVING);
-  body.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
-  body.mMotionQuality = EMotionQuality::LinearCast;
-  body.mLinearDamping = .65f;
-  body.mMassPropertiesOverride.mMass = profile.mass;
-  BodyInterface &bodies = _physics->GetBodyInterface();
-  Body *createdBody = bodies.CreateBody(body);
-  if (createdBody == nullptr) {
-    SetError(error, 3, @"Jolt konnte keinen Fahrzeugkörper reservieren.");
-    return NO;
-  }
-  _car = createdBody->GetID();
-  bodies.AddBody(_car, EActivation::Activate);
-
-  VehicleConstraintSettings settings;
-  settings.mMaxPitchRollAngle = JPH_PI;
-  const Vec3 positions[] = {
-    {halfWidth, -halfHeight, axleOffset}, {-halfWidth, -halfHeight, axleOffset},
-    {halfWidth, -halfHeight, -axleOffset}, {-halfWidth, -halfHeight, -axleOffset}};
-  for (int index = 0; index < 4; ++index) {
-    auto *wheel = new WheelSettingsWV;
-    wheel->mPosition = positions[index]; wheel->mRadius = radius; wheel->mWidth = bike ? .003f : .018f;
-    // Approximate each miniature wheel as a 5 g solid cylinder.
-    wheel->mInertia = .5f * .005f * radius * radius;
-    wheel->mSuspensionMinLength = profile.clearance;
-    wheel->mSuspensionMaxLength = profile.suspension;
-    wheel->mSuspensionSpring.mFrequency = profile.frequency;
-    wheel->mSuspensionSpring.mDamping = profile.damping;
-    wheel->mMaxSteerAngle = index < 2 ? DegreesToRadians(profile.steer) : 0;
-    wheel->mMaxBrakeTorque = player ? RallyTires::serviceTorque(profile.mass, radius) :
-                             [name isEqualToString:@"pickup"] ? .020f :
-                             [name isEqualToString:@"convertible"] ? .014f : .018f;
-    wheel->mMaxHandBrakeTorque = index >= 2 ? .022f : 0;
-    settings.mWheels.push_back(wheel);
-  }
-  auto *controller = new WheeledVehicleControllerSettings;
-  controller->mEngine.mMaxTorque = profile.torque;
-  // Full-size engine inertia and clutch strength are disproportionate at 50 mm.
-  controller->mEngine.mInertia = .00002f;
-  controller->mTransmission.mClutchStrength = .0003f;
-  controller->mEngine.mMinRPM = 200; controller->mEngine.mMaxRPM = 6000;
-  controller->mTransmission.mShiftUpRPM = 4500;
-  controller->mDifferentials.resize(1);
-  controller->mDifferentials[0].mLeftWheel = 2;
-  controller->mDifferentials[0].mRightWheel = 3;
-  settings.mController = controller;
-  if (settings.mWheels.size() != 4 || settings.mController == nullptr) {
-    bodies.RemoveBody(_car); bodies.DestroyBody(_car); _car = BodyID();
-    SetError(error, 5, @"Räder oder Fahrzeugcontroller sind unvollständig.");
-    return NO;
-  }
-
-  {
-    BodyLockWrite lock(_physics->GetBodyLockInterface(), _car);
-    if (lock.Succeeded()) {
-      _vehicle = new VehicleConstraint(lock.GetBody(), settings);
-    }
-  }
-  if (_vehicle == nullptr || _vehicle->GetController() == nullptr ||
-      _vehicle->GetWheels().size() != 4) {
-    _vehicle = nullptr;
-    bodies.RemoveBody(_car); bodies.DestroyBody(_car); _car = BodyID();
-    SetError(error, 4, @"Der Fahrzeugkörper oder das Constraint konnte nicht gesperrt und erstellt werden.");
-    return NO;
-  }
-  const float grip = [name isEqualToString:@"offroad"] ? 1.12f : 1.f;
-  static_cast<WheeledVehicleController *>(_vehicle->GetController())->SetTireMaxImpulseCallback(
-    [grip, constraint = _vehicle.GetPtr(), wheelbase = axleOffset * 2](uint wheel, float &forward, float &side, float load, float muForward, float muSide,
-           float longitudinalSlip, float sideSlip, float) {
-      if (!(std::isfinite(load) && load >= 0 && std::isfinite(muForward) && std::isfinite(muSide))) {
-        forward = side = 0; return;
-      }
-      forward = load * muForward;
-      // Contact velocity and steered wheel direction determine slip in Jolt.
-      const float speedSquared = constraint->GetVehicleBody()->GetLinearVelocity().LengthSq();
-      const float steer = constraint->GetWheels()[0]->GetSteerAngle();
-      side = load * muSide * grip * RallyTires::lateralFactor(speedSquared,steer,wheelbase,
-        longitudinalSlip,sideSlip,wheel >= 2);
-    });
-  _vehicle->SetVehicleCollisionTester(
-    new VehicleCollisionTesterCastSphere(Layers::MOVING, .002f));
-  _physics->AddConstraint(_vehicle);
-  _physics->AddStepListener(_vehicle);
-  return YES;
+static BOOL CreateRallyVehicle(PhysicsSystem *physics, simd_float3 p, float heading, NSString *name,
+                              BodyID &car, Ref<VehicleConstraint> &vehicle, NSError **error, bool player = false) {
+  int result = RallyChassis::create(physics, Vec3(p.x,p.y,p.z), heading, name.UTF8String ?: "",
+                                    car, vehicle, Layers::MOVING, player);
+  if (result) SetError(error,result,@"Jolt konnte Fahrzeug oder Radaufhängung nicht erstellen.");
+  return result == 0;
 }
 
 struct RaceOpponent { BodyID body; Ref<VehicleConstraint> constraint; float mass, turn, drive; int slot; int stunned = 0; };
@@ -326,6 +218,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   float _launchSeconds, _driveDemand;
   BOOL _boostEnabled;
   BOOL _wingsInstalled;
+  RallyTires::Rocking _rocking;
   ChassisImpacts _impacts;
   NSUInteger _floorCount, _actorCount;
   NSInteger _simulationStep;
@@ -391,6 +284,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
          _physics != nullptr;
 }
 - (void)removeVehicle {
+  _rocking = {};
   _serviceBrake = {};
   _driveDemand = 0;
   _paused = YES;
@@ -734,7 +628,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
           bi.GetLinearVelocity(body).LengthSq(),turn,drive,bi.GetAngularVelocity(body).Dot(axis),mass);
         if (torque != 0) bi.AddTorque(body,axis * torque);
       };
-      recover(_car,0,_vehicleMass,_steering,_throttle,false);
+      const float assist = _rocking.sample(_steering,_throttle,pose.columns[1].y,float(timeStep));
+      recover(_car,0,_vehicleMass,_steering,assist,false);
       for (const auto &entry : _opponents) {
         const auto &r = entry.second;
         recover(r.body,r.slot,r.mass,r.turn,r.drive,true);
