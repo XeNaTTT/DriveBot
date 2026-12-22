@@ -1212,7 +1212,11 @@ class RunnerTests: XCTestCase {
       XCTAssertTrue(state.success)
       let other = try XCTUnwrap(state.opponents[id.uuidString])
       XCTAssertEqual(other.axles?.count,4)
-      if state.collided && state.metalImpact && other.contactSpeed > 0 { struck = true }
+      if state.collided && state.metalImpact && other.contactSpeed > 0 {
+        XCTAssertFalse(state.playerInitiated)
+        XCTAssertEqual(state.impactCollider,id.uuidString)
+        struck = true
+      }
     }
     XCTAssertTrue(struck)
     world.removeStaticMesh(id)
@@ -1294,6 +1298,47 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(hud.isHidden)
   }
 
+  @MainActor func testBayPatrolReusesModelsAndSharesTrafficSlots() throws {
+    let director=RallyPoliceDirector()
+    let anchor=AnchorEntity(world:SIMD3<Float>.zero)
+    let fleet=RallyTraffic()
+    fleet.spawn(tile:anchor,block:0,count:3)
+    for model in PoliceModel.allCases {
+      let car=director.models.make(model,at:[0.3,0,0],yaw:0,parent:anchor)
+      XCTAssertEqual(car.visual.wheels.count,4)
+      XCTAssertNotNil(car.pose.findEntity(named:"blue"))
+      let old=car.visual.root
+      director.models.recycle(car,model)
+      XCTAssertNil(car.pose.parent)
+      let next=director.models.make(model,at:[0.3,0,0],yaw:0,parent:anchor)
+      XCTAssertTrue(next.visual.root === old)
+      XCTAssertNotEqual(next.id,car.id)
+      director.units.append(PoliceUnit(next,model))
+    }
+    fleet.selectPhysics(around:fleet.cars.map { $0.position },pressured:false,slots:4-director.units.count)
+    XCTAssertLessThanOrEqual(fleet.commands.count+director.commands.count,4)
+    let id=try XCTUnwrap(director.units.first?.car.id)
+    XCTAssertTrue(director.isolate(id))
+    XCTAssertFalse(director.isolate(id))
+    XCTAssertEqual(director.units.count,2)
+  }
+
+  @MainActor func testWantedHUDHiddenAtRestAndDuringRaces() {
+    let root=UIView(frame:CGRect(x:0,y:0,width:844,height:390))
+    let speed=UIView()
+    root.addSubview(speed)
+    let hud=RallyWantedHUD(root:root,speed:speed)
+    let police=RallyPoliceDirector()
+    hud.update(police,listener:.zero,right:[1,0,0],now:1,playing:true,bonus:nil)
+    XCTAssertTrue(hud.isHidden)
+    police.offence(Int(RRTheft),at:.zero)
+    hud.update(police,listener:.zero,right:[1,0,0],now:2,playing:true,bonus:nil)
+    XCTAssertFalse(hud.isHidden)
+    police.wanted.paused=true
+    hud.update(police,listener:.zero,right:[1,0,0],now:3,playing:true,bonus:nil)
+    XCTAssertTrue(hud.isHidden)
+    XCTAssertEqual(police.stars,1)
+  }
   private func installGround(in world: DBJoltWorld) {
     let vertices: [SIMD3<Float>] = [[-5, 0, -5], [5, 0, -5], [5, 0, 5], [-5, 0, 5]]
     let indices: [UInt32] = [0, 2, 1, 0, 3, 2]

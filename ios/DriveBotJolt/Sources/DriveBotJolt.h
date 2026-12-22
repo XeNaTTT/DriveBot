@@ -57,6 +57,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) float landingSpeed;
 @property(nonatomic) float lateralSlip;
 @property(nonatomic) BOOL metalImpact;
+@property(nonatomic) BOOL playerInitiated;
 @property(nonatomic) BOOL collided;
 @property(nonatomic) float impactSpeed;
 @property(nonatomic) simd_float3 impactPoint;

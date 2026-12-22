@@ -294,7 +294,7 @@ struct RallyVehicleVisual {
     return withWheels(root,expedition:expedition)
   }
 
-  private static func withWheels(_ root: Entity, expedition: Bool) -> Self {
+  static func withWheels(_ root: Entity, expedition: Bool) -> Self {
     let wheel = makeWheel(width: expedition ? 0.127 : 0.086, offroad: expedition)
     // Match Jolt's axle centres and tyre radius at the nominal 1.0 model length.
     let positions: [SIMD3<Float>] = [
