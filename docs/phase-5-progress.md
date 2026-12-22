@@ -83,3 +83,12 @@
 - **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
 - **Bekannte Fehler:** keine.
 - **Nächster Arbeitsschritt:** Abschnitt 8 – Spontane Open-World-Ereignisse (`RallyWorldEventDirector.swift`).
+
+## Abschnitt 8 – Spontane Open-World-Ereignisse
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyWorldEventDirector.swift` (neu): 6 optionale Ereignistypen (Panne, verlorene Lieferung, Straßenduell, seltenes Fahrzeug, Mitfahrgelegenheit, Eil-Schatz), max. 1 gleichzeitig, 90–180 s aktive Abklingzeit, automatische Unterdrückung bei aktiver Mission/Rennen/Fahndung/Gebäudebesuch, Auto-Ablauf bei Ignorieren.
+  - `ios/Runner.xcodeproj/project.pbxproj`: `RallyWorldEventDirector.swift` registriert.
+- **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
+- **Bekannte Fehler:** keine.
+- **Nächster Arbeitsschritt:** Abschnitt 9 – HUD (`RallyMissionHUD`), `RallyMissionRewards`, `RallyDirectionHUD`, `RallyInventory`, `ArRacingView` und Flutter-Wirtschaftsanbindung.
