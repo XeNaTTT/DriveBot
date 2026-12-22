@@ -54,6 +54,29 @@ static inline int rrPoliceBudget(int level,int cells,bool pressure) {
   return (int)fmin(fmin(pressure ? 2 : 4,capacity),level);
 }
 
+static inline bool rrPathFits(float rise,float headroom,float height,float width,float gap) {
+  return fabsf(rise)<=.022f && headroom>height && gap>=width+.004f;
+}
+static inline bool rrSafeSpawn(float player,float nearest,bool confirmed,int stars) {
+  return confirmed && player> (stars ? .225f : .36f) && nearest>.083f;
+}
+typedef struct { double stalled,reverse; int failures; } RRStuck;
+static inline int rrUnstick(RRStuck *s,double dt,bool demanding,float speed) {
+  if(s->reverse>0) { s->reverse-=dt; return -1; }
+  s->stalled=demanding && speed<.018f ? s->stalled+dt : 0;
+  if(speed>.12f) s->failures=0;
+  if(s->stalled>.82) {
+    s->stalled=0; s->reverse=.52;
+    s->failures=(s->failures%4)+1;
+    return 0;
+  }
+  return 1;
+}
+static inline float rrBrakeTarget(float distance,float maxSpeed,float angle,bool pedestrian) {
+  float margin=pedestrian ? .067f : .037f;
+  return fminf(maxSpeed/(1+1.35f*fabsf(angle)),sqrtf(fmaxf(0,(distance-margin)*1.25f)));
+}
+
 static inline double rrSearchProgress(RRWanted w) {
   return w.level ? fmin(1,(w.time-w.lastSeen)/rrSearchTimes[w.level]) : 0;
 }

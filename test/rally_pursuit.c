@@ -29,5 +29,12 @@ int main(void) {
   w.paused=false;
   for(int i=0;i<90;i++) rrPursue(&w,.07,false,false,p,p,0,false,0);
   CHECK(!w.points && w.phase==RREscaped && w.reward>0);
+  CHECK(!rrPathFits(.05,.2,.03,.02,.08));
+  CHECK(rrPathFits(.01,.025,.02,.02,.08) && !rrPathFits(0,.025,.032,.02,.08));
+  CHECK(!rrSafeSpawn(.02,1,true,2) && !rrSafeSpawn(.8,1,false,1));
+  CHECK(rrBrakeTarget(.06,.6,0,true)==0 && rrBrakeTarget(.06,.6,0,false)>0);
+  RRStuck stuck={0};
+  for(int i=0;i<14;i++) rrUnstick(&stuck,.067,true,0);
+  CHECK(rrUnstick(&stuck,.067,true,0)<0 && stuck.failures==1);
   printf("%d pursuit checks passed\n",checks);
 }

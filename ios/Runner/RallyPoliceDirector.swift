@@ -1,0 +1,238 @@
+import ARKit
+import RealityKit
+import UIKit
+
+typealias PolicePoint = SIMD3<Float>
+extension RRLocation {
+  init(_ p:PolicePoint) { self.init(x:p.x,y:p.y,z:p.z) }
+  var point:PolicePoint { [x,y,z] }
+}
+enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
+
+@MainActor final class PoliceUnit {
+  let car:StreetCar
+  let model:PoliceModel
+  var role=PoliceRole.pursuer
+  var route:[PolicePoint]=[]
+  var stuck=RRStuck()
+  var avoid:RallyCell?
+  var nextPlan=0.0
+  var seesUntil = -1.0
+  var retiredAt:Double?
+  var barrier=false
+  var post:PolicePoint?
+  var destroyed=false
+  let red,blue:Entity?
+  init(_ car:StreetCar,_ model:PoliceModel) {
+    self.car=car; self.model=model
+    red=car.pose.findEntity(named:"red")
+    blue=car.pose.findEntity(named:"blue")
+  }
+}
+
+@MainActor final class RallyPoliceDirector {
+  let models=RallyPoliceModels()
+  var wanted=RRWanted()
+  var units:[PoliceUnit]=[]
+  var clock:Double { wanted.time }
+  var stars:Int { Int(wanted.level) }
+  var cursor=0
+  var planAfter=0.0
+  var spawnAfter=0.0
+  var reduced=false
+  var patrolAfter=12.0
+  var patrolUntil=0.0
+  var eventID:UInt64=0
+  var lastImpact = -10.0
+  var previous:PolicePoint?
+  var rememberedID:UUID?
+  var modelSerial:UInt64=0
+  var bonuses:[(String,Int)]=[]
+  let small=ShapeResource.generateBox(size:[0.019,0.015,0.035])
+  let tall=ShapeResource.generateBox(size:[0.025,0.025,0.046])
+  var commands:[RallyTrafficInput] {
+    units.map { u in
+      let c=u.car
+      return RallyTrafficInput(id:c.id,profile:c.profile,position:c.position,velocity:c.motion,
+        spin:c.spin,input:c.input,rotation:c.pose.orientation(relativeTo:nil).vector)
+    }
+  }
+
+  func apply(_ poses:[String:RallyPose]) {
+    for u in units {
+      let car=u.car
+      guard car.pose.parent != nil, let state=poses[car.id.uuidString],let matrix=state.matrix else { continue }
+      car.pose.setTransformMatrix(matrix,relativeTo:nil)
+      car.motion=state.velocity; car.spin=state.spin; car.speed=state.speed
+      car.absorb(state)
+      if state.contactSpeed>0,let shell=car.pose.findEntity(named:"police.shell") {
+        shell.scale.z=1-Float(car.damage.percent)*0.002
+      }
+    }
+  }
+
+  func open(_ p:PolicePoint,_ radius:Float,_ district:RallyDistrict) -> Bool {
+    !district.buildings.contains { b in
+      p.y < b.max.y && p.y+0.035 > b.min.y &&
+      abs(p.x-b.center.x)<b.extents.x/2+radius && abs(p.z-b.center.z)<b.extents.z/2+radius
+    }
+  }
+  func canDrive(_ view:ARView,_ from:PolicePoint,_ to:PolicePoint,_ model:PoliceModel) -> Bool {
+    let move=to-from
+    let yaw=atan2(move.x,move.z)
+    let q=simd_quatf(angle:yaw,axis:[0,1,0])
+    let offset=PolicePoint(0,model == .utility ? 0.019 : 0.014,0)
+    return view.scene.convexCast(convexShape:model == .utility ? tall : small,
+      fromPosition:from+offset,fromOrientation:q,toPosition:to+offset,toOrientation:q,
+      query:.any,mask:.sceneUnderstanding,relativeTo:nil).isEmpty
+  }
+
+  // Local search on the shared floor grid. A few mesh samples can bridge
+  // slopes or low clearances rejected by the larger city placement hull.
+  func path(_ u:PoliceUnit,_ goal:PolicePoint,_ district:RallyDistrict,_ view:ARView) -> [PolicePoint] {
+    let first=RallyCell(u.car.position), end=RallyCell(goal)
+    var queue=[first], parent=[first:first],head=0,best=first
+    var y=[first:district.map.floor(first) ?? (u.car.position.y-0.009)]
+    var probes=reduced ? 1 : 4
+    func cost(_ cell:RallyCell)->Int { abs(cell.x-end.x)+abs(cell.z-end.z) }
+    while head<queue.count && head<96 && best != end {
+      let a=queue[head]; head+=1
+      guard let floor=y[a] else { continue }
+      let next=[a.offset(1,0),a.offset(-1,0),a.offset(0,1),a.offset(0,-1)].sorted { cost($0)<cost($1) }
+      for b in next where parent[b]==nil && b != u.avoid {
+        var height=district.map.floor(b)
+        if height==nil && probes>0 && head<=3 {
+          probes-=1
+          let p=b.point(floor)
+          if let hit=view.scene.raycast(origin:p+[0,0.024,0],direction:[0,-1,0],length:0.048,
+              query:.nearest,mask:.sceneUnderstanding,relativeTo:nil).first, hit.normal.y>0.85,
+             canDrive(view,a.point(floor),b.point(hit.position.y),u.model) {
+            height=hit.position.y
+          }
+        }
+        guard let h=height,rrPathFits(h-floor,1,u.model.height,u.model.length*0.5,RallyCell.width),
+          open(b.point(h),u.model.length*0.35,district) else { continue }
+        parent[b]=a; y[b]=h; queue.append(b)
+        if cost(b)<cost(best) { best=b }
+      }
+    }
+    var points:[PolicePoint]=[]
+    if best==end,open(goal,u.model.length*0.3,district) { points.append(goal) }
+    while best != first,let prior=parent[best],let h=y[best] {
+      points.append(best.point(h));best=prior
+    }
+    return points.reversed()
+  }
+
+  func drive(_ u:PoliceUnit,index:Int,dt:Double,view:ARView,district:RallyDistrict,plan:Bool) {
+    let c=u.car,p=c.position
+    c.input=[0,0,0.8]
+    guard c.damage.health>0 else { return }
+    let known=wanted.known.point, v=wanted.velocity.point
+    let moving=PolicePoint(v.x,0,v.z)
+    let ahead=simd_length(moving)>0.01 ? simd_normalize(moving) : PolicePoint(0,0,1)
+    let lateral=PolicePoint(ahead.z,0,-ahead.x)
+    let hunting=wanted.phase==Int32(RRSearch) || u.stuck.failures>=3
+    let sign:Float=index%2==0 ? 1 : -1
+    let offset=Float(index)*1.57+Float(floor(clock/2.5))*1.16
+    var target=known
+    if stars==0 {
+      u.role = .patrol
+      target=p+[sin(offset)*0.26,0,cos(offset)*0.26]
+    } else if hunting {
+      u.role = .search
+      target=known+[sin(offset)*0.18,0,cos(offset)*0.18]
+    } else if u.barrier { u.role = .blocker; target=u.post ?? known }
+    else if index==0 { u.role = .pursuer }
+    else if index==1 { u.role = .interceptor; target+=moving*0.47+ahead*0.06+lateral*0.039 }
+    else { u.role = .flank; target+=lateral*sign*0.053+moving*0.18 }
+    if plan {
+      u.route=path(u,target,district,view)
+      u.nextPlan=clock+(reduced ? 0.85 : 0.34)
+      u.avoid=nil
+    }
+    while let next=u.route.first,simd_distance(next,p)<0.035 { u.route.removeFirst() }
+    let goal=u.route.first ?? target
+    let d=goal-p,dist=hypot(d.x,d.z)
+    let yaw=c.yaw
+    let error=atan2(sin(atan2(d.x,d.z)-yaw),cos(atan2(d.x,d.z)-yaw))
+    let forward=PolicePoint(sin(yaw),0,cos(yaw))
+    let look=p+forward*min(0.09,0.042+c.speed*0.16)
+    let foot=wanted.walking && stars>0
+    let finalDistance=simd_distance(p,target)
+    let hold=foot && simd_distance(known,p)<0.085 || finalDistance<0.042
+    let neighbors=district.fleet.cars.filter { $0.control != .player } + units.map { $0.car }
+    let crowded=neighbors.contains { $0 !== c && simd_distance($0.position,look)<0.038 }
+    let ground=p-[0,0.009,0]
+    let clear=open(look,0.018,district) && canDrive(view,ground,look-[0,0.009,0],u.model)
+    let action=rrUnstick(&u.stuck,dt,!hold && !crowded,c.speed)
+    if action<=0 {
+      if action==0 { u.avoid=RallyCell(look);u.nextPlan=0;u.route=[] }
+      else if !hold && canDrive(view,ground,ground-forward*0.052,u.model) &&
+        !neighbors.contains(where:{ $0 !== c && simd_distance($0.position,p-forward*0.05)<0.04 }) {
+        c.input=[-0.24*c.damage.power,error>0 ? 0.9 : -0.9,0]
+      }
+      return
+    }
+    guard !hold,!crowded,clear,dist>0.001 else { return }
+    let top:Float=stars==0 ? 0.09 : min(0.78,0.32+Float(stars)*0.085)
+    let desired=rrBrakeTarget(finalDistance,top,error,foot)
+    let demand=(desired-simd_dot(c.motion,forward))*4
+    c.input=[min(1,max(0,demand))*c.damage.power,max(-1,min(1,-error/0.55)),min(1,max(0,-demand))]
+  }
+
+  func retire(_ u:PoliceUnit,_ physics:SerializedJoltWorld) {
+    physics.removeStaticMesh(u.car.id)
+    models.recycle(u.car,u.model)
+    units.removeAll { $0 === u }
+  }
+  func deploy(_ player:PolicePoint, parent:Entity, view:ARView,district:RallyDistrict,physics:SerializedJoltWorld) {
+    guard clock>=spawnAfter else { return }
+    spawnAfter=clock+0.55
+    if stars==0 && clock>patrolAfter && !reduced {
+      patrolUntil=clock+15;patrolAfter=clock+55
+    }
+    let level=stars>0 ? stars : clock<patrolUntil && !reduced ? 1 : 0
+    let capacity=Int(rrPoliceBudget(Int32(level),Int32(district.map.stableCount),reduced))
+    func visible(_ p:PolicePoint)->Bool {
+      guard let screen=view.project(p) else { return false }
+      return view.bounds.insetBy(dx:-18,dy:-18).contains(screen)
+    }
+    for u in units.reversed() {
+      if u.car.damage.health==0 && u.retiredAt==nil { u.retiredAt=clock+4 }
+      if (units.count>capacity || (u.retiredAt ?? .infinity)<clock) &&
+        (!visible(u.car.position) || reduced || u.retiredAt != nil) {
+        retire(u,physics)
+      }
+    }
+    guard units.count<capacity else { return }
+    let model:PoliceModel = units.isEmpty ? .patrol : stars>=4 && units.count>=2 ? .utility : .interceptor
+    let center=stars==0 ? player : wanted.known.point
+    let traffic=district.fleet.cars
+    let occupied=(traffic+units.map { $0.car }).map { $0.position }
+    var site:PolicePoint?
+    let seed=Float(clock*1.78)
+    for i in 0..<32 {
+      let a=seed+Float(i)*2.399
+      let r:Float=0.25+Float(i%5)*0.064
+      let cell=RallyCell(center+[sin(a)*r,0,cos(a)*r])
+      guard let y=district.map.floor(cell),abs(center.y-y)<0.06 else { continue }
+      let p=cell.point(y)
+      guard rrSafeSpawn(simd_distance(p,player),occupied.map({simd_distance($0,p)}).min() ?? 10,
+        district.map.covers(p,radius:0.03),Int32(stars)),open(p,0.038,district),
+        canDrive(view,p,p+[0,0,0.002],model) else { continue }
+      site=p
+      if !visible(p) { break }
+    }
+    guard let p=site else { return }
+    if traffic.filter({$0.model != nil}).count+units.count>=RallyTraffic.carLimit {
+      let eligible=traffic.filter { $0.model != nil && $0.control != .player && $0.control != .reserved &&
+        $0.control != .vacant && $0.departed == nil && simd_distance($0.position,player)>0.16 }
+      guard let spare=eligible.max(by:{simd_distance($0.position,player)<simd_distance($1.position,player)}) else { return }
+      physics.removeStaticMesh(spare.id)
+      district.fleet.destroy(spare)
+    }
+    let car=models.make(model,at:p,yaw:atan2(center.x-p.x,center.z-p.z),parent:parent)
+    units.append(PoliceUnit(car,model))
+  }
+}
