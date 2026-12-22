@@ -23,3 +23,13 @@
 - **Bekannte Fehler:** keine.
 - **Offene Aufgaben:** Abschnitte 2–10.
 - **Nächster Arbeitsschritt:** Abschnitt 2 – Dynamische Platzierung und Erreichbarkeit (`RallyMissionPlacement.swift`).
+
+## Abschnitt 2 – Dynamische Platzierung und Erreichbarkeit
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyMissionPlacement.swift` (neu): Geometrie-Analyse mit festem Zellbudget (256 Zellen), Korridor-/Rampen-/Versteck-Erkennung, Erreichbarkeitsprüfung auf `RallyFloorMap`, Zeitlimit-Berechnung nach realem Fahrprofil, Präzisions-Layout nach Fahrzeugbreite/Wendekreis/Bremsweg, Relokalisierung bei AR-Änderungen.
+  - `ios/Runner/RallyDistrict.swift`: Read-only Accessors (`missionFloorY`, `blockedCellCount`, `missionObstacles`, `missionBuildings`, `isBuildingIntact`) und `missionVisit` für Gebäudeinteraktion (2 s Aufenthalt).
+  - `ios/Runner.xcodeproj/project.pbxproj`: `RallyMissionPlacement.swift` registriert.
+- **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
+- **Bekannte Fehler:** keine.
+- **Nächster Arbeitsschritt:** Abschnitt 3 – Auftraggeber, Fortschritt, Generator und 3D-Marker.
