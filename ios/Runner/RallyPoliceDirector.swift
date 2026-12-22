@@ -55,8 +55,13 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
   var modelSerial:UInt64=0
   var bonuses:[(String,Int)]=[]
   var claimed=Set<String>()
+  var nearestStop=0.0
+  var bonusAfter=0.0
+  var observedLevel=0
   func bonus(_ key:String,_ points:Int) {
-    if bonuses.count<5 && claimed.insert(key).inserted { bonuses.append((key,points)) }
+    guard bonuses.count<5, claimed.insert(key).inserted else { return }
+    bonuses.append((key,points))
+    RallyRecords.shared.awardPursuit(points)
   }
   let small=ShapeResource.generateBox(size:[0.019,0.015,0.035])
   let tall=ShapeResource.generateBox(size:[0.025,0.025,0.046])
@@ -252,6 +257,12 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
       if aircraft?.tick(self,view,district,parent,Float(dt),target,inside)==true { visible=true }
     } else { aircraft?.stop() }
     let old=wanted.phase
+    if stars>0 && observedLevel==0 {
+      if clock>=bonusAfter { claimed.removeAll();bonusAfter=clock+45 }
+      nearestStop=0
+    }
+    observedLevel=stars
+    nearestStop=max(nearestStop,wanted.stop)
     // Cached sightings may bridge sampling gaps, but must never copy a hidden pose.
     let cached=units.contains { $0.seesUntil>=clock && $0.car.damage.health>0 } && !inside
     rrPursue(&wanted,dt,visible || cached,close,
@@ -260,6 +271,7 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
     if wanted.phase==Int32(RREscaped) && old != wanted.phase {
       aircraft?.stop()
       if wanted.reward>0 { bonus("POLIZEI ABGEHÄNGT",Int(wanted.reward)) }
+      if wanted.reward>0 && nearestStop>1.5 { bonus("KNAPP ENTKOMMEN",150) }
       patrolUntil=clock+3
     }
     if wanted.phase==Int32(RRBusted) && old != wanted.phase { arrestPending=true }

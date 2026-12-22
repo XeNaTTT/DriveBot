@@ -62,5 +62,13 @@ int main(void) {
   CHECK(switcher.walking && switcher.known.x==1);
   rrPursue(&switcher,.06,false,false,p,p,44,false,.2);
   CHECK(switcher.walking && switcher.vehicle==0 && switcher.known.x==1);
+  for(int n=0;n<100;n++) {
+    rrOffend(&switcher,RRTheft,1000+n,p);
+    rrPursue(&switcher,.07,true,false,p,p,23,false,.2);
+    for(int i=0;i<100;i++) rrPursue(&switcher,.07,false,false,hidden,p,64,true,0);
+    CHECK(switcher.level==0 && switcher.cursor<32);
+    if(n==0) CHECK(switcher.reward==100);
+    if(n==1) CHECK(!switcher.reward);
+  }
   printf("%d pursuit checks passed\n",checks);
 }

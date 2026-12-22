@@ -127,6 +127,12 @@ struct RallyRecordNotice {
     dirty = false
   }
 
+  func awardPursuit(_ points:Int) {
+    guard points>0 else { return }
+    improve("total",value:(best["total"]?.value ?? 0)+Double(points),vehicle:"",upgrades:[])
+    flush()
+  }
+
   func receive(_ frame: RallyStuntFrame, car: String, inventory: RallyInventory,
                time: Double) -> RallyRecordNotice? {
     meters += Double(frame.distance)

@@ -44,6 +44,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   #endif
   private let message = UILabel()
   private let stuntHUD = RallyStuntHUD()
+  private lazy var wantedHUD=RallyWantedHUD(root:root,speed:speed)
   private var police=RallyPoliceDirector()
   private let speed = RallySpeedometer(frame:.zero)
   private let raceEvents: FlutterMethodChannel
@@ -507,6 +508,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       brakeButton.heightAnchor.constraint(equalToConstant: 58),
     ])
     root.addSubview(stuntHUD)
+    _ = wantedHUD
     root.addSubview(settingsPanel)
     NSLayoutConstraint.activate([
       settingsPanel.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
@@ -723,6 +725,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    wantedHUD.reset()
     for unit in police.units { police.retire(unit,physics) }
     police=RallyPoliceDirector()
     invalidateStunts()
@@ -936,6 +939,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     sendInput()
   }
   @objc private func interrupted() {
+    wantedHUD.audio.silence()
     invalidateStunts()
     destruction.reset()
     gameLoop = RRGameLoop()
@@ -1597,6 +1601,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard !recovering else { return }
     if phase != .ready || mode != .driving || world.damage.percent >= 100 || !settingsPanel.isHidden { checkpointRace.pause() }
     if plan.hud {
+      let listener=avatar?.root.position(relativeTo:nil) ?? currentCar?.position ?? .zero
+      let cameraRight=arView.cameraTransform.matrix.columns.0
+      let bonus=police.bonuses.isEmpty ? nil : police.bonuses.removeFirst()
+      wantedHUD.update(police,listener:listener,right:[cameraRight.x,cameraRight.y,cameraRight.z],
+        now:link.timestamp,playing:phase == .ready && settingsPanel.isHidden && !trackingInterrupted,bonus:bonus)
       if phase == .ready, settingsPanel.isHidden, let visual = vehicleVisualRoot,
          let camera = arView.session.currentFrame?.camera, case .normal = camera.trackingState,
          let orientation = root.window?.windowScene?.interfaceOrientation {
@@ -1610,12 +1619,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           walker: walker, walkerRadius: height * 0.56, checkpoint: checkpointRace.target,
           avoiding: [checkpointRace.overlay, resetButton, settingsButton, interaction, beaconButton, alternateEntry,
                      throttleButton, brakeButton, equipmentButton, cycleButton,
-                     steeringPad, speed, message, sprintButton, staminaBar])
+                     steeringPad, speed, message, sprintButton, staminaBar,wantedHUD])
         if stuntHUD.presenting && stuntEnabled {
           var avoid = directionHUD.exclusions
           for view in [checkpointRace.overlay,resetButton,settingsButton,interaction,beaconButton,
                        alternateEntry,throttleButton,brakeButton,equipmentButton,cycleButton,
-                       steeringPad,speed,message] as [UIView] where !view.isHidden && view.alpha > 0 {
+                       steeringPad,speed,message,wantedHUD] as [UIView] where !view.isHidden && view.alpha > 0 {
             avoid.append(view.convert(view.bounds,to:root).insetBy(dx:-4,dy:-4))
           }
           func reserve(_ p:SIMD3<Float>,_ radius:Float) {
@@ -1793,6 +1802,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           self.invalidateStunts()
         } else if state.timeStep > 0 {
           let now = CACurrentMediaTime()
+          if self.police.stars>0 && !self.police.wanted.paused && self.police.wanted.witnessed &&
+              state.stunts.events.contains(where:{ ["air","big","mega"].contains($0.kind) }) {
+            self.police.bonus("FLUCHTSPRUNG",200)
+          }
           let model = car.profile == "compact" ? "Urban Camper" : car.profile == "sport" ? "Family Cruiser" :
             car.profile == "offroad" ? "Expedition Beast" : car.title
           let notice = RallyRecords.shared.receive(state.stunts,car:model,inventory:self.world.inventory,time:now)
