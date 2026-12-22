@@ -60,10 +60,12 @@ final class StreetCar {
   var floorY: Float
   var damage = RallyCarDamage()
   var claimed=false
+  var isMissionVehicle=false
+  var colorName:String="Silber"
   var resumeAfter=0.0
   var gear = RallyInstalledGear()
   var canBeHit: Bool {
-    model != nil && departed == nil && (control == .parked || control == .waiting || control == .driving)
+    !isMissionVehicle && model != nil && departed == nil && (control == .parked || control == .waiting || control == .driving)
   }
   var position: SIMD3<Float> { pose.position(relativeTo: nil) }
   var yaw: Float {
@@ -173,7 +175,7 @@ final class RallyTraffic {
   func trimDistant(from camera: SIMD3<Float>, keeping protected: [StreetCar]) -> [UUID] {
     prototypes.removeAll()
     let unused = cars.filter { car in
-      car.model != nil && car.departed == nil && car.control != .player && car.control != .reserved &&
+      !car.isMissionVehicle && car.model != nil && car.departed == nil && car.control != .player && car.control != .reserved &&
         car.control != .vacant && simd_distance(car.position,camera)>1.8 && !protected.contains { $0 === car }
     }
     let ids = Set(unused.map { $0.id })

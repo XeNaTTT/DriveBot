@@ -45,3 +45,13 @@
 - **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
 - **Bekannte Fehler:** keine.
 - **Nächster Arbeitsschritt:** Abschnitt 4 – `RallyMissionDirector` (Zustandsmaschine, Expresslieferung, Taxifahrt, Fahrzeugbeschaffung) & `RallyTraffic`-Markierung.
+
+## Abschnitt 4 – Kurier-, Taxi- und Fahrzeugmissionen
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyMissionDirector.swift` (neu): Ereignisbasierter Missions-Director mit vollständiger Zustandsmaschine (`AVAILABLE`, `OFFERED`, `ACCEPTED`, `ACTIVE`, `PAUSED`, `COMPLETED`, `FAILED`, `CANCELLED`), allen 21 Zieltypen, bewusster Bestätigung, Anti-Cheat, AR-Relokalisierung, Expresslieferung, Taxifahrt (inkl. Trinkgeld-Bewertung) und Fahrzeugbeschaffung.
+  - `ios/Runner/RallyTraffic.swift`: `isMissionVehicle` und `colorName` ergänzt; Schutz gegen `trimDistant` und Zerstörung durch Waffen.
+  - `ios/Runner.xcodeproj/project.pbxproj`: `RallyMissionDirector.swift` registriert.
+- **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
+- **Bekannte Fehler:** keine.
+- **Nächster Arbeitsschritt:** Abschnitt 5 – Polizei-Hooks (`RallyPoliceDirector.swift`) für Geldtransport & Fluchtwagen sowie AR-Robustheit.
