@@ -73,3 +73,13 @@
 - **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
 - **Bekannte Fehler:** keine.
 - **Nächster Arbeitsschritt:** Abschnitt 7 – Feinschliff für Schatzsuche, Pannenhilfe und Präzisionsfahren (Rückwärts-Einparkprüfung, Kegel-Treffer-Erkennung).
+
+## Abschnitt 7 – Schatzsuche, Pannenhilfe und Präzisionsfahren
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyMissionState.swift`: `hitConeIndices` für eindeutige Kegel-Kollisionserfassung.
+  - `ios/Runner/RallyMissionDirector.swift`: `repairProgressFraction`, `activePrecisionLayout`, `checkPrecisionConeHits(at:vehicleRadius:)` ohne zusätzliche Jolt-Bodies sowie Ausrichtungsprüfung für Rückwärts-Einparken.
+  - `ios/Runner/RallyMissionVisuals.swift`: `toppleCone(at:)` mit Berücksichtigung von Reduce Motion.
+- **Testergebnisse:** Ausstehend (Xcode/Swift nicht auf Windows installiert).
+- **Bekannte Fehler:** keine.
+- **Nächster Arbeitsschritt:** Abschnitt 8 – Spontane Open-World-Ereignisse (`RallyWorldEventDirector.swift`).

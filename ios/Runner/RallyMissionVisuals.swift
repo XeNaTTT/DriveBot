@@ -295,6 +295,19 @@ final class RallyMissionVisuals {
     targetRing = ring
   }
 
+  func toppleCone(at index: Int) {
+    guard activeCones.indices.contains(index) else { return }
+    let cone = activeCones[index]
+    var t = cone.transform
+    t.rotation = simd_quatf(angle: .pi / 2.2, axis: [1, 0, 0])
+    t.translation.y -= 0.003
+    if UIAccessibility.isReduceMotionEnabled {
+      cone.transform = t
+    } else {
+      cone.move(to: t, relativeTo: cone.parent, duration: 0.16)
+    }
+  }
+
   func clearActiveProps() {
     coordinator.remove(waypointBeacon); waypointBeacon = nil
     coordinator.remove(parcelEntity); parcelEntity = nil

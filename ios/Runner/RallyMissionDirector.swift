@@ -91,6 +91,36 @@ final class RallyMissionDirector {
     return max(0, min(1, 1 - dist / config.treasurePingMaxRadius))
   }
 
+  var repairProgressFraction: Double {
+    guard let m = activeMission, m.repairing else { return 0 }
+    return min(1, max(0, m.repairElapsed / max(0.1, config.repairDuration)))
+  }
+
+  var activePrecisionLayout: RallyPrecisionLayout? {
+    guard let m = activeMission, hasActiveMission else { return nil }
+    return m.precisionLayout
+  }
+
+  /// Checks whether the player's chassis brushed any virtual precision cone.
+  /// Avoids adding extra Jolt rigid bodies for temporary cones.
+  @discardableResult
+  func checkPrecisionConeHits(at position: SIMD3<Float>, vehicleRadius: Float = 0.022) -> Int? {
+    guard var mission = activeMission, mission.state == .active,
+          let layout = mission.precisionLayout else { return nil }
+    for (index, cone) in layout.cones.enumerated() where !mission.hitConeIndices.contains(index) {
+      if hypot(position.x - cone.x, position.z - cone.z) < vehicleRadius + 0.008 {
+        mission.hitConeIndices.insert(index)
+        mission.coneHits += 1
+        for i in mission.bonuses.indices where mission.bonuses[i].kind == .flawlessPrecision {
+          mission.bonuses[i].status = .failed
+        }
+        activeMission = mission
+        return index
+      }
+    }
+    return nil
+  }
+
   // MARK: - Offer Refresh & Preview (NEVER auto-starts)
 
   @discardableResult
@@ -826,7 +856,15 @@ final class RallyMissionDirector {
       if !telemetry.isOnFoot, let target = obj.targetPoint,
          simd_distance(telemetry.position, target) <= obj.requiredRadius {
         let stopped = !obj.requireStop || telemetry.speed <= config.parkingStopSpeed
-        if stopped { advance = true }
+        let headingOK: Bool
+        if let layout = mission.precisionLayout, obj.requireReverse {
+          let diff = abs(atan2(sin(telemetry.headingYaw - layout.targetHeading),
+                               cos(telemetry.headingYaw - layout.targetHeading)))
+          headingOK = diff <= 1.22 // ~70° tolerance for reversed parking alignment
+        } else {
+          headingOK = true
+        }
+        if stopped && headingOK { advance = true }
       }
 
     case .surviveDuration:

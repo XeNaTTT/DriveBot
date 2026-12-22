@@ -140,6 +140,7 @@ struct RallyMissionInstance: Sendable, Identifiable {
   var switchedVehicle = false
   var damageTaken = 0
   var coneHits = 0
+  var hitConeIndices: Set<Int> = []
   var jumpsPerformed = 0
   var pursuitTriggered = false
   var raceStarted = false
