@@ -23,7 +23,18 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 /// Objective-C value type keeps all C++ ownership inside the pod.
+@interface DBStuntEvent : NSObject
+@property(nonatomic,copy) NSString *kind;
+@property(nonatomic) float value;
+@property(nonatomic) NSInteger points;
+@end
+
 @interface DBJoltVehicleState : NSObject
+@property(nonatomic,copy,nullable) NSArray<DBStuntEvent *> *stuntEvents;
+@property(nonatomic,copy,nullable) NSString *stuntActive;
+@property(nonatomic) float stuntProgress, stuntDistance, stuntPeak, stuntFactor, stuntRemaining;
+@property(nonatomic) NSInteger stuntTotal, stuntChain;
+@property(nonatomic) BOOL stuntInterrupted;
 @property(nonatomic) BOOL success;
 @property(nonatomic) NSInteger errorCode;
 @property(nonatomic, copy, nullable) NSString *errorMessage;
@@ -95,6 +106,7 @@ NS_ASSUME_NONNULL_BEGIN
                heading:(float)heading
             identifier:(NSUUID *)identifier
     NS_SWIFT_NAME(replaceFloor(at:extent:heading:identifier:));
+- (void)useStuntGeneration:(NSUInteger)generation;
 - (DBJoltVehicleState *)step:(double)elapsedSeconds;
 @end
 

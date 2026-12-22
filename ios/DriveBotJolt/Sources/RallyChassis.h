@@ -30,6 +30,9 @@ inline Profile profileFor(std::string_view name) {
   if (name == "offroad") return {.095f, .008f, 26, .0020f, .0065f, 4.2f, .75f,.88f,.76f,.050f,.0015f,1.12f,.9f,.85f};
   return {.085f, .0085f, 28, .0018f, .0055f, 4.6f, .76f,1.04f,.24f,.050f,.0005f,1.f,.95f,1.f};
 }
+inline Vec3 halfSize(const Profile &profile,bool bike) {
+  return Vec3(profile.length*(bike ? .15f : .23f),.0035f,profile.length*.46f);
+}
 inline int create(PhysicsSystem *_physics, Vec3 p, float heading, std::string_view name,
                               BodyID &_car, Ref<VehicleConstraint> &_vehicle, ObjectLayer moving, bool player = false) {
   const Profile profile = profileFor(name);
@@ -37,7 +40,8 @@ inline int create(PhysicsSystem *_physics, Vec3 p, float heading, std::string_vi
   // on Z. Visible length is 0.050 m; the simpler collider is 0.046 m long.
   const bool bike = name == "motorcycle";
   const float length = profile.length;
-  const float halfWidth = length * (bike ? .15f : .23f), halfHeight = .0035f, halfLength = length * .46f;
+  const Vec3 half = halfSize(profile,bike);
+  const float halfWidth=half.GetX(), halfHeight=half.GetY(), halfLength=half.GetZ();
   const float radius = length * .09f, axleOffset = length * .33f;
   auto shapeResult = OffsetCenterOfMassShapeSettings(
     Vec3(0, profile.centerY, 0), new BoxShape(Vec3(halfWidth, halfHeight, halfLength), .001f)).Create();
