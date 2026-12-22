@@ -1,0 +1,25 @@
+# Phase 5 – Dynamic Missions and Open World Events
+
+## Bestandsaufnahme (Ausgangszustand)
+- Branch-Basis: `codex/fix-arkit-classification` bei Commit `033684f`.
+- Neuer lokaler Arbeitsbranch: `feature/dynamic-missions`.
+- Tatsächlich vorhandene Systeme:
+  - Phase 1: Jolt 60 Hz (`SerializedJoltWorld`), Schäden (`RallyCarDamage`), Offroad/Terrain, Bodenkarte (`RallyFloorMap`), Stadtviertel (`RallyDistrict`), Verkehr (`RallyTraffic`).
+  - Phase 2: Stunts & Combos (`RallyStunts.h`, `RallyStuntHUD`, `RallyRecords`).
+  - Phase 3: Polizei & Fahndung (`RallyPursuit.h`, `RallyPoliceDirector`, `RallyPoliceAir`, `RallyWantedHUD`).
+  - Phase 4: Flutter-Wirtschaft/Garage (`lib/features/garage/*`) + natives Bargeld (`RallyInventory`) + Tuning-Suffixe in `RallyChassis.h`.
+- Lokale Windows-Toolchain: `git`, `node` (v26.15.0), PowerShell 5.1. Nicht vorhanden: `flutter`, `dart`, `swift`, `swiftc`, `clang`, `ruby`, `python` (nur WindowsApps-Stub), Xcode/macOS.
+
+## Abschnitt 1 – Missionsarchitektur und Zustandsmaschine
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `ios/Runner/RallyMissionMath.h` (neu): C11-Zustandsmaschine, Zeitlimit-Berechnung, Anti-Cheat-Plausibilität, Auftraggeber-Stufen, begrenztes 64-Einträge-Prämien-Ledger, Event-Sperrprüfung.
+  - `ios/Runner/Runner-Bridging-Header.h`: `#import "RallyMissionMath.h"`.
+  - `ios/Runner/RallyMissionConfiguration.swift` (neu): Zentrale Balancing- und Budget-Parameter.
+  - `ios/Runner/RallyMissionDefinition.swift` (neu): Datengetriebener `RallyMissionCatalog` mit allen 10 Missionstypen, 3 Schwierigkeitsgraden, Renn-/Stunt-/Präzisionsvarianten und 4 Auftraggebern.
+  - `ios/Runner/RallyMissionObjective.swift` (neu): Alle 21 wiederverwendbaren Zieltypen + optionale Bonusziele.
+  - `ios/Runner/RallyMissionState.swift` (neu): Zustandsmaschine, Fehlergründe, Pausengründe, Laufzeitinstanz, Taxi-Bewertung, Telemetrie-Snapshot.
+- **Testergebnisse:** Lokale Xcode/Swift/C-Compiler fehlen unter Windows; abschließende statische Node.js-Verifikation folgt in Abschnitt 10.
+- **Bekannte Fehler:** keine.
+- **Offene Aufgaben:** Abschnitte 2–10.
+- **Nächster Arbeitsschritt:** Abschnitt 2 – Dynamische Platzierung und Erreichbarkeit (`RallyMissionPlacement.swift`).
