@@ -1,0 +1,40 @@
+{
+  "asset": "Palm Cruiser",
+  "class": "vehicle",
+  "status": "generated",
+  "source_units": "millimetres",
+  "source_axes": "Z-up",
+  "source_front": "-Y",
+  "future_realitykit_front": "+Z",
+  "source_length_mm": 96,
+  "source_width_mm": 46,
+  "source_height_mm": 20.5,
+  "wheel_pivots": [
+    "wheel_front_right",
+    "wheel_front_left",
+    "wheel_rear_right",
+    "wheel_rear_left"
+  ],
+  "wheel_source_centers_mm": {
+    "front_right": [23, -33, -8],
+    "front_left": [-23, -33, -8],
+    "rear_right": [23, 33, -8],
+    "rear_left": [-23, 33, -8]
+  },
+  "lod0_budget_triangles": "20000-40000",
+  "lod1_budget_triangles": "5000-12000",
+  "lod2_budget_triangles": "1000-3000",
+  "texture_budget": "1024 square or smaller",
+  "damage_roots": ["hood", "front_bumper", "rear_bumper", "body_paint"],
+  "tuning_roots": ["wheel_front_right", "wheel_front_left", "wheel_rear_right", "wheel_rear_left", "roof", "body_paint"],
+  "materials": [
+    "palm_turquoise_paint",
+    "leather_cream",
+    "chrome",
+    "glass",
+    "headlamp",
+    "tail_lamp",
+    "dark_trim",
+    "tire"
+  ]
+}

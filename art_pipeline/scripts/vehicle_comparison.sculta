@@ -1,0 +1,3 @@
+palm = load("art_pipeline/vehicles/palm_cruiser.glb") | move(-120,0,0)
+desert = load("art_pipeline/vehicles/desert_king.glb") | move(0,0,0)
+sunset = load("art_pipeline/vehicles/sunset_van.glb") | move(120,0,0)
