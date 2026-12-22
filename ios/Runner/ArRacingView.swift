@@ -811,6 +811,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     previousTime = 0
     smokePool.removeAll()
     destruction.reset()
+    police.models.trim()
     district.releaseUnusedResources()
     let protected = [currentCar,targetCar,nearbyCar].compactMap { $0 }
     for id in district.fleet.trimDistant(from:arView.cameraTransform.translation,keeping:protected) {
@@ -1068,7 +1069,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       return min(range,simd_distance(start,[p.x,p.y,p.z]))
     } ?? range
     let (target,distance) = district.rocketTarget(origin:start,direction:heading,range:limit)
-    let npc = district.fleet.target(from:start,heading:heading,range:distance)
+    let npc = district.fleet.target(from:start,heading:heading,range:distance,police:police.units.map { $0.car })
     let travel = npc?.1 ?? distance
     if world.inventory.held == .rocket {
       destruction.launch(from:start,to:start+heading*travel,target:npc == nil ? target : nil,stage:stage)
@@ -1104,6 +1105,14 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       return
     }
     let p = car.position
+    if let unit=police.units.first(where:{ $0.car === car }) {
+      guard !unit.destroyed else { return }
+      unit.destroyed=true
+      police.offence(Int(RRDestroyed),at:p)
+      police.retire(unit,physics)
+      if damage<100 { destruction.explode(at:p,stage:stage,view:arView) }
+      return
+    }
     district.fleet.destroy(car)
     physics.removeStaticMesh(car.id)
     if nearbyCar === car { nearbyCar = nil }
@@ -1275,6 +1284,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       target.control = .player
       self.coordinator.record("switch.commit.\(target.id)",target.pose)
       self.currentCar = target
+      if target.model != nil && !target.claimed {
+        target.claimed=true
+        self.police.offence(Int(RRTheft),at:target.position)
+      }
+      if self.police.stars>0 && self.police.wanted.witnessed {
+        self.police.bonus("WECHSEL IN VERFOLGUNG",150)
+      }
       self.rememberSupport(state,transform:transform)
       self.vehiclePose = target.pose
       self.vehicleVisualRoot = target.visual.root
@@ -1321,6 +1337,33 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     updateMessage()
   }
 
+  private var lastParkedStep=0.0
+  private func tickParkedTraffic(_ now:Double) {
+    guard !physicsStepPending,!preparingSwitch,!recovering,!trackingInterrupted,
+      !physicsFailed,settingsPanel.isHidden,!police.units.isEmpty,
+      let car=currentCar,case .normal=arView.session.currentFrame?.camera.trackingState else {
+      if !physicsStepPending { lastParkedStep=0 }
+      return
+    }
+    let elapsed=lastParkedStep>0 && now-lastParkedStep<0.1 ? now-lastParkedStep : 0
+    lastParkedStep=now
+    physicsStepPending=true
+    physicsRequest &+= 1
+    let token=physicsRequest
+    physics.setPaused(false)
+    physics.step(elapsed,input:[0,1,0],opponents:[],traffic:police.commands,
+      completion:coordinator.delivery("parked") { [weak self] result in
+        guard let self,token==self.physicsRequest else { return }
+        self.physicsStepPending=false
+        guard self.currentCar === car,!self.preparingSwitch,self.mode != .driving else { return }
+        guard case .success(let state)=result,let pose=state.chassis?.matrix else {
+          if case .failure(let error)=result { self.recoverVehicle(after:error) }
+          return
+        }
+        self.police.apply(state.opponents)
+        _ = RallyRenderSystem.apply(state,wheels:car.visual.wheels,chassisTransform:pose,pose:car.pose,visualRoot:car.visual.root)
+      })
+  }
   @MainActor private func tickWalking(_ dt: Float) {
     guard let avatar, !preparingSwitch else { return }
     if mode == .takingOver, let target = targetCar {
@@ -1507,7 +1550,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
     destruction.tick(time:link.timestamp) { target,point in
       if let stage = self.carAnchor {
-        for car in self.district.fleet.cars where car.canBeHit && simd_distance(car.position,point) < 0.047 {
+        for car in self.district.fleet.cars+self.police.units.map({$0.car}) where car.canBeHit && simd_distance(car.position,point) < 0.047 {
           self.strike(car,damage:100,stage:stage)
         }
       }
@@ -1636,6 +1679,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
       }
       refreshLocalMeshes(around:pose.position(relativeTo:nil),time:link.timestamp)
+      district.fleet.reservedPolice=police.units.count
+      if plan.decide {
+        district.fleet.emergencyLanes=police.stars==0 ? [] : police.units.compactMap {
+          $0.car.damage.health>0 ? RallyPriorityLane(origin:$0.car.position,yaw:$0.car.yaw) : nil
+        }
+      }
       if plan.decide { trafficSelectionDue = true }
       if trafficSelectionDue && mode == .driving && !physicsStepPending {
         trafficSelectionDue = false
@@ -1647,7 +1696,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       RallyPerformance.measure("Traffic and scenery") {
         district.updateDetail(view: arView, camera: camera, time: link.timestamp,
                               walkerPosition: avatar?.root.position(relativeTo: nil),
-                              parkedCar: pose, decisionDelta:plan.decide ? Float(plan.decisionDelta) : nil, raceCars: checkpointRace.trafficObstacles + checkpointRace.reservedLaunchLane,
+                              parkedCar: pose, decisionDelta:plan.decide ? Float(plan.decisionDelta) : nil, raceCars: checkpointRace.trafficObstacles + checkpointRace.reservedLaunchLane + police.units.map { $0.car.position },
                               install:replaceCollider,unload:physics.removeStaticMesh) { id, point, half, yaw in
           if publish { actors.append((id,point,half,yaw)) }
         }
@@ -1681,6 +1730,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       let dt = previousTime == 0 ? 0 : min(0.05, link.timestamp - previousTime)
       previousTime = link.timestamp
       tickWalking(Float(dt))
+      if mode == .onFoot || mode == .visiting || mode == .exiting {
+        tickParkedTraffic(link.timestamp)
+      }
       return
     }
     if checkpointRace.hasEvent {
@@ -1705,7 +1757,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     drive.x *= world.damage.power
     if world.damage.health == 0 { drive = [0,1,0] }
     let epoch = stuntEnabled ? stuntGeneration : 0
-    let traffic=police.commands+district.fleet.commands.prefix(4-police.units.count)
+    let traffic=police.commands + Array(district.fleet.commands.prefix(4-police.units.count))
     physics.step(dt,input:drive,opponents:checkpointRace.commands,traffic:Array(traffic), stuntGeneration:epoch, completion:coordinator.delivery("step") { [weak self, weak pose] result in
       guard let self else { return }
       guard generation == self.placementGeneration, request == self.physicsRequest else { return }
@@ -2152,7 +2204,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           case .normal = frame.camera.trackingState else { return }
     let pressured = time < pressureUntil
     nextMeshSelection = time + (pressured ? 1.0 : 0.30)
-    let interests = [car] + checkpointRace.trafficObstacles + [avatar?.root.position(relativeTo:nil)].compactMap { $0 }
+    let interests = [car] + checkpointRace.trafficObstacles + police.units.map { $0.car.position } + [avatar?.root.position(relativeTo:nil)].compactMap { $0 }
     let nearest = frame.anchors.compactMap { anchor -> (ARMeshAnchor,Float)? in
       guard let mesh = anchor as? ARMeshAnchor else { return nil }
       let p = mesh.transform.columns.3

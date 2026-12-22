@@ -59,6 +59,8 @@ final class StreetCar {
   var driver: Entity?
   var floorY: Float
   var damage = RallyCarDamage()
+  var claimed=false
+  var resumeAfter=0.0
   var gear = RallyInstalledGear()
   var canBeHit: Bool {
     model != nil && departed == nil && (control == .parked || control == .waiting || control == .driving)
@@ -91,6 +93,7 @@ final class StreetCar {
     let local = pose.convert(position:state.contactPoint,from:nil)
     let panel = RallyPanel.nearest(local,half:half)
     if damage.impact(speed:state.contactSpeed,at:CACurrentMediaTime(),panel:panel) {
+      if state.contactSpeed>0.18 { resumeAfter=CACurrentMediaTime()+0.75 }
       visual.showDamage(damage,profile:profile)
     }
   }
@@ -109,6 +112,8 @@ final class RallyTraffic {
   static let carLimit = 12
   var cars: [StreetCar] = []
   var priorityLane: RallyPriorityLane?
+  var emergencyLanes:[RallyPriorityLane]=[]
+  var reservedPolice=0
   var pedestrian: SIMD3<Float>?
   private var bays: [SIMD3<Float>] = []
   private var floorStopCount = 0
@@ -120,9 +125,9 @@ final class RallyTraffic {
   private let probe = ShapeResource.generateBox(size: [0.021,0.011,0.035])
 
 
-  func target(from origin: SIMD3<Float>, heading: SIMD3<Float>, range: Float) -> (StreetCar,Float)? {
+  func target(from origin: SIMD3<Float>, heading: SIMD3<Float>, range: Float, police:[StreetCar]=[]) -> (StreetCar,Float)? {
     var closest: (StreetCar,Float)?
-    for car in cars where car.canBeHit {
+    for car in cars+police where car.canBeHit {
       let p = car.pose.convert(position:origin,from:nil)
       let v = car.pose.convert(direction:heading,from:nil)
       guard abs(p.y) < 0.023 else { continue }
@@ -148,7 +153,7 @@ final class RallyTraffic {
 
   func replaceDestroyed(at point: SIMD3<Float>, in parent: Entity, yaw: Float) -> Bool {
     guard replacements > 0, CACurrentMediaTime() >= replaceAfter,
-          !bays.isEmpty, cars.filter({ $0.model != nil }).count < Self.carLimit else { return false }
+          !bays.isEmpty, cars.filter({ $0.model != nil }).count+reservedPolice < Self.carLimit else { return false }
     addCar(in:parent,local:parent.convert(position:point,from:nil),floorY:point.y,yaw:yaw)
     replacements -= 1
     replaceAfter = CACurrentMediaTime()+3
@@ -228,7 +233,7 @@ final class RallyTraffic {
   private func addCar(in parent: Entity, local: SIMD3<Float>, floorY: Float, yaw: Float) {
     guard RallyIsolation.enabled("traffic") else { return }
     let population = cars.filter { $0.model != nil }.count
-    guard population < Self.carLimit else { return }
+    guard population+reservedPolice < Self.carLimit else { return }
     let model = StreetModel.allCases[population % StreetModel.allCases.count]
     let pose = Entity()
     pose.name = "diag.traffic"
@@ -405,6 +410,7 @@ final class RallyTraffic {
         car.coasting = false
       }
       if car.damage.health == 0 { car.control = .vacant; continue }
+      if time<car.resumeAfter { car.nextRoute=0; continue }
       guard car.control != .vacant, let model = car.model else { continue }
       guard bays.indices.contains(car.goal) else { continue }
       // Leave a stopped vehicle available while the player is beside it.
@@ -471,7 +477,7 @@ final class RallyTraffic {
         car.route.removeFirst()
       }
       if let waypoint = car.route.first { delta = waypoint-p; delta.y = 0 }
-      let pullOver = priorityLane?.escape(from:p)
+      let pullOver = priorityLane?.escape(from:p) ?? emergencyLanes.lazy.compactMap { $0.escape(from:p) }.first
       if car.yielding != (pullOver != nil) {
         car.yielding = pullOver != nil
         car.nextProbe = 0

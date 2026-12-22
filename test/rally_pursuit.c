@@ -53,5 +53,14 @@ int main(void) {
   CHECK(!rrFlightRoom(.12,false,true) && !rrFlightRoom(.4,true,true));
   CHECK(rrFlightRoom(.4,false,true) && !rrFlightRoom(.4,false,false));
   CHECK(rrBeamRange(.7,.5,.3)==.3f && rrBeamRange(.7,.22,.4)==.22f);
+  RRWanted switcher={0};
+  rrOffend(&switcher,RRTheft,1,p);
+  rrPursue(&switcher,.06,true,false,p,p,23,false,.2);
+  rrPursue(&switcher,.06,false,false,hidden,p,0,true,0);
+  CHECK(switcher.vehicle==23 && !switcher.walking);
+  rrPursue(&switcher,.06,true,false,hidden,p,0,true,0);
+  CHECK(switcher.walking && switcher.known.x==1);
+  rrPursue(&switcher,.06,false,false,p,p,44,false,.2);
+  CHECK(switcher.walking && switcher.vehicle==0 && switcher.known.x==1);
   printf("%d pursuit checks passed\n",checks);
 }

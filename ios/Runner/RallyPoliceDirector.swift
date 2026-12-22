@@ -54,6 +54,10 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
   var rememberedID:UUID?
   var modelSerial:UInt64=0
   var bonuses:[(String,Int)]=[]
+  var claimed=Set<String>()
+  func bonus(_ key:String,_ points:Int) {
+    if bonuses.count<5 && claimed.insert(key).inserted { bonuses.append((key,points)) }
+  }
   let small=ShapeResource.generateBox(size:[0.019,0.015,0.035])
   let tall=ShapeResource.generateBox(size:[0.025,0.025,0.046])
   var commands:[RallyTrafficInput] {
@@ -255,7 +259,7 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
       visible ? modelSerial : wanted.vehicle,visible ? walking : wanted.walking,simd_length(v))
     if wanted.phase==Int32(RREscaped) && old != wanted.phase {
       aircraft?.stop()
-      if wanted.reward>0 { bonuses.append(("POLIZEI ABGEHÄNGT",Int(wanted.reward))) }
+      if wanted.reward>0 { bonus("POLIZEI ABGEHÄNGT",Int(wanted.reward)) }
       patrolUntil=clock+3
     }
     if wanted.phase==Int32(RRBusted) && old != wanted.phase { arrestPending=true }
@@ -310,7 +314,7 @@ enum PoliceRole { case patrol, pursuer, interceptor, flank, blocker, search }
       lastImpact=clock
       if barrier {
         unit?.barrier=false
-        bonuses.append(("SPERRE DURCHBROCHEN",250))
+        bonus("SPERRE DURCHBROCHEN",250)
       }
       if let u=unit,u.car.damage.health==0 && !u.destroyed {
         u.destroyed=true
