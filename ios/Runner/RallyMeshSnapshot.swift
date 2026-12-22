@@ -64,7 +64,7 @@ struct RallyMeshSnapshot {
 
   func decode(transform: simd_float4x4, includeFloor: Bool = false) -> ([SIMD3<Float>], [UInt32])? {
     let faceCount = faces.count / (3*indexWidth)
-    // Plane anchors already provide the solid 3D floor slab for gameplay.
+    // Obstacle-only callers may omit floor faces. Gameplay keeps all valid slopes and levels.
     if !includeFloor, let classes, classCount >= faceCount,
        (0..<faceCount).allSatisfy({ Int(classes[$0*classStride]) == ARMeshClassification.floor.rawValue }) {
       return ([],[])
@@ -100,7 +100,7 @@ struct RallyMeshSnapshot {
       }
     }
     if indices.isEmpty { return ([],[]) }
-    if !includeFloor && indices.count < points.count {
+    if indices.count < points.count {
       Self.compactReferenced(points:&points,indices:&indices)
     }
     return (points, indices)

@@ -256,6 +256,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       arView.environment.sceneUnderstanding.options = [.occlusion, .receivesLighting, .collision]
     }
     scanGuide.reset()
+    floors.reconstruction = hasSceneReconstruction && RallyIsolation.enabled("mesh")
     scanGuide.usesReconstruction = hasSceneReconstruction
     arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
     phase = .scanning
@@ -1676,7 +1677,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         RallyLog.record("Entities=\(groups) sharedMeshHandles=\(meshResources.count) materialSlots=\(materialSlots) ambientNPC=\(ambient) raceNPC=\(state.opponents.count) lots=\(self.district.colliderIDs.count) residentLots=\(self.district.residentLotCount) thermal=\(ProcessInfo.processInfo.thermalState.rawValue) phys_footprintMiB=\(RallyLog.memoryMB) peakMiB=\(RallyLog.peakMB)")
         let staticMeshes = Int(state.bodyCount) - Int(state.vehicleCount) - Int(state.floorCount) - Int(state.actorCount)
         RallyLog.record("Bodies=\(state.bodyCount) constraints=\(state.vehicleCount) floors=\(state.floorCount) actors=\(state.actorCount) staticMeshes=\(staticMeshes)")
-        RallyLog.record("Floor slabs=\(self.floors.slabs.count) floorBatchPending=\(self.floors.batchPending) Mesh installs/interval=\(self.meshUpdates) inFlight=\(self.meshWork.count) dirty=\(self.dirtyMeshes.count) local=\(self.localMeshes.count) views=\(monitor.subscribers) memoryObservers=\(monitor.observerCount) lifecycleObservers=\(2*monitor.subscribers) displayLink=\(self.displayLink != nil) warnings=\(monitor.received)")
+        RallyLog.record("Floor supports=\(self.floors.residentCount) floorBatchPending=\(self.floors.batchPending) Mesh installs/interval=\(self.meshUpdates) inFlight=\(self.meshWork.count) dirty=\(self.dirtyMeshes.count) local=\(self.localMeshes.count) views=\(monitor.subscribers) memoryObservers=\(monitor.observerCount) lifecycleObservers=\(2*monitor.subscribers) displayLink=\(self.displayLink != nil) warnings=\(monitor.received)")
         RallyLog.record("Active displayLinks=\(monitor.activeDisplayLinks) motionLoops=\(monitor.motionLoops) pendingTimers=\(monitor.pendingTimers)")
         let p = chassisTransform.columns.3
         RallyLog.record("Profil=\(self.currentCar?.profile ?? self.vehicleID) step=\(state.simulationStep) dt=\(state.timeStep) Räder=\(state.wheels.count) Kontakt=\(state.groundedWheelCount) xyz=\(p.x),\(p.y),\(p.z) m/s=\(state.speedMetersPerSecond) Rotation=gültig op=\(state.operation) Wiederherstellungen=\(self.recoveryCount)")
@@ -2012,14 +2013,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       var hash = Hasher()
       hash.combine(snapshot.vertices)
       hash.combine(snapshot.faces)
-      hash.combine(snapshot.classes)
       hash.combine(snapshot.stride)
-      hash.combine(snapshot.classStride)
       hash.combine(snapshot.indexWidth)
       for column in 0..<4 { hash.combine(transform[column]) }
       let signature = hash.finalize()
       let decoded = signature == previous ? nil : RallyPerformance.measure("Decode room mesh") {
-        snapshot.decode(transform:transform)
+        snapshot.decode(transform:transform,includeFloor:true)
       }
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
