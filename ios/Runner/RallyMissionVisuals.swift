@@ -129,8 +129,10 @@ final class RallyMissionVisuals {
       }
     }
     if let treasure = treasureEntity {
-      let glow = treasurePulse ?? 0.5
-      let scale: Float = reduceMotion ? 1.0 : (1.0 + sin(Float(time * (2.5 + glow * 8))) * 0.14)
+      let glow = Double(treasurePulse ?? 0.5)
+      let frequency = 2.5 + glow * 8.0
+      let pulse = reduceMotion ? 0.0 : sin(time * frequency)
+      let scale = Float(1.0 + pulse * 0.14)
       treasure.scale = SIMD3(repeating: scale)
     }
   }
