@@ -199,3 +199,44 @@ workflows:
     artifacts:
       - build/native-logs/*.log
       - build/native-logs/*.xcresult
+
+  ios-godot-experimental:
+    name: Godot AR Experimental (Manual Only)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    # Intentionally NO triggering: block and NO publishing: block.
+    # Must be started manually. Leaves production signing, secrets and TestFlight untouched.
+    environment:
+      xcode: *xcode_version
+      vars:
+        ENABLE_GODOT: "true"
+        GODOT_VERSION: "4.6"
+        GODOT_BUNDLE_ID: de.driveassistant.ar.godot
+    scripts:
+      - name: Verify Classic isolation & static Godot experiment contracts
+        script: |
+          set -e
+          node experimental/godot/scripts/verify_godot_experiment.js
+      - name: Prepare compatible assets (read-only from Classic)
+        script: |
+          set -e
+          python3 experimental/godot/scripts/prepare_godot_assets.py
+      - name: Check Godot CLI and export standalone iPhone-only Xcode project
+        script: |
+          set -e
+          if ! command -v godot >/dev/null 2>&1; then
+            echo "Godot ${GODOT_VERSION} CLI not installed on this runner image; skipping export."
+            echo "Install Godot ${GODOT_VERSION} and iOS export templates before manual device build."
+            exit 0
+          fi
+          mkdir -p experimental/godot/build/ios
+          godot --headless --path experimental/godot/project --export-debug "iOS (iPhone Only - Experimental)" ../build/ios/RoomRallyeGodotExp.xcodeproj
+          xcodebuild -project experimental/godot/build/ios/RoomRallyeGodotExp.xcodeproj \
+            -configuration Debug -sdk iphoneos \
+            TARGETED_DEVICE_FAMILY=1 \
+            PRODUCT_BUNDLE_IDENTIFIER="$GODOT_BUNDLE_ID" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee experimental/godot/build/godot-ios-build.log
+    artifacts:
+      - experimental/godot/build/*.log
+      - experimental/godot/build/ios/*.xcodeproj

@@ -44,3 +44,11 @@
   - `experimental/godot/project/scripts/performance_diagnostics.gd`: FPS, Framezeiten (mean/p95/max), statischer Speicher, Bodies, Objekte, Unterbrechungen, Init-Dauer, JSON-Export.
   - `experimental/godot/project/scripts/main_ar_controller.gd` & `scenes/{caravan,pilot_walker,main_ar}.tscn`: `CameraLayer (layer=-1)` hinter 3D/HUD (`layer=1`), korrekter Signal-Pfad `HUD/SafeModePanel/VBox/RestoreClassicButton`.
 - **Nächster Schritt:** Abschnitt 5 – Manueller Codemagic-Workflow (`ios-godot-experimental`) & Isolationsprüfskripte.
+
+## Abschnitt 5 – Codemagic-Workflow & Isolationsprüfskripte
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `codemagic.yaml`: Manueller Workflow `ios-godot-experimental` ergänzt (`ENABLE_GODOT: "true"`, `GODOT_BUNDLE_ID: de.driveassistant.ar.godot`, `TARGETED_DEVICE_FAMILY=1`, kein `triggering:`, kein `publishing:`). Bestehende Workflows `ios-testflight` und `full-gameplay-regression` unverändert.
+  - `experimental/godot/scripts/verify_classic_bundle_isolation.sh`: Prüft `Runner.app` bei `ENABLE_GODOT=false` auf 0 Godot-/`.pck`-Artefakte.
+  - `experimental/godot/scripts/verify_godot_experiment.js`: Automatische statische Vertragsprüfung für Isolation, Balance, Safe-Mode, Speicherisolation und Codemagic.
+- **Nächster Schritt:** Abschnitt 6 – `docs/godot-rollback.md`, `docs/godot-performance-benchmark.md` & finale Verifikation.
