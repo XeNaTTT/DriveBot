@@ -44,10 +44,10 @@ class SharedPreferencesRallyGarageRepository implements RallyGarageRepository {
 
   @override
   Future<RallyGarageSnapshot> load() async {
-    final preferences = _preferences ?? await SharedPreferences.getInstance();
-    final raw = preferences.getString(storageKey);
-    if (raw == null) return createInitial();
     try {
+      final preferences = _preferences ?? await SharedPreferences.getInstance();
+      final raw = preferences.getString(storageKey);
+      if (raw == null) return createInitial();
       final json = jsonDecode(raw) as Map<String, dynamic>;
       final walletJson = Map<String, Object?>.from(json['wallet'] as Map);
       final historyRaw = walletJson['history'] as List? ?? const [];

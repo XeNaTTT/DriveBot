@@ -38,9 +38,17 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
   }
 
   Future<void> _load() async {
-    final snapshot = await _repository.load();
-    if (!mounted) return;
-    setState(() => _snapshot = snapshot);
+    try {
+      final snapshot = await _repository.load();
+      if (!mounted) return;
+      setState(() => _snapshot = snapshot);
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _snapshot = SharedPreferencesRallyGarageRepository()
+            .createInitial(),
+      );
+    }
   }
 
   Future<void> _save() async {
