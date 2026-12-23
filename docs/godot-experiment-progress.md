@@ -22,3 +22,15 @@
   - `experimental/godot/ios/GodotSafeBootMarker.swift`: Atomarer Startmarker (UserDefaults + Application Support JSON), unterscheidet sauberes Beenden/Hintergrund von nativen Abstürzen.
   - `experimental/godot/ios/GodotDiagnosticsSampler.swift`: `phys_footprint`, Peak, Thermal State, CPU-Sekunden, Initialisierungsdauer, Tracking-Unterbrechungen.
 - **Nächster Schritt:** Abschnitt 3 – Godot-4-Projekt, Safe-Mode-Guard, Speicherisolation & Asset-Pipeline.
+
+## Abschnitt 3 – Godot-4-Projekt, Safe Mode, Speicherisolation & Assets
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `experimental/godot/project/project.godot` (Mobile/Metal, transparenter Viewport, Jolt 60 Hz, iPhone Landscape)
+  - `experimental/godot/project/export_presets.cfg` (iPhone-only, `de.driveassistant.ar.godot`, Kamera-/Motion-Nutzungstexte)
+  - `experimental/godot/project/shaders/arkit_ycbcr_passthrough.gdshader` & `scripts/ar_camera_backdrop.gd`
+  - `experimental/godot/project/scripts/safe_mode_guard.gd` (deutscher Wiederherstellungshinweis + `CLASSIC-MODUS WIEDERHERSTELLEN`)
+  - `experimental/godot/project/scripts/save_isolation.gd` (`user://room_rallye_godot_exp_v1.json`, schützt alle Classic-Keys)
+  - `experimental/godot/project/scripts/vehicle_profiles.gd`
+  - `experimental/godot/assets/README.md` & `experimental/godot/scripts/prepare_godot_assets.py`
+- **Nächster Schritt:** Abschnitt 4 – Spielbarer AR-Wohnmobil-Prototyp, Aussteigen/Einsteigen & Performance-HUD.

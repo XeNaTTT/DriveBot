@@ -1,0 +1,38 @@
+; Room Rallye – Experimental Godot 4.6 ARKit Prototype (Standalone iPhone-only)
+config_version=5
+
+[application]
+
+config/name="Room Rallye Godot Exp"
+config/version="0.1.0-exp"
+run/main_scene="res://scenes/main_ar.tscn"
+config/features=PackedStringArray("4.6", "Mobile")
+config/quit_on_go_back=false
+
+[autoload]
+
+SafeModeGuard="*res://scripts/safe_mode_guard.gd"
+SaveIsolation="*res://scripts/save_isolation.gd"
+PerfDiagnostics="*res://scripts/performance_diagnostics.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=590
+window/size/transparent=true
+window/per_pixel_transparency/allowed=true
+window/handheld/orientation=4
+
+[physics]
+
+common/physics_ticks_per_second=60
+3d/physics_engine="Jolt Physics"
+3d/default_gravity=9.81
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+viewport/transparent_background=true
+anti_aliasing/quality/msaa_3d=2
