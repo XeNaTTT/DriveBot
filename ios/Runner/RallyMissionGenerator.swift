@@ -37,14 +37,17 @@ final class RallyMissionGenerator {
     currentJumpRecord: Double,
     playTime: TimeInterval
   ) -> [RallyMissionOffer] {
-    let needed = config.maxWorldOffers - existingOffers.count
-    guard needed > 0, profile.confirmedCells >= 6 else { return [] }
+    let density = RallyRoomDensity.forCells(profile.confirmedCells)
+    let maxOffers = min(config.maxWorldOffers, density.maxMissionOffers)
+    let needed = maxOffers - existingOffers.count
+    guard needed > 0, profile.confirmedCells >= 12 else { return [] }
 
     let locations = RallyMissionPlacement.selectOfferLocations(
       profile: profile,
       existing: existingOffers.map(\.markerPosition),
       playerPosition: playerPosition,
-      maxCount: needed
+      maxCount: needed,
+      minSpacing: density.minOfferSpacing
     )
     guard !locations.isEmpty else { return [] }
 

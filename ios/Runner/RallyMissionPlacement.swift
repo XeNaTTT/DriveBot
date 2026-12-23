@@ -478,10 +478,10 @@ enum RallyMissionPlacement {
     profile: RallyEnvironmentProfile,
     existing: [SIMD3<Float>],
     playerPosition: SIMD3<Float>,
-    maxCount: Int
+    maxCount: Int,
+    minSpacing: Float = 0.24
   ) -> [(position: SIMD3<Float>, buildingIndex: Int?)] {
     var results: [(SIMD3<Float>, Int?)] = []
-    let minSpacing: Float = 0.22
     func fits(_ p: SIMD3<Float>) -> Bool {
       simd_distance(p, playerPosition) >= 0.14 &&
         existing.allSatisfy({ simd_distance($0, p) >= minSpacing }) &&

@@ -94,7 +94,11 @@ Auf dem iPhone alle fünf Läden besuchen, Waffen wechseln, nach Fahrzeugüberna
 
 ## Geld und Startausrüstung
 
-Jede neue Spielwelt startet mit Gewehr, Lichtschwert und 0 Dollar. Der Waffenwechsel ist zu Fuß verfügbar. Zwei Schwerttreffer oder drei Gewehrtreffer zerstören ein Verkehrsauto. Raketen wirken im Umkreis von 4,7 AR-Zentimetern. Das Spielerauto, übernommene leere Wagen und Renngegner bleiben geschützt. Drei grüne Scheine pro Auto sind zu Fuß je 50 Dollar wert. Bis zu 48 Scheine bleiben liegen. Ersatzverkehr erscheint frühestens nach zwölf Sekunden auf freiem Boden. NOS kostet 50, Flügel 150 und der Raketenwerfer 300. Der Kauf wird erst bei abgeschlossenem Besuch abgerechnet. Ein Weltreset löscht Geld und Käufe.
+Jede neue Spielwelt startet nur mit dem Nahkampfschwert (`.sword`, Titel „Laserschwert“). Das virtuelle Gewehr (`.blaster`) liegt kostenlos, aber deutlich leuchtend mit Lichtsäule und Bodenringen am äußeren Rand der stabil gescannten Bodenfläche bereit und kann dort eingesammelt werden. Der Waffenwechsel ist zu Fuß verfügbar, sobald mindestens zwei Waffen gesammelt wurden. Die Spielfigur hebt sich zu Fuß durch einen leuchtenden Bodenring, einen schwebenden Diamantmarker und beim Fallback durch kontrastreiche Rennkleidung optisch von NPCs ab.
+
+Gebäude-, Verkehrs-, Fußgänger- und Missionsbudgets skalieren mit `RallyRoomDensity` anhand der stabil bestätigten Bodenfläche: Kompakte und kleine Räume erhalten weniger Objekte und maximal ein Missionsangebot (und bevorzugen randnahe Grundstücke, damit die Fahrfläche frei bleibt), mittlere Räume bis zu zwei und große Räume bis zu drei Missionsangebote.
+
+Zwei Schwerttreffer oder drei Gewehrtreffer zerstören ein Verkehrsauto. Raketen wirken im Umkreis von 4,7 AR-Zentimetern. Das Spielerauto, übernommene leere Wagen und Renngegner bleiben geschützt. Drei grüne Scheine pro Auto sind zu Fuß je 50 Dollar wert. Bis zu 48 Scheine bleiben liegen. Ersatzverkehr erscheint frühestens nach zwölf Sekunden auf freiem Boden. NOS kostet 50, Flügel 150 und der Raketenwerfer 300. Der Kauf wird erst bei abgeschlossenem Besuch abgerechnet. Ein Weltreset löscht Geld und Käufe.
 
 Auf dem Gerät den NOS-Laden aus mehreren Winkeln prüfen, nach dem Verlassen in alle Richtungen laufen und beim Drehen der Kamera das Dach beobachten. Spielerfahrzeug und Einblendungen berücksichtigen die iOS-Einstellung Bewegung reduzieren. Vor iOS 18 blenden nur die unterstützten PBR-Materialien ein.
 

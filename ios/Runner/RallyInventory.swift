@@ -68,7 +68,6 @@ struct RallyInventory {
   static func starter() -> Self {
     var bag = Self()
     _ = bag.pick(.sword)
-    _ = bag.pick(.blaster)
     bag.cash = max(0, UserDefaults.standard.object(forKey:cashDefaultsKey) as? Int ?? 1500)
     return bag
   }

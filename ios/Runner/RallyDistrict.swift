@@ -126,12 +126,15 @@ final class RallyDistrict {
     lastFrame = time
     let obstacles = [walkerPosition, parkedCar?.position(relativeTo:nil)].compactMap { $0 }
       + traffic.map { $0.entity.position(relativeTo:nil) } + raceCars
-    if RallyIsolation.enabled("traffic"), time >= pressureUntil, time >= nextTrafficSample, fleet.needsTraffic,
+    if RallyIsolation.enabled("traffic"), time >= pressureUntil, time >= nextTrafficSample,
        case .normal = view.session.currentFrame?.camera.trackingState {
-      nextTrafficSample = time + 0.45
-      let player = walkerPosition ?? parkedCar?.position(relativeTo:nil) ?? camera
-      let focus = hypot(camera.x-player.x,camera.z-player.z) < 0.9 ? player : camera
-      populateFloor(near:focus, in:view, avoiding:obstacles)
+      fleet.activeCarLimit = roomDensity.streetCarCap
+      if fleet.needsTraffic {
+        nextTrafficSample = time + 0.45
+        let player = walkerPosition ?? parkedCar?.position(relativeTo:nil) ?? camera
+        let focus = hypot(camera.x-player.x,camera.z-player.z) < 0.9 ? player : camera
+        populateFloor(near:focus, in:view, avoiding:obstacles)
+      }
     }
     fleet.pedestrian = walkerPosition
     if let decisionDelta {
@@ -457,13 +460,16 @@ final class RallyDistrict {
   }
 
   var raceReservation: ((SIMD3<Float>)->Bool)?
-  static func remainingLots(near focus: SIMD3<Float>, streets: [RallyNeighborhood]) -> Int {
+  var roomDensity: RallyRoomDensity { RallyRoomDensity.forCells(map.stableCount) }
+  static func remainingLots(near focus: SIMD3<Float>, streets: [RallyNeighborhood], density: RallyRoomDensity? = nil) -> Int {
+    let localCap = density?.localLotCap ?? 36
+    let totalCap = density?.totalLotCap ?? 108
     var total = 0, local = 0
     for street in streets {
       total += street.lots.count
       for p in street.lots where hypot(p.x-focus.x,p.z-focus.z) < 1.5 { local += 1 }
     }
-    return max(0,min(36-local,108-total))
+    return max(0,min(localCap-local,totalCap-total))
   }
 
   func explore(in view: ARView, time: Double, floorY: Float, player: SIMD3<Float>, car: SIMD3<Float>,
@@ -539,12 +545,14 @@ final class RallyDistrict {
       }
     }
 
-    let remaining = Self.remainingLots(near:focus,streets:neighborhoods)
-    guard remaining >= 3 else { return }
+    let density = roomDensity
+    fleet.activeCarLimit = density.streetCarCap
+    let remaining = Self.remainingLots(near:focus,streets:neighborhoods,density:density)
+    guard remaining >= density.minBlockLots else { return }
     candidateCount = 0
     rejection = "Freie Straßenfront wird gesucht"
     // Rotate the search window. Never scan the full floor or instantiate trial entities.
-    var trials = 0
+    var windowCandidates: [(cell: RallyCell, floor: Float, point: SIMD3<Float>, edgeAdjacent: Bool)] = []
     for _ in 0..<18 {
       let offset = Self.offsets[planCursor]
       planCursor = (planCursor + 1) % Self.offsets.count
@@ -553,13 +561,26 @@ final class RallyDistrict {
       let p = cell.point(y)
       guard map.covers(p,radius:0.048), available(p) else { continue }
       candidateCount += 1
+      let nearEdge = map.isEdgeCell(cell) || [cell.offset(1,0), cell.offset(-1,0), cell.offset(0,1), cell.offset(0,-1)].contains(where: { map.isEdgeCell($0) })
+      windowCandidates.append((cell, y, p, nearEdge))
+    }
+    if density.tier == .compact || density.tier == .small {
+      windowCandidates.sort { lhs, rhs in
+        if lhs.edgeAdjacent != rhs.edgeAdjacent { return lhs.edgeAdjacent }
+        return false
+      }
+    }
+    var trials = 0
+    let span = max(1, density.maxBlockLots - density.minBlockLots + 1)
+    for candidate in windowCandidates {
+      let cell = candidate.cell, y = candidate.floor, p = candidate.point
       let ordinal = neighborhoods.count
-      let preferred = min(remaining,3 + Int((cell.seed >> 6) % 5))
+      let preferred = min(remaining, density.minBlockLots + Int((cell.seed >> 6) % UInt32(span)))
       let axis = Float.pi/2
       let observer = simd_distance(player,p) < 1.3 ? player : camera
       let toward = (atan2(observer.x-p.x,observer.z-p.z)/axis).rounded()*axis
       let tilt = Float(Int(cell.seed % 7)-3)*0.035
-      for count in stride(from:preferred,through:3,by:-1) {
+      for count in stride(from:preferred,through:density.minBlockLots,by:-1) {
         for turn: Float in [0,1,-1,2] {
           guard trials < 40 else { return }
           trials += 1
@@ -802,10 +823,13 @@ final class RallyDistrict {
     let actors = Entity()
     lot.addChild(actors)
     actors.position = [0,-0.0008,0.116]
-    fleet.spawn(tile:actors,block:district,count:1,center:road,orientation:lot.orientation) { p in
+    let density = roomDensity
+    fleet.activeCarLimit = density.streetCarCap
+    let carCount = fleet.cars.filter({ $0.model != nil }).count < density.streetCarCap ? 1 : 0
+    fleet.spawn(tile:actors,block:district,count:carCount,center:road,orientation:lot.orientation) { p in
       self.clearForTraffic(p,radius:0.023) && !self.fleet.cars.contains { simd_distance(p,$0.position)<0.055 }
     }
-    guard traffic.count < 6 else { return }
+    guard traffic.count < density.pedestrianCap else { return }
     let walker = RallyWalker(background:true)
     actors.addChild(walker.root)
     walker.root.position = [-0.032,0,-0.032]

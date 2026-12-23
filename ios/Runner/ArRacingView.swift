@@ -66,6 +66,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let speed = RallySpeedometer(frame:.zero)
   private let raceEvents: FlutterMethodChannel
   private lazy var drops = MainActor.assumeIsolated { RallyCashDrops() }
+  private lazy var riflePickup = MainActor.assumeIsolated { RallyRiflePickup(coordinator: coordinator) }
   private var arrivalTime: Double?
   private lazy var destruction = MainActor.assumeIsolated { RallyDestruction() }
   private var smokePool: [ModelEntity] = []
@@ -1083,6 +1084,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     staminaBar.progressTintColor = .systemMint
     sprintButton.setTitle("SPRINT",for:.normal)
     drops.reset()
+    riflePickup.reset()
     arrivalTime = nil
     avatar?.stop()
     coordinator.remove(avatar?.root)
@@ -1871,6 +1873,34 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       for _ in 0..<collected { world.inventory.collectBill() }
       play("pickup")
       updateMessage()
+    }
+    if phase == .ready,
+       let pickupOrigin = vehiclePose?.position(relativeTo: nil) ?? avatar?.root.position(relativeTo: nil) {
+      let pickupPlayer = avatar?.root.position(relativeTo: nil) ?? pickupOrigin
+      if riflePickup.tick(
+        time: link.timestamp,
+        stage: carAnchor,
+        map: district.map,
+        floorY: placementFloorY,
+        origin: pickupOrigin,
+        player: pickupPlayer,
+        alreadyOwned: world.inventory.collected.contains(.blaster),
+        permits: district.permits
+      ) {
+        _ = world.inventory.pick(.blaster)
+        if mode == .onFoot, let avatar { equip(avatar) }
+        play("pickup")
+        updateMessage()
+        let notice = "Virtuelles Gewehr kostenlos eingesammelt!"
+        let token = coordinator.generation
+        message.text = notice
+        message.isHidden = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
+          guard let self, token == self.coordinator.generation,
+                self.phase == .ready, self.message.text == notice else { return }
+          self.message.isHidden = true
+        }
+      }
     }
     destruction.tick(time:link.timestamp) { target,point in
       if let stage = self.carAnchor {
