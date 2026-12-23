@@ -10,6 +10,7 @@ class RallyVehicleProfile {
     required this.handling,
     required this.offroad,
     required this.stability,
+    this.isDefaultStarter = false,
   });
 
   final String id;
@@ -22,20 +23,48 @@ class RallyVehicleProfile {
   final int handling;
   final int offroad;
   final int stability;
+  final bool isDefaultStarter;
 }
 
 const rallyVehicleCatalog = <RallyVehicleProfile>[
   RallyVehicleProfile(
+    id: 'sport',
+    name: 'Family Cruiser',
+    category: 'Alkoven-Camper',
+    price: 0,
+    topSpeed: 92,
+    acceleration: 86,
+    braking: 80,
+    handling: 88,
+    offroad: 42,
+    stability: 58,
+    isDefaultStarter: true,
+  ),
+  RallyVehicleProfile(
     id: 'compact',
     name: 'Urban Camper',
-    category: 'Kleinwagen',
-    price: 5000,
+    category: 'Stadtcamper',
+    price: 0,
     topSpeed: 84,
     acceleration: 82,
     braking: 78,
     handling: 95,
     offroad: 48,
     stability: 78,
+    isDefaultStarter: true,
+  ),
+  RallyVehicleProfile(
+    id: 'offroad',
+    name: 'Expedition Beast',
+    category: 'Expeditionscamper',
+    price: 0,
+    topSpeed: 74,
+    acceleration: 72,
+    braking: 70,
+    handling: 72,
+    offroad: 96,
+    stability: 94,
+    isDefaultStarter: true,
   ),
   RallyVehicleProfile(
     id: 'sedan',
@@ -62,18 +91,6 @@ const rallyVehicleCatalog = <RallyVehicleProfile>[
     stability: 84,
   ),
   RallyVehicleProfile(
-    id: 'offroad',
-    name: 'Expedition Beast',
-    category: 'Geländewagen',
-    price: 15000,
-    topSpeed: 74,
-    acceleration: 72,
-    braking: 70,
-    handling: 72,
-    offroad: 96,
-    stability: 78,
-  ),
-  RallyVehicleProfile(
     id: 'convertible',
     name: 'Marina Cabrio',
     category: 'Sportwagen',
@@ -85,16 +102,10 @@ const rallyVehicleCatalog = <RallyVehicleProfile>[
     offroad: 35,
     stability: 82,
   ),
-  RallyVehicleProfile(
-    id: 'sport',
-    name: 'Family Cruiser',
-    category: 'Supersportwagen',
-    price: 75000,
-    topSpeed: 99,
-    acceleration: 98,
-    braking: 92,
-    handling: 94,
-    offroad: 25,
-    stability: 86,
-  ),
 ];
+
+List<RallyVehicleProfile> get rallyStarterVehicleCatalog =>
+    rallyVehicleCatalog.where((v) => v.isDefaultStarter).toList(growable: false);
+
+List<RallyVehicleProfile> get rallyShopVehicleCatalog =>
+    rallyVehicleCatalog.where((v) => !v.isDefaultStarter).toList(growable: false);

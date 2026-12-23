@@ -167,22 +167,43 @@ class _GarageViewState extends State<_GarageView> {
                 children: [
                   Align(
                     alignment: Alignment.topLeft,
-                    child: FilledButton.icon(
-                      key: const Key('open-rally-garage-workshop'),
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                RallyGarageWorkshop(initialVehicleId: model.id),
+                    child: Semantics(
+                      button: true,
+                      label: 'Rally Customs',
+                      child: Tooltip(
+                        message: 'Rally Customs',
+                        child: Material(
+                          key: const Key('open-rally-garage-workshop'),
+                          color: pink,
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => RallyGarageWorkshop(
+                                    initialVehicleId: model.id,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: const SizedBox.square(
+                              dimension: 48,
+                              child: Center(
+                                child: Text(
+                                  'RC',
+                                  style: TextStyle(
+                                    color: Color(0xff251021),
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    fontStyle: FontStyle.italic,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        );
-                      },
-                      icon: const Icon(Icons.build_circle),
-                      label: const Text('RALLY CUSTOMS'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xff18c8c5),
-                        foregroundColor: const Color(0xff102027),
-                        minimumSize: const Size(0, 44),
+                        ),
                       ),
                     ),
                   ),

@@ -13,11 +13,51 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(theme: buildAppTheme(), home: const ArRacingScreen()),
     );
-    expect(find.byKey(const Key('open-rally-garage-workshop')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('open-rally-garage-workshop')));
+    final rcButton = find.byKey(const Key('open-rally-garage-workshop'));
+    expect(rcButton, findsOneWidget);
+    expect(
+      find.descendant(of: rcButton, matching: find.text('RC')),
+      findsOneWidget,
+    );
+    expect(tester.getSize(rcButton), const Size(48, 48));
+    final rcMaterial = tester.widget<Material>(rcButton);
+    expect(rcMaterial.color, const Color(0xffff4ca6));
+
+    await tester.tap(rcButton);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('rally-garage-workshop')), findsOneWidget);
     expect(find.text('RALLY CUSTOMS'), findsOneWidget);
+    expect(find.text('FAMILY CRUISER'), findsOneWidget);
+
+    await tester.tap(find.text('KAUFEN'));
+    await tester.pumpAndSettle();
+    final shop = find.byKey(const Key('garage-vehicle-shop'));
+    expect(shop, findsOneWidget);
+    expect(
+      find.descendant(of: shop, matching: find.text('Ocean Sedan')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: shop, matching: find.text('Bay Pickup')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: shop, matching: find.text('Marina Cabrio')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: shop, matching: find.text('Family Cruiser')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: shop, matching: find.text('Urban Camper')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: shop, matching: find.text('Expedition Beast')),
+      findsNothing,
+    );
+
     await tester.tap(find.byKey(const Key('close-garage-workshop')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ar-racing-garage')), findsOneWidget);

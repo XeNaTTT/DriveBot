@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../domain/rally_economy.dart';
 import '../domain/rally_garage.dart';
 import '../domain/owned_vehicle.dart';
+import '../domain/vehicle_profile.dart';
 
 abstract class RallyGarageRepository {
   Future<RallyGarageSnapshot> load();
@@ -63,8 +64,10 @@ class SharedPreferencesRallyGarageRepository implements RallyGarageRepository {
         balance: walletJson['balance'] as int? ?? 1500,
         history: history,
       );
-      final garage = RallyGarageState.fromJson(
-        Map<String, Object?>.from(json['garage'] as Map),
+      final garage = _ensureDefaultStarters(
+        RallyGarageState.fromJson(
+          Map<String, Object?>.from(json['garage'] as Map),
+        ),
       );
       final paidRewards = (json['paidRewards'] as List? ?? const [])
           .cast<String>()
@@ -93,19 +96,51 @@ class SharedPreferencesRallyGarageRepository implements RallyGarageRepository {
     }
   }
 
-  RallyGarageSnapshot createInitial() {
-    final starter = OwnedVehicle(
-      ownershipId: 'starter-compact',
-      profileId: 'compact',
-      purchasePrice: 5000,
-      purchasedAt: DateTime.now(),
+  RallyGarageState _ensureDefaultStarters(RallyGarageState garage) {
+    final existingIds = garage.vehicles.map((v) => v.profileId).toSet();
+    final missing = rallyStarterVehicleCatalog
+        .where((profile) => !existingIds.contains(profile.id))
+        .map(
+          (profile) => OwnedVehicle(
+            ownershipId: 'starter-${profile.id}',
+            profileId: profile.id,
+            purchasePrice: 0,
+            purchasedAt: DateTime.now(),
+          ),
+        )
+        .toList(growable: false);
+    if (missing.isEmpty) return garage;
+    final vehicles = [...garage.vehicles, ...missing];
+    final nextCapacity = garage.capacity < vehicles.length
+        ? (vehicles.length < 6 ? 6 : vehicles.length)
+        : (garage.capacity < 6 ? 6 : garage.capacity);
+    return RallyGarageState(
+      vehicles: vehicles,
+      capacity: nextCapacity,
+      activeOwnershipId: garage.activeOwnershipId.isEmpty
+          ? vehicles.first.ownershipId
+          : garage.activeOwnershipId,
     );
+  }
+
+  RallyGarageSnapshot createInitial() {
+    final now = DateTime.now();
+    final starters = rallyStarterVehicleCatalog
+        .map(
+          (profile) => OwnedVehicle(
+            ownershipId: 'starter-${profile.id}',
+            profileId: profile.id,
+            purchasePrice: 0,
+            purchasedAt: now,
+          ),
+        )
+        .toList(growable: false);
     return RallyGarageSnapshot(
       wallet: RallyWallet(balance: 1500),
       garage: RallyGarageState(
-        vehicles: [starter],
-        capacity: 3,
-        activeOwnershipId: starter.ownershipId,
+        vehicles: starters,
+        capacity: 6,
+        activeOwnershipId: starters.first.ownershipId,
       ),
       paidRewards: <String>{},
     );
