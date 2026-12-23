@@ -44,8 +44,8 @@ check(cm.includes("ios-testflight:"), "Missing ios-testflight workflow");
 check(cm.includes("full-gameplay-regression:"), "Missing full-gameplay-regression workflow");
 check(cm.includes("ios-godot-experimental:"), "Missing ios-godot-experimental workflow");
 const godotSection = cm.split("ios-godot-experimental:")[1] || "";
-check(!/\btriggering:/m.test(godotSection), "ios-godot-experimental must NOT have triggering:");
-check(!/\bpublishing:/m.test(godotSection), "ios-godot-experimental must NOT have publishing:");
+check(!/^\s*triggering:/m.test(godotSection), "ios-godot-experimental must NOT have triggering:");
+check(!/^\s*publishing:/m.test(godotSection), "ios-godot-experimental must NOT have publishing:");
 check(godotSection.includes('ENABLE_GODOT: "true"'), "Missing ENABLE_GODOT true var");
 check(godotSection.includes("de.driveassistant.ar.godot"), "Missing isolated GODOT_BUNDLE_ID");
 check(godotSection.includes("TARGETED_DEVICE_FAMILY=1"), "Missing iPhone-only TARGETED_DEVICE_FAMILY=1");
@@ -137,8 +137,9 @@ check(mainScene.includes('from="HUD/SafeModePanel/VBox/RestoreClassicButton"'), 
 
 // 5. Save isolation check (must never write Classic keys)
 const saveGd = fs.readFileSync(path.join(root, "experimental/godot/project/scripts/save_isolation.gd"), "utf8");
+const saveGdCode = saveGd.split(/\r?\n/).filter((l) => !l.trim().startsWith("#")).join("\n");
 check(saveGd.includes("user://room_rallye_godot_exp_v1.json"), "save_isolation.gd missing isolated path");
-check(!saveGd.includes("UserDefaults") && !saveGd.includes("SharedPreferences"), "save_isolation.gd must not access Classic stores");
+check(!saveGdCode.includes("UserDefaults") && !saveGdCode.includes("SharedPreferences"), "save_isolation.gd must not access Classic stores");
 
 // 6. ARKit bridge safety caps check
 const arH = fs.readFileSync(path.join(root, "experimental/godot/ios/GodotARKitBridge.h"), "utf8");

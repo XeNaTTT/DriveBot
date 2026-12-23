@@ -52,3 +52,11 @@
   - `experimental/godot/scripts/verify_classic_bundle_isolation.sh`: Prüft `Runner.app` bei `ENABLE_GODOT=false` auf 0 Godot-/`.pck`-Artefakte.
   - `experimental/godot/scripts/verify_godot_experiment.js`: Automatische statische Vertragsprüfung für Isolation, Balance, Safe-Mode, Speicherisolation und Codemagic.
 - **Nächster Schritt:** Abschnitt 6 – `docs/godot-rollback.md`, `docs/godot-performance-benchmark.md` & finale Verifikation.
+
+## Abschnitt 6 – Rollback, Benchmark-Protokoll & Abschlussprüfung
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `docs/godot-rollback.md` (A–D + vollständige Dateiliste)
+  - `docs/godot-performance-benchmark.md` (vergleichbare Metriken & 15-Minuten-iPhone-Protokoll)
+- **Statische Verifikation:** `node experimental/godot/scripts/verify_godot_experiment.js` (siehe Abschlussbericht).
+- **Offen (macOS/Xcode/Godot-CLI/iPhone erforderlich):** Godot-4.6-iOS-Export, `GodotARKitBridge.xcframework`-Kompilierung, Xcode-Archivbuild, reales ARKit-/Metal-Kamerabild, 15-Minuten-Gerätebenchmark, `verify_classic_bundle_isolation.sh` gegen echtes `Runner.app`.
