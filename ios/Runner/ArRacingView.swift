@@ -309,24 +309,38 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                     damage:world.damage.percent,wings:world.inventory.wings)
   }
 
+  private enum ComicControls {
+    static let ink = UIColor(red: 0.075, green: 0.045, blue: 0.15, alpha: 1)
+    static let mint = UIColor(red: 0.24, green: 1, blue: 0.79, alpha: 1)
+    static let lemon = UIColor(red: 1, green: 0.86, blue: 0.29, alpha: 1)
+
+    static func lettering(_ size: CGFloat) -> UIFont {
+      UIFont(name: "AvenirNext-HeavyItalic", size: size) ?? .systemFont(ofSize: size, weight: .black)
+    }
+
+    static func outline(_ view: UIView, radius: CGFloat, edge: UIColor) {
+      let layer = view.layer
+      layer.cornerRadius = radius
+      layer.borderWidth = 2.5
+      layer.borderColor = edge.cgColor
+      layer.shadowColor = ink.cgColor
+      layer.shadowRadius = 0
+      layer.shadowOpacity = 1
+      layer.shadowOffset = CGSize(width: 2, height: 4)
+    }
+  }
+
   private func configureHUD() {
     func style(_ button: UIButton, title: String) {
       button.setTitle(title, for: .normal)
-      button.titleLabel?.font = .systemFont(ofSize: 15, weight: .heavy)
+      button.titleLabel?.font = ComicControls.lettering(16)
       button.titleLabel?.adjustsFontSizeToFitWidth = true
       button.titleLabel?.minimumScaleFactor = 0.72
-      button.setPreferredSymbolConfiguration(.init(pointSize:19,weight:.bold),forImageIn:.normal)
+      button.setPreferredSymbolConfiguration(.init(pointSize:20,weight:.heavy),forImageIn:.normal)
       button.tintColor = .white
       button.setTitleColor(.white, for: .normal)
-      button.backgroundColor = UIColor(red:0.035,green:0.058,blue:0.108,alpha:0.82)
-      button.layer.cornerRadius = 22
-      button.layer.cornerCurve = .continuous
-      button.layer.shadowColor = UIColor.black.cgColor
-      button.layer.shadowRadius = 5
-      button.layer.shadowOpacity = 0.35
-      button.layer.shadowOffset = CGSize(width:0,height:2)
-      button.layer.borderWidth = 1
-      button.layer.borderColor = UIColor.white.withAlphaComponent(0.68).cgColor
+      button.backgroundColor = ComicControls.ink.withAlphaComponent(0.94)
+      ComicControls.outline(button, radius: 16, edge: .white)
       button.translatesAutoresizingMaskIntoConstraints = false
       root.addSubview(button)
     }
@@ -374,13 +388,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     interaction.tintColor = .systemMint
     interaction.addTarget(self, action: #selector(interact), for: .touchUpInside)
     style(throttleButton, title: "")
-    throttleButton.backgroundColor = UIColor(red: 0.13, green: 0.80, blue: 0.70, alpha: 0.96)
-    throttleButton.clipsToBounds = true
+    throttleButton.backgroundColor = ComicControls.mint
+    ComicControls.outline(throttleButton, radius: 16, edge: ComicControls.ink)
     gasLabel.text = "GAS"
-    gasLabel.textColor = .black
+    gasLabel.textColor = ComicControls.ink
     nosLabel.numberOfLines = 2
     nosLabel.textColor = .white
     nosLabel.backgroundColor = UIColor(red:0.72,green:0.07,blue:0.40,alpha:1)
+    nosLabel.layer.cornerRadius = 12
+    nosLabel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+    nosLabel.clipsToBounds = true
     let zones = UIStackView(arrangedSubviews:[nosLabel,gasLabel])
     zones.distribution = .fillEqually
     zones.isUserInteractionEnabled = false
@@ -388,13 +405,14 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     zones.semanticContentAttribute = .forceLeftToRight
     for label in [nosLabel,gasLabel] {
       label.textAlignment = .center
-      label.font = .monospacedDigitSystemFont(ofSize:16,weight:.bold)
+      label.font = ComicControls.lettering(label === gasLabel ? 19 : 15)
+      label.adjustsFontSizeToFitWidth = true
     }
     throttleButton.addSubview(zones)
     updatePedalLabel()
     style(brakeButton, title: "BREMSE")
     brakeButton.layer.borderColor = UIColor.systemPink.cgColor
-    brakeButton.layer.borderWidth = 1.5
+    brakeButton.layer.borderWidth = 3
     NSLayoutConstraint.activate([
       alternateEntry.centerXAnchor.constraint(equalTo:beaconButton.centerXAnchor),
       alternateEntry.centerYAnchor.constraint(equalTo:beaconButton.centerYAnchor),
@@ -427,10 +445,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     brakeButton.addTarget(
       self, action: #selector(brakeCancelled),
       for: [.touchUpOutside, .touchCancel, .touchDragExit])
-    steeringPad.backgroundColor = UIColor.black.withAlphaComponent(0.45)
-    steeringPad.layer.cornerRadius = 44
-    steeringPad.layer.borderWidth = 1.5
-    steeringPad.layer.borderColor = UIColor.systemTeal.withAlphaComponent(0.65).cgColor
+    steeringPad.backgroundColor = ComicControls.ink.withAlphaComponent(0.82)
+    ComicControls.outline(steeringPad, radius: 44, edge: ComicControls.mint)
     steeringPad.isAccessibilityElement = true
     steeringPad.accessibilityTraits = [.allowsDirectInteraction]
     steeringPad.translatesAutoresizingMaskIntoConstraints = false
@@ -450,8 +466,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       ])
       if dy != 0 { walkingArrows.append(arrow) }
     }
-    steeringKnob.backgroundColor = UIColor.white.withAlphaComponent(0.8)
-    steeringKnob.layer.cornerRadius = 21
+    steeringKnob.backgroundColor = ComicControls.lemon
+    ComicControls.outline(steeringKnob, radius: 21, edge: .white)
     steeringKnob.isUserInteractionEnabled = false
     steeringKnob.translatesAutoresizingMaskIntoConstraints = false
     steeringPad.addSubview(steeringKnob)
@@ -462,7 +478,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(place(_:))))
     root.addSubview(scanGuide)
     style(sprintButton,title:"SPRINT")
-    sprintButton.titleLabel?.font = .systemFont(ofSize:14,weight:.bold)
+    sprintButton.titleLabel?.font = ComicControls.lettering(15)
     sprintButton.backgroundColor = UIColor(red:0.06,green:0.39,blue:0.35,alpha:0.94)
     sprintButton.addTarget(self,action:#selector(sprintDown),for:[.touchDown,.touchDragEnter])
     sprintButton.addTarget(self,action:#selector(sprintUp),for:[.touchUpInside,.touchUpOutside,.touchDragExit,.touchCancel])
@@ -544,12 +560,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
     missionActionButton.isHidden = true
     missionActionButton.setTitleColor(.black, for: .normal)
-    missionActionButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .black)
-    missionActionButton.backgroundColor = UIColor.systemTeal
-    missionActionButton.layer.cornerRadius = 18
-    missionActionButton.layer.shadowColor = UIColor.black.cgColor
-    missionActionButton.layer.shadowOpacity = 0.4
-    missionActionButton.layer.shadowRadius = 6
+    missionActionButton.titleLabel?.font = ComicControls.lettering(15)
+    missionActionButton.backgroundColor = ComicControls.lemon
+    ComicControls.outline(missionActionButton, radius: 15, edge: ComicControls.ink)
     missionActionButton.translatesAutoresizingMaskIntoConstraints = false
     missionActionButton.contentEdgeInsets = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
     missionActionButton.addTarget(self, action: #selector(handleMissionAction), for: .touchUpInside)
@@ -1195,7 +1208,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     brakeButton.accessibilityLabel = reversing ? "Rückwärtsfahren" : "Bremse"
     brakeButton.backgroundColor = reversing
       ? UIColor(red: 0.76, green: 0.07, blue: 0.11, alpha: 1)
-      : UIColor.black.withAlphaComponent(0.55)
+      : ComicControls.ink.withAlphaComponent(0.94)
   }
   @objc private func steer(_ pan: UILongPressGestureRecognizer) {
     let point = pan.location(in: steeringPad)
