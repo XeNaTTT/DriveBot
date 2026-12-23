@@ -913,7 +913,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   @MainActor private func installCar(at p: SIMD3<Float>, generation: Int) {
     guard carAnchor == nil, phase == .placing else { return }
     phase = .building
-    let profile = ["sport", "offroad"].contains(vehicleID) ? vehicleID : "compact"
+    let profile = ["sport", "offroad", "sedan", "pickup", "convertible"].contains(vehicleID) ? vehicleID : "compact"
     placementFloorY = p.y
     Self.logger.notice("[Placement] 04 vehicle configuration found")
 
@@ -2268,8 +2268,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
               state.stunts.events.contains(where:{ ["air","big","mega"].contains($0.kind) }) {
             self.police.bonus("FLUCHTSPRUNG",200)
           }
-          let model = car.profile == "compact" ? "Urban Camper" : car.profile == "sport" ? "Family Cruiser" :
-            car.profile == "offroad" ? "Expedition Beast" : car.title
+          let model: String
+          switch car.profile {
+          case "compact": model = "Urban Camper"
+          case "sport": model = "Family Cruiser"
+          case "offroad": model = "Expedition Beast"
+          case "sedan": model = "Ocean Sedan"
+          case "pickup": model = "Bay Pickup"
+          case "convertible": model = "Marina Cabrio"
+          default: model = car.title
+          }
           let notice = RallyRecords.shared.receive(state.stunts,car:model,inventory:self.world.inventory,time:now)
           self.lastMissionStuntFrame = state.stunts
           self.stuntHUD.accept(state.stunts,notice:notice,time:now) { cue in
