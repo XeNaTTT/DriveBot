@@ -149,12 +149,12 @@ enum RallyMissionPlacement {
   ) -> TimeInterval {
     let topSpeed: Float
     switch vehicleProfile {
-    case "sport": topSpeed = 0.56
-    case "offroad": topSpeed = 0.40
-    case "convertible": topSpeed = 0.52
-    case "sedan": topSpeed = 0.44
-    case "pickup": topSpeed = 0.36
-    default: topSpeed = 0.44
+    case "sport": topSpeed = 0.28
+    case "offroad": topSpeed = 0.20
+    case "convertible": topSpeed = 0.26
+    case "sedan": topSpeed = 0.22
+    case "pickup": topSpeed = 0.18
+    default: topSpeed = 0.22
     }
     let _ = config
     return rrMissionTimeLimit(pathLength, topSpeed, Int32(turnCount), Int32(obstacleCount), Int32(difficulty.rawValue))

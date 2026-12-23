@@ -135,7 +135,8 @@ static inline void rrPursue(RRWanted *w,double dt,bool visible,bool close,
   if(visible && isfinite(p.x+p.y+p.z+velocity.x+velocity.y+velocity.z)) {
     w->lastSeen=w->time; w->known=p; w->velocity=velocity;
     w->vehicle=vehicle; w->walking=walking; w->witnessed=true; w->phase=RRPursuit;
-    if(close && isfinite(speed) && speed<.027f) {
+    float arrestSpeed = walking ? .055f : .027f;
+    if(close && isfinite(speed) && speed<arrestSpeed) {
       w->stop+=dt;
       if(w->stop>=3) rrEndPursuit(w,RRBusted);
     } else {

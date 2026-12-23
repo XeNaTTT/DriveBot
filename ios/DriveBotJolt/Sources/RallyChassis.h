@@ -55,7 +55,8 @@ inline Profile profileFor(std::string_view name) {
   if (tuning.find("drift-tires") != std::string_view::npos) profile.drift *= 1.35f;
   if (tuning.find("offroad-tires") != std::string_view::npos) profile.grip *= 1.05f;
   profile.torque = std::min(profile.torque, .014f);
-  profile.pace = std::min(profile.pace, 1.45f);
+  profile.pace *= 0.5f;
+  profile.pace = std::min(profile.pace, 0.725f);
   return profile;
 }
 inline Vec3 halfSize(const Profile &profile,bool bike) {
