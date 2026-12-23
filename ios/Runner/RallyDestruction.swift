@@ -229,3 +229,186 @@ final class RallyCashDrops {
     bills.removeAll()
   }
 }
+
+/// Free glowing rifle pickup placed deterministically at the outer edge of the scanned floor.
+/// Uses only iOS-15-safe box and sphere meshes (never generateCylinder).
+@preconcurrency @MainActor
+final class RallyRiflePickup {
+  private let coordinator: RallySceneCoordinator
+  private var entity: Entity?
+  private var weaponModel: Entity?
+  private var glowOrb: Entity?
+  private var outerRing: Entity?
+  private var beam: Entity?
+  private(set) var position: SIMD3<Float>?
+  private(set) var placedCell: RallyCell?
+  private var placedAt: TimeInterval = 0
+  private var nextPlacementCheck: TimeInterval = 0
+  private(set) var collected = false
+
+  init(coordinator: RallySceneCoordinator? = nil) {
+    self.coordinator = coordinator ?? RallySceneCoordinator()
+  }
+
+  func reset() {
+    coordinator.remove(entity)
+    entity = nil
+    weaponModel = nil
+    glowOrb = nil
+    outerRing = nil
+    beam = nil
+    position = nil
+    placedCell = nil
+    placedAt = 0
+    nextPlacementCheck = 0
+    collected = false
+  }
+
+  @discardableResult
+  func tick(
+    time: TimeInterval,
+    stage: Entity?,
+    map: RallyFloorMap,
+    floorY: Float?,
+    origin: SIMD3<Float>,
+    player: SIMD3<Float>,
+    alreadyOwned: Bool,
+    permits: (SIMD3<Float>) -> Bool
+  ) -> Bool {
+    if alreadyOwned || collected {
+      if let current = entity {
+        coordinator.remove(current)
+        entity = nil
+        weaponModel = nil
+        glowOrb = nil
+        outerRing = nil
+        beam = nil
+      }
+      position = nil
+      placedCell = nil
+      return false
+    }
+
+    if let pos = position,
+       hypot(player.x - pos.x, player.z - pos.z) < 0.044,
+       abs(player.y - pos.y) < 0.055 {
+      collected = true
+      coordinator.remove(entity)
+      entity = nil
+      weaponModel = nil
+      glowOrb = nil
+      outerRing = nil
+      beam = nil
+      position = nil
+      placedCell = nil
+      return true
+    }
+
+    if let stage, let floorY, map.stableCount >= 12,
+       entity == nil || time >= nextPlacementCheck {
+      nextPlacementCheck = time + 0.65
+      let needsRelocate: Bool
+      if entity == nil || placedCell == nil {
+        needsRelocate = true
+      } else if let pos = position, !permits(pos) {
+        needsRelocate = true
+      } else if let cell = placedCell, let pos = position,
+                !map.isEdgeCell(cell), time - placedAt >= 4.0,
+                simd_distance(player, pos) > 0.25 {
+        needsRelocate = true
+      } else {
+        needsRelocate = false
+      }
+      if needsRelocate, let candidate = map.scanEdgePosition(near: origin, floorY: floorY, permits: permits) {
+        if entity == nil {
+          let visual = makeVisual()
+          stage.addChild(visual)
+          entity = visual
+          coordinator.record("pickup.rifle", visual)
+        }
+        entity?.setPosition(candidate.point, relativeTo: nil)
+        position = candidate.point
+        placedCell = candidate.cell
+        placedAt = time
+      }
+    }
+
+    guard entity != nil else { return false }
+    if UIAccessibility.isReduceMotionEnabled {
+      weaponModel?.position.y = 0.015
+      glowOrb?.scale = SIMD3(repeating: 1)
+      outerRing?.scale = SIMD3(repeating: 1)
+      beam?.scale = SIMD3(repeating: 1)
+    } else {
+      let t = Float(time)
+      weaponModel?.position.y = 0.015 + 0.0032 * sin(t * 3.1)
+      weaponModel?.orientation = simd_quatf(angle: t * 1.45, axis: [0, 1, 0])
+      glowOrb?.scale = SIMD3(repeating: 1.06 + 0.18 * sin(t * 4.2))
+      outerRing?.scale = SIMD3(repeating: 1.04 + 0.10 * sin(t * 3.4))
+      beam?.scale = [1, 1.0 + 0.08 * sin(t * 5.0), 1]
+    }
+    return false
+  }
+
+  private func makeVisual() -> Entity {
+    let root = Entity()
+    root.name = "pickup.rifle"
+
+    let cyan = UnlitMaterial(color: UIColor(red: 0.20, green: 0.96, blue: 1.0, alpha: 0.95))
+    let softCyan = UnlitMaterial(color: UIColor(red: 0.20, green: 0.96, blue: 1.0, alpha: 0.45))
+    let gold = UnlitMaterial(color: UIColor(red: 1.0, green: 0.92, blue: 0.32, alpha: 0.95))
+
+    let ring = Entity()
+    ring.name = "rifle.ring"
+    ring.position.y = 0.0012
+    for i in 0..<8 {
+      let angle = Float(i) * (.pi / 4)
+      let outerSeg = ModelEntity(mesh: .generateBox(size: [0.019, 0.0012, 0.0026]), materials: [cyan])
+      outerSeg.position = [sin(angle) * 0.023, 0, cos(angle) * 0.023]
+      outerSeg.orientation = simd_quatf(angle: angle, axis: [0, 1, 0])
+      ring.addChild(outerSeg)
+
+      let innerSeg = ModelEntity(mesh: .generateBox(size: [0.012, 0.0014, 0.0020]), materials: [gold])
+      innerSeg.position = [sin(angle) * 0.014, 0.0002, cos(angle) * 0.014]
+      innerSeg.orientation = simd_quatf(angle: angle, axis: [0, 1, 0])
+      ring.addChild(innerSeg)
+    }
+    root.addChild(ring)
+    outerRing = ring
+
+    let orb = ModelEntity(mesh: .generateSphere(radius: 0.014), materials: [softCyan])
+    orb.name = "rifle.glow"
+    orb.position.y = 0.015
+    root.addChild(orb)
+    glowOrb = orb
+
+    let beacon = Entity()
+    beacon.name = "rifle.beam"
+    let column = ModelEntity(mesh: .generateBox(size: [0.0024, 0.072, 0.0024]), materials: [softCyan])
+    column.position.y = 0.038
+    beacon.addChild(column)
+    let star = ModelEntity(mesh: .generateBox(size: [0.0055, 0.0055, 0.0055]), materials: [gold])
+    star.position.y = 0.076
+    star.orientation = simd_quatf(angle: .pi / 4, axis: [1, 1, 0])
+    beacon.addChild(star)
+    root.addChild(beacon)
+    beam = beacon
+
+    let holder = Entity()
+    holder.name = "rifle.model"
+    holder.position.y = 0.015
+    if let model = RallyItem.blaster.model() {
+      model.scale *= 2.2
+      holder.addChild(model)
+    } else {
+      let body = ModelEntity(mesh: .generateBox(size: [0.005, 0.006, 0.022]), materials: [cyan])
+      let barrel = ModelEntity(mesh: .generateBox(size: [0.003, 0.003, 0.012]), materials: [gold])
+      barrel.position = [0, 0.001, 0.014]
+      holder.addChild(body)
+      holder.addChild(barrel)
+    }
+    root.addChild(holder)
+    weaponModel = holder
+    return root
+  }
+}

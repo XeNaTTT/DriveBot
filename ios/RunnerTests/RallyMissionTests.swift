@@ -514,4 +514,43 @@ final class RallyMissionTests: XCTestCase {
     let candidate = RallyMissionPlacement.analyzeRamp(samples: [rampSample], map: map, obstacles: [])
     XCTAssertNotNil(candidate)
   }
+
+  func test26SmallRoomReceivesFewerMissionOffersThanLargeRoom() {
+    let smallMap = makeMap(cellsX: -3...3, cellsZ: -3...3) // 49 cells (compact)
+    let largeMap = makeMap(cellsX: -8...8, cellsZ: -8...8) // 289 cells (large)
+    let buildings = sampleBuildings()
+    let smallProfile = makeProfile(map: smallMap, buildings: buildings)
+    let largeProfile = makeProfile(map: largeMap, buildings: buildings)
+
+    let (smallDirector, _, _, smallSuite) = makeDirector()
+    let (largeDirector, _, _, largeSuite) = makeDirector()
+    defer {
+      UserDefaults().removePersistentDomain(forName: smallSuite)
+      UserDefaults().removePersistentDomain(forName: largeSuite)
+    }
+
+    let smallOffers = smallDirector.refreshOffers(
+      profile: smallProfile,
+      map: smallMap,
+      playerPosition: .zero,
+      vehicleProfile: "compact",
+      trafficVehicles: [],
+      currentJumpRecord: 0.1,
+      playTime: 10,
+      force: true
+    )
+    let largeOffers = largeDirector.refreshOffers(
+      profile: largeProfile,
+      map: largeMap,
+      playerPosition: .zero,
+      vehicleProfile: "compact",
+      trafficVehicles: [],
+      currentJumpRecord: 0.1,
+      playTime: 10,
+      force: true
+    )
+    XCTAssertLessThanOrEqual(smallOffers.count, 1)
+    XCTAssertGreaterThanOrEqual(largeOffers.count, 2)
+    XCTAssertLessThanOrEqual(largeOffers.count, 3)
+  }
 }

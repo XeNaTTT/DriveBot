@@ -112,6 +112,8 @@ final class RallyTraffic {
   private let coordinator:RallySceneCoordinator
   init(coordinator: RallySceneCoordinator? = nil) { self.coordinator = coordinator ?? RallySceneCoordinator() }
   static let carLimit = 12
+  var activeCarLimit: Int = RallyTraffic.carLimit
+  private var effectiveCarLimit: Int { max(1, min(Self.carLimit, activeCarLimit)) }
   var cars: [StreetCar] = []
   var priorityLane: RallyPriorityLane?
   var emergencyLanes:[RallyPriorityLane]=[]
@@ -119,7 +121,7 @@ final class RallyTraffic {
   var pedestrian: SIMD3<Float>?
   private var bays: [SIMD3<Float>] = []
   private var floorStopCount = 0
-  var hasFloorStopCapacity: Bool { floorStopCount < 48 }
+  var hasFloorStopCapacity: Bool { floorStopCount < max(9, effectiveCarLimit * 4) }
   private var nextLocalPlan: TimeInterval = 0
   private var nextFloorPlan: TimeInterval = 0
   private var updateCursor = 0
@@ -155,7 +157,7 @@ final class RallyTraffic {
 
   func replaceDestroyed(at point: SIMD3<Float>, in parent: Entity, yaw: Float) -> Bool {
     guard replacements > 0, CACurrentMediaTime() >= replaceAfter,
-          !bays.isEmpty, cars.filter({ $0.model != nil }).count+reservedPolice < Self.carLimit else { return false }
+          !bays.isEmpty, cars.filter({ $0.model != nil }).count+reservedPolice < effectiveCarLimit else { return false }
     addCar(in:parent,local:parent.convert(position:point,from:nil),floorY:point.y,yaw:yaw)
     replacements -= 1
     replaceAfter = CACurrentMediaTime()+3
@@ -226,7 +228,7 @@ final class RallyTraffic {
     bays.append(point)
     floorStopCount += 1
     if floorStopCount.isMultiple(of: 3),
-       cars.filter({ $0.model != nil && simd_distance($0.position,point) < 0.45 }).count < 5 {
+       cars.filter({ $0.model != nil && simd_distance($0.position,point) < 0.45 }).count < max(1, min(5, effectiveCarLimit / 2)) {
       addCar(in:parent, local:parent.convert(position:point,from:nil), floorY:point.y, yaw:yaw)
     }
     return true
@@ -235,7 +237,7 @@ final class RallyTraffic {
   private func addCar(in parent: Entity, local: SIMD3<Float>, floorY: Float, yaw: Float) {
     guard RallyIsolation.enabled("traffic") else { return }
     let population = cars.filter { $0.model != nil }.count
-    guard population+reservedPolice < Self.carLimit else { return }
+    guard population+reservedPolice < effectiveCarLimit else { return }
     let model = StreetModel.allCases[population % StreetModel.allCases.count]
     let pose = Entity()
     pose.name = "diag.traffic"

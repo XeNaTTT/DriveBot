@@ -58,6 +58,8 @@ final class RallyWalker {
   private var phase: Float = 0
   private var boots: [Entity] = []
   private var gloves: [Entity] = []
+  private var playerPip: Entity?
+  private var markerTime: Float = 0
 
   private static let driverTemplate = loadTemplate("SunsetDriver")
   private static let streetTemplate = loadTemplate("StreetDriver")
@@ -124,6 +126,7 @@ final class RallyWalker {
     hips = Entity()
     root.addChild(hips)
     hips.position.y = 0.008
+    if !background { installPlayerMarker() }
     if installDriver(background ? Self.streetTemplate : Self.driverTemplate) { return }
     if let model = Self.pilotTemplate?.clone(recursive: true) {
       let bounds = model.visualBounds(relativeTo: model)
@@ -148,8 +151,8 @@ final class RallyWalker {
         return
       }
     }
-    let denim = SimpleMaterial(color: UIColor(white: 0.13, alpha: 1), isMetallic: false)
-    let jacket = SimpleMaterial(color: .systemTeal, isMetallic: false)
+    let denim = SimpleMaterial(color: background ? UIColor(white: 0.20, alpha: 1) : UIColor(white: 0.12, alpha: 1), isMetallic: false)
+    let jacket = SimpleMaterial(color: background ? UIColor(red: 0.42, green: 0.45, blue: 0.50, alpha: 1) : .systemMint, isMetallic: false)
     let skin = SimpleMaterial(color: UIColor(red: 0.60, green: 0.37, blue: 0.25, alpha: 1), isMetallic: false)
     func part(_ parent: Entity, _ size: SIMD3<Float>, _ center: SIMD3<Float>, _ material: SimpleMaterial) {
       let entity = ModelEntity(mesh: .generateBox(size: size, cornerRadius: min(size.x, min(size.y, size.z)) * 0.35),
@@ -158,9 +161,21 @@ final class RallyWalker {
       parent.addChild(entity)
     }
     part(hips, [0.0045,0.006,0.0027], [0,0.003,0], jacket)
+    if !background {
+      let stripe = ModelEntity(mesh: .generateBox(size: [0.0012, 0.0058, 0.0030]),
+                               materials: [UnlitMaterial(color: .systemPink)])
+      stripe.position = [0, 0.003, 0]
+      hips.addChild(stripe)
+    }
     let head = ModelEntity(mesh: .generateSphere(radius: 0.0017), materials: [skin])
     head.position.y = 0.008
     hips.addChild(head)
+    if !background {
+      let visor = ModelEntity(mesh: .generateBox(size: [0.0030, 0.0008, 0.0016]),
+                              materials: [UnlitMaterial(color: .systemYellow)])
+      visor.position = [0, 0.0082, 0.0012]
+      hips.addChild(visor)
+    }
     for side: Float in [-1, 1] {
       let leg = Entity()
       hips.addChild(leg)
@@ -175,6 +190,40 @@ final class RallyWalker {
       part(arm, [0.0012,0.002,0.0012], [0,-0.005,0], skin)
       arms.append(arm)
     }
+  }
+
+  private func installPlayerMarker() {
+    let marker = Entity()
+    marker.name = "player.marker"
+
+    let ring = Entity()
+    ring.name = "player.ring"
+    ring.position.y = 0.0006
+    let ringMat = UnlitMaterial(color: .systemMint)
+    for i in 0..<8 {
+      let angle = Float(i) * (.pi / 4)
+      let seg = ModelEntity(mesh: .generateBox(size: [0.0046, 0.0005, 0.0010]), materials: [ringMat])
+      seg.position = [sin(angle) * 0.0062, 0, cos(angle) * 0.0062]
+      seg.orientation = simd_quatf(angle: angle, axis: [0, 1, 0])
+      ring.addChild(seg)
+    }
+    marker.addChild(ring)
+
+    let pip = Entity()
+    pip.name = "player.pip"
+    pip.position.y = 0.0185
+    let outer = ModelEntity(mesh: .generateBox(size: [0.0028, 0.0028, 0.0028]),
+                            materials: [UnlitMaterial(color: .cyan)])
+    outer.orientation = simd_quatf(angle: .pi / 4, axis: [1, 1, 0])
+    let inner = ModelEntity(mesh: .generateBox(size: [0.0014, 0.0014, 0.0014]),
+                            materials: [UnlitMaterial(color: .white)])
+    inner.orientation = simd_quatf(angle: .pi / 4, axis: [1, 1, 0])
+    pip.addChild(outer)
+    pip.addChild(inner)
+    marker.addChild(pip)
+
+    root.addChild(marker)
+    playerPip = pip
   }
 
   func stop() {
@@ -225,6 +274,15 @@ final class RallyWalker {
       }
     }
     updateGrip()
+    if let pip = playerPip {
+      if UIAccessibility.isReduceMotionEnabled {
+        pip.position.y = 0.0185
+      } else {
+        markerTime += dt
+        pip.position.y = 0.0185 + 0.0010 * sin(markerTime * 4.2)
+        pip.orientation = simd_quatf(angle: markerTime * 1.6, axis: [0, 1, 0])
+      }
+    }
     if speed > 0 {
       let facing = simd_quatf(angle: atan2(velocity.x, velocity.z), axis: [0,1,0])
       root.setOrientation(simd_slerp(root.orientation(relativeTo: nil), facing, min(1, dt * 14)),

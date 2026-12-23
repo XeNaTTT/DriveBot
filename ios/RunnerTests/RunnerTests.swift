@@ -259,6 +259,60 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(RallyDistrict.remainingLots(near:[8,0,0],streets:rows+rows+rows),0)
   }
 
+  @MainActor func testRoomDensityScalesBuildingsTrafficAndMissionsWithFloorArea() {
+    let compact = RallyRoomDensity.forCells(30)
+    let small = RallyRoomDensity.forCells(90)
+    let medium = RallyRoomDensity.forCells(180)
+    let large = RallyRoomDensity.forCells(360)
+    XCTAssertEqual(compact.tier, .compact)
+    XCTAssertEqual(small.tier, .small)
+    XCTAssertEqual(medium.tier, .medium)
+    XCTAssertEqual(large.tier, .large)
+    XCTAssertLessThan(compact.localLotCap, small.localLotCap)
+    XCTAssertLessThan(small.localLotCap, medium.localLotCap)
+    XCTAssertLessThan(medium.localLotCap, large.localLotCap)
+    XCTAssertLessThan(compact.streetCarCap, small.streetCarCap)
+    XCTAssertLessThan(small.streetCarCap, medium.streetCarCap)
+    XCTAssertLessThan(medium.streetCarCap, large.streetCarCap)
+    XCTAssertLessThanOrEqual(compact.maxMissionOffers, 1)
+    XCTAssertEqual(small.maxMissionOffers, 1)
+    XCTAssertEqual(medium.maxMissionOffers, 2)
+    XCTAssertEqual(large.maxMissionOffers, 3)
+    XCTAssertEqual(RallyRoomDensity.forCells(8).maxMissionOffers, 0)
+    let rows = (0..<2).map { RallyNeighborhood(cell:RallyCell($0,0),floor:0,ordinal:$0,count:2) }
+    XCTAssertEqual(RallyDistrict.remainingLots(near:.zero,streets:rows,density:compact),0)
+    XCTAssertGreaterThan(RallyDistrict.remainingLots(near:.zero,streets:rows,density:large),0)
+  }
+
+  func testFloorMapEdgeCellsFindScanBoundaryAndExcludeInterior() throws {
+    var map = RallyFloorMap()
+    for z in -3...3 {
+      for x in -3...3 {
+        let cell = RallyCell(x, z)
+        map.observe(cell, floor: 0, time: 0.0)
+        map.observe(cell, floor: 0, time: 0.5)
+      }
+    }
+    XCTAssertFalse(map.isEdgeCell(RallyCell(0, 0)))
+    XCTAssertTrue(map.isEdgeCell(RallyCell(3, 0)))
+    XCTAssertTrue(map.isEdgeCell(RallyCell(-3, -3)))
+    let edges = map.edgeCells(floorY: 0)
+    XCTAssertEqual(edges.count, 24)
+    XCTAssertFalse(edges.contains { $0.cell == RallyCell(0, 0) })
+    let spot = try XCTUnwrap(map.scanEdgePosition(near: .zero, floorY: 0) { $0.x >= 0 })
+    XCTAssertTrue(map.isEdgeCell(spot.cell))
+    XCTAssertGreaterThanOrEqual(spot.point.x, 0)
+  }
+
+  @MainActor func testPlayerWalkerHasDistinctVisualMarkerUnlikeNPC() {
+    let player = RallyWalker(background: false)
+    let npc = RallyWalker(background: true)
+    XCTAssertNotNil(player.root.findEntity(named: "player.marker"))
+    XCTAssertNotNil(player.root.findEntity(named: "player.ring"))
+    XCTAssertNotNil(player.root.findEntity(named: "player.pip"))
+    XCTAssertNil(npc.root.findEntity(named: "player.marker"))
+  }
+
   func testVehicleAccessAroundBodyAndSirenClearance() throws {
     let half = SIMD3<Float>(0.013,0.012,0.025)
     for p:SIMD3<Float> in [[0.03,0,0],[-0.03,0,0],[0,0,0.041],[0,0,-0.041],[0.022,0,0.033]] {
@@ -276,6 +330,8 @@ class RunnerTests: XCTestCase {
 
   @MainActor func testShopUnlocksPreserveFreeWeaponsAndWheelSelection() throws {
     var bag = RallyInventory.starter()
+    XCTAssertEqual(bag.held,.sword)
+    XCTAssertEqual(bag.weapons,[.sword])
     XCTAssertFalse(bag.purchase(.motorcycle))
     bag.toggleSiren()
     XCTAssertFalse(bag.sirenActive)
@@ -286,6 +342,10 @@ class RunnerTests: XCTestCase {
     bag.toggleSiren()
     XCTAssertFalse(bag.sirenActive)
     XCTAssertTrue(bag.purchase(.motorcycle))
+    XCTAssertEqual(bag.cash,0)
+    XCTAssertEqual(bag.held,.sword)
+    XCTAssertEqual(bag.weapons,[.sword])
+    XCTAssertTrue(bag.pick(.blaster))
     XCTAssertEqual(bag.cash,0)
     XCTAssertEqual(bag.held,.blaster)
     XCTAssertEqual(bag.weapons,[.sword,.blaster])
@@ -328,8 +388,8 @@ class RunnerTests: XCTestCase {
 
   func testStarterWalletAndOneTimePurchase() {
     var bag = RallyGameWorld().inventory
-    XCTAssertEqual(bag.weapons,[.sword,.blaster])
-    XCTAssertEqual(bag.held,.blaster)
+    XCTAssertEqual(bag.weapons,[.sword])
+    XCTAssertEqual(bag.held,.sword)
     for _ in 0..<5 { bag.collectBill() }
     XCTAssertFalse(bag.purchase(.rocket))
     XCTAssertEqual(bag.cash,250)

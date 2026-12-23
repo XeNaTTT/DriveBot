@@ -97,6 +97,91 @@ struct RallyCell: Hashable {
   var seed: UInt32 { UInt32(truncatingIfNeeded: x &* 73856093 ^ z &* 19349663) }
 }
 
+struct RallyRoomDensity: Equatable, Sendable {
+  enum Tier: String, Equatable, Sendable {
+    case compact, small, medium, large
+  }
+
+  let tier: Tier
+  let stableCells: Int
+  let areaSqM: Float
+  let localLotCap: Int
+  let totalLotCap: Int
+  let minBlockLots: Int
+  let maxBlockLots: Int
+  let streetCarCap: Int
+  let pedestrianCap: Int
+  let maxMissionOffers: Int
+  let minOfferSpacing: Float
+
+  static func forCells(_ stableCells: Int) -> RallyRoomDensity {
+    let cells = max(0, stableCells)
+    let area = Float(cells) * 0.0064
+    if cells < 65 {
+      let local = min(6, max(2, cells / 10))
+      return RallyRoomDensity(
+        tier: .compact,
+        stableCells: cells,
+        areaSqM: area,
+        localLotCap: local,
+        totalLotCap: min(12, local * 2),
+        minBlockLots: 2,
+        maxBlockLots: 3,
+        streetCarCap: 2,
+        pedestrianCap: 1,
+        maxMissionOffers: cells >= 12 ? 1 : 0,
+        minOfferSpacing: 0.18
+      )
+    }
+    if cells < 140 {
+      let local = min(12, max(6, cells / 10))
+      return RallyRoomDensity(
+        tier: .small,
+        stableCells: cells,
+        areaSqM: area,
+        localLotCap: local,
+        totalLotCap: min(24, local * 2),
+        minBlockLots: 2,
+        maxBlockLots: 4,
+        streetCarCap: 4,
+        pedestrianCap: 2,
+        maxMissionOffers: 1,
+        minOfferSpacing: 0.22
+      )
+    }
+    if cells < 240 {
+      let local = min(22, max(12, cells / 10))
+      return RallyRoomDensity(
+        tier: .medium,
+        stableCells: cells,
+        areaSqM: area,
+        localLotCap: local,
+        totalLotCap: min(54, local * 2 + 6),
+        minBlockLots: 3,
+        maxBlockLots: 5,
+        streetCarCap: 7,
+        pedestrianCap: 4,
+        maxMissionOffers: 2,
+        minOfferSpacing: 0.26
+      )
+    }
+    let local = min(36, max(24, cells / 10))
+    return RallyRoomDensity(
+      tier: .large,
+      stableCells: cells,
+      areaSqM: area,
+      localLotCap: local,
+      totalLotCap: min(108, max(54, cells / 4)),
+      minBlockLots: 3,
+      maxBlockLots: 7,
+      streetCarCap: min(12, max(9, cells / 30)),
+      pedestrianCap: 6,
+      maxMissionOffers: 3,
+      minOfferSpacing: 0.30
+    )
+  }
+}
+
 struct RallyFloorMap {
   private struct Sample { var y: Float; var hits: Int; var time: Double }
   private var samples: [RallyCell: Sample] = [:]
@@ -127,6 +212,57 @@ struct RallyFloorMap {
       }
     }
     return true
+  }
+
+  func isEdgeCell(_ cell: RallyCell) -> Bool {
+    guard floor(cell) != nil else { return false }
+    let neighbors = [cell.offset(1,0), cell.offset(-1,0), cell.offset(0,1), cell.offset(0,-1)]
+    let mappedCount = neighbors.reduce(0) { $0 + (floor($1) != nil ? 1 : 0) }
+    return mappedCount > 0 && mappedCount < 4
+  }
+
+  func edgeCells(floorY: Float, maxDeltaY: Float = 0.055) -> [(cell: RallyCell, point: SIMD3<Float>)] {
+    guard floorY.isFinite, maxDeltaY.isFinite, maxDeltaY >= 0 else { return [] }
+    return samples.compactMap { cell, sample in
+      guard sample.hits >= 2, abs(sample.y - floorY) < maxDeltaY, isEdgeCell(cell) else { return nil }
+      return (cell, cell.point(sample.y))
+    }.sorted { lhs, rhs in
+      if lhs.cell.x != rhs.cell.x { return lhs.cell.x < rhs.cell.x }
+      return lhs.cell.z < rhs.cell.z
+    }
+  }
+
+  func scanEdgePosition(
+    near origin: SIMD3<Float>,
+    floorY: Float,
+    minDistance: Float = 0.16,
+    maxDistance: Float = 1.15,
+    permits: (SIMD3<Float>) -> Bool = { _ in true }
+  ) -> (cell: RallyCell, point: SIMD3<Float>)? {
+    guard [origin.x, origin.y, origin.z, floorY].allSatisfy(\.isFinite) else { return nil }
+    let candidates = edgeCells(floorY: floorY).filter { permits($0.point) }
+    guard !candidates.isEmpty else { return nil }
+    func distance(_ p: SIMD3<Float>) -> Float { hypot(p.x - origin.x, p.z - origin.z) }
+    func farthest(in list: [(cell: RallyCell, point: SIMD3<Float>)]) -> (cell: RallyCell, point: SIMD3<Float>)? {
+      list.max { lhs, rhs in
+        let ld = distance(lhs.point)
+        let rd = distance(rhs.point)
+        if abs(ld - rd) > 0.0001 { return ld < rd }
+        if lhs.cell.x != rhs.cell.x { return lhs.cell.x > rhs.cell.x }
+        return lhs.cell.z > rhs.cell.z
+      }
+    }
+    let outer = candidates.filter {
+      let d = distance($0.point)
+      return d >= minDistance && d <= maxDistance
+    }
+    if let best = farthest(in: outer) { return best }
+    let fallback = candidates.filter {
+      let d = distance($0.point)
+      return d >= 0.09 && d <= maxDistance
+    }
+    if let best = farthest(in: fallback) { return best }
+    return farthest(in: candidates)
   }
 
   // Search supported cells, then check the space between their centers.
@@ -186,7 +322,7 @@ struct RallyNeighborhood {
     let origin = cell.point(floor)
     center = origin
     kind = ordinal % Self.names.count
-    let n = min(7,max(3,count))
+    let n = min(7,max(2,count))
     let bend: Float = ordinal % 3 == 1 ? (cell.seed & 1 == 0 ? 0.11 : -0.11) : 0
     var positions: [SIMD3<Float>] = [], headings: [Float] = []
     for i in 0..<n {

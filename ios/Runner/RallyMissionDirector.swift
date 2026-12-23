@@ -140,7 +140,20 @@ final class RallyMissionDirector {
     guard !hasActiveMission else { return [] }
     guard force || playTime - lastOfferGenerationTime >= config.maxOfferGenerationCooldown else { return [] }
     lastOfferGenerationTime = playTime
-    guard offers.count < config.maxWorldOffers else { return [] }
+    let maxOffers = min(config.maxWorldOffers, RallyRoomDensity.forCells(profile.confirmedCells).maxMissionOffers)
+    if offers.count > maxOffers {
+      let previewID = previewedOffer?.id
+      while offers.count > maxOffers {
+        let removable = offers.indices.filter { maxOffers == 0 || offers[$0].id != previewID }
+        guard let dropIndex = removable.max(by: { lhs, rhs in
+          simd_distance_squared(offers[lhs].markerPosition, playerPosition) <
+            simd_distance_squared(offers[rhs].markerPosition, playerPosition)
+        }) else { break }
+        if offers[dropIndex].id == previewID { previewedOffer = nil }
+        offers.remove(at: dropIndex)
+      }
+    }
+    guard offers.count < maxOffers else { return [] }
 
     let created = generator.generateOffers(
       profile: profile,
