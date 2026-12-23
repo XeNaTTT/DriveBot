@@ -34,3 +34,13 @@
   - `experimental/godot/project/scripts/vehicle_profiles.gd`
   - `experimental/godot/assets/README.md` & `experimental/godot/scripts/prepare_godot_assets.py`
 - **Nächster Schritt:** Abschnitt 4 – Spielbarer AR-Wohnmobil-Prototyp, Aussteigen/Einsteigen & Performance-HUD.
+
+## Abschnitt 4 – Spielbarer AR-Wohnmobil-Prototyp, Walker-Modus & Performance-HUD
+- **Status:** abgeschlossen
+- **Dateien:**
+  - `experimental/godot/project/scripts/ar_world_sync.gd`: Gepoolte `StaticBody3D`-Bodenplatten (max. 48).
+  - `experimental/godot/project/scripts/caravan_controller.gd`: `VehicleBody3D` mit 4 `VehicleWheel3D`, Gas/Bremse/Rückwärts, Neigungslenkung, Kollisionen, Flugzeit, In-Place-Reset.
+  - `experimental/godot/project/scripts/pilot_walker.gd`: `CharacterBody3D`-Pilot für Aussteigen/Wiedereinsteigen.
+  - `experimental/godot/project/scripts/performance_diagnostics.gd`: FPS, Framezeiten (mean/p95/max), statischer Speicher, Bodies, Objekte, Unterbrechungen, Init-Dauer, JSON-Export.
+  - `experimental/godot/project/scripts/main_ar_controller.gd` & `scenes/{caravan,pilot_walker,main_ar}.tscn`: `CameraLayer (layer=-1)` hinter 3D/HUD (`layer=1`), korrekter Signal-Pfad `HUD/SafeModePanel/VBox/RestoreClassicButton`.
+- **Nächster Schritt:** Abschnitt 5 – Manueller Codemagic-Workflow (`ios-godot-experimental`) & Isolationsprüfskripte.
