@@ -29,7 +29,8 @@ void main() {
         isFalse,
       );
       expect(economy.balance, 3000);
-      expect(economy.config.stuntReward(4321), economy.config.stuntComboCap);
+      expect(economy.config.stuntReward(4321), 432);
+      expect(economy.config.stuntReward(14321), economy.config.stuntComboCap);
     });
 
     test('purchases cannot create negative balances', () {

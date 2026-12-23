@@ -48,7 +48,8 @@ int main(void) {
   CHECK(w.stop>1 && w.phase==RRPursuit);
   rrPursue(&w,.067,true,true,p,p,1,false,.18);
   CHECK(w.stop==0 && w.points==150);
-  for(int i=0;i<46;i++) rrPursue(&w,.067,true,true,p,p,1,false,.01);
+  for(int i=0;i<46;i++) rrPursue(&w,.067,true,true,p,p,0,true,.04);
+  CHECK(w.phase==RRBusted && w.points==0 && w.walking);
   CHECK(w.phase==RRBusted && w.points==0);
   CHECK(!rrFlightRoom(.12,false,true) && !rrFlightRoom(.4,true,true));
   CHECK(rrFlightRoom(.4,false,true) && !rrFlightRoom(.4,false,false));

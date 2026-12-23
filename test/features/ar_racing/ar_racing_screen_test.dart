@@ -2,8 +2,13 @@ import 'package:driveassistant_ar/features/ar_racing/presentation/ar_racing_scre
 import 'package:driveassistant_ar/shared/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('garage opens the RALLY CUSTOMS workshop', (tester) async {
     await tester.pumpWidget(
       MaterialApp(theme: buildAppTheme(), home: const ArRacingScreen()),

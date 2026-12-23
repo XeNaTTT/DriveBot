@@ -10,7 +10,7 @@ enum StreetModel: String, CaseIterable {
   }
   var length: Float { self == .pickup ? 0.043 : self == .sedan ? 0.039 : 0.035 }
   var topSpeed: Float { DBJoltWorld.normalSpeed(for:rawValue) }
-  var cruise: Float { self == .pickup ? 0.032 : self == .sedan ? 0.039 : 0.048 }
+  var cruise: Float { self == .pickup ? 0.016 : self == .sedan ? 0.0195 : 0.024 }
   var half: SIMD3<Float> { [length * 0.24,0.008,length / 2] }
 }
 
