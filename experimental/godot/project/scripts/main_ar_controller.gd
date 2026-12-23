@@ -32,8 +32,17 @@ func _ready() -> void:
 		_ar_plugin.call("start_session", true)
 		_status_label.text = "Boden scannen und tippen zum Platzieren"
 	else:
-		# Desktop/editor preview without ARKit hardware
-		_status_label.text = "ARKit nicht verfügbar – Vorschau ohne Kamera"
+		# Standard Godot 4.6 iOS export path: live rear camera + tilt steering + tabletop ground plane
+		_backdrop.start_live_camera()
+		_camera.position = Vector3(0.0, 0.36, 0.56)
+		_camera.look_at(Vector3(0.0, 0.02, 0.0), Vector3.UP)
+		_world_sync.sync_planes([{
+			"identifier": "tabletop_ground_default",
+			"center": Vector3.ZERO,
+			"extent": Vector2(2.6, 2.6),
+			"transform": Transform3D.IDENTITY,
+		}])
+		_status_label.text = "Live-Kamera aktiv – Tippen zum Platzieren"
 
 	PerfDiagnostics.mark_boot_complete()
 
@@ -57,6 +66,20 @@ func _process(delta: float) -> void:
 		if bool(motion.get("available", false)):
 			_caravan.tilt_steer = float(motion.get("tilt_steer", 0.0))
 		PerfDiagnostics.tracking_interruptions = int(_ar_plugin.call("tracking_interruptions"))
+	else:
+		if _backdrop.has_live_feed:
+			SafeModeGuard.report_camera_frame()
+			SafeModeGuard.report_tracking_normal(true)
+		var g := Input.get_gravity()
+		var target_steer := 0.0
+		if g.length() > 0.5:
+			var raw := clampf(g.y / 4.2, -1.0, 1.0)
+			if absf(raw) > 0.06:
+				target_steer = raw
+		var key_axis := Input.get_axis("ui_right", "ui_left")
+		if absf(key_axis) > 0.01:
+			target_steer = key_axis
+		_caravan.tilt_steer = lerpf(_caravan.tilt_steer, target_steer, clampf(delta * 8.0, 0.0, 1.0))
 
 	PerfDiagnostics.physics_body_count = _world_sync.get_active_plane_count() + (1 if _placed else 0) + (1 if _on_foot else 0)
 	PerfDiagnostics.visible_object_count = get_child_count() + _world_sync.get_active_plane_count()
@@ -68,12 +91,31 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _placed:
 		return
+	var tapped := false
+	var tap_pos := Vector2.ZERO
 	if event is InputEventScreenTouch and event.pressed:
-		if _ar_plugin != null:
-			var hit: Dictionary = _ar_plugin.call("raycast_floor", event.position.x, event.position.y)
-			if bool(hit.get("hit", false)):
-				var pos: Vector3 = hit["position"]
-				_place_caravan(pos)
+		tapped = true
+		tap_pos = event.position
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		tapped = true
+		tap_pos = event.position
+	if not tapped:
+		return
+	if _ar_plugin != null:
+		var hit: Dictionary = _ar_plugin.call("raycast_floor", tap_pos.x, tap_pos.y)
+		if bool(hit.get("hit", false)):
+			var pos: Vector3 = hit["position"]
+			_place_caravan(pos)
+	else:
+		var ray_origin := _camera.project_ray_origin(tap_pos)
+		var ray_dir := _camera.project_ray_normal(tap_pos)
+		var ground := Plane(Vector3.UP, 0.0)
+		var hit_obj = ground.intersects_ray(ray_origin, ray_dir)
+		if hit_obj is Vector3:
+			var hit_pos: Vector3 = hit_obj
+			hit_pos.x = clampf(hit_pos.x, -0.85, 0.85)
+			hit_pos.z = clampf(hit_pos.z, -0.85, 0.85)
+			_place_caravan(hit_pos)
 
 func _place_caravan(pos: Vector3) -> void:
 	_placed = true

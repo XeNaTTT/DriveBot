@@ -59,4 +59,13 @@
   - `docs/godot-rollback.md` (A–D + vollständige Dateiliste)
   - `docs/godot-performance-benchmark.md` (vergleichbare Metriken & 15-Minuten-iPhone-Protokoll)
 - **Statische Verifikation:** `node experimental/godot/scripts/verify_godot_experiment.js` (siehe Abschlussbericht).
-- **Offen (macOS/Xcode/Godot-CLI/iPhone erforderlich):** Godot-4.6-iOS-Export, `GodotARKitBridge.xcframework`-Kompilierung, Xcode-Archivbuild, reales ARKit-/Metal-Kamerabild, 15-Minuten-Gerätebenchmark, `verify_classic_bundle_isolation.sh` gegen echtes `Runner.app`.
+
+## Abschnitt 7 – Codemagic TestFlight-Pipeline (`de.driveassistant.ar.godot`)
+- **Status:** abgeschlossen (bereit für manuellen Codemagic-Lauf nach `git push`)
+- **Änderungen:**
+  - `codemagic.yaml`: Workflow `ios-godot-experimental` auf manuellen TestFlight-Build für die separate App `de.driveassistant.ar.godot` erweitert (automatischer Download & Cache von Godot `4.6-stable` CLI + iOS-Export-Templates, `icon.png`-Kopie, `ITSAppUsesNonExemptEncryption=false`, `xcode-project use-profiles` + `build-ipa`, `submit_to_testflight: true`, `submit_to_app_store: false`, weiterhin kein `triggering:`).
+  - `experimental/godot/project/scripts/ar_camera_backdrop.gd`: Echter Live-Kamerafeed über Godots eingebautes `CameraServer`/`CameraFeed`/`CameraTexture` (YCbCr, Rückkamera) als Fallback ohne C++-ARKit-Plugin.
+  - `experimental/godot/project/scripts/main_ar_controller.gd`: Startet Live-Kamera, setzt stabile Tabletop-Perspektive + `2,6 m × 2,6 m`-Bodenplatte, liest reale Neigungslenkung über `Input.get_gravity()` und erlaubt Platzieren per Tipp/Klick.
+  - `experimental/godot/project/export_presets.cfg` & `project.godot`: Team-ID `QLQ959FUNR`, `app-store`-Export, `plugins/GodotARKitBridge=false` für saubere Verlinkung mit den offiziellen Godot-4.6-Templates, App-Icon-Referenzen.
+  - `experimental/godot/scripts/verify_godot_experiment.js`: Isolationsprüfung schützt jetzt explizit vor Classic-Bundle-ID (`de.driveassistant.ar`), Classic-Apple-ID (`6772303578`) und `submit_to_app_store: true`.
+- **Offen (Codemagic/iPhone):** Manueller TestFlight-Build auf Codemagic, Ersttest des Live-Kamerafeeds, der Neigungslenkung und der Performance auf dem iPhone.

@@ -5,6 +5,7 @@ config_version=5
 
 config/name="Room Rallye Godot Exp"
 config/version="0.1.0-exp"
+config/icon="res://icon.png"
 run/main_scene="res://scenes/main_ar.tscn"
 config/features=PackedStringArray("4.6", "Mobile")
 config/quit_on_go_back=false

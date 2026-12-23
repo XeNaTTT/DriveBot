@@ -45,7 +45,9 @@ check(cm.includes("full-gameplay-regression:"), "Missing full-gameplay-regressio
 check(cm.includes("ios-godot-experimental:"), "Missing ios-godot-experimental workflow");
 const godotSection = cm.split("ios-godot-experimental:")[1] || "";
 check(!/^\s*triggering:/m.test(godotSection), "ios-godot-experimental must NOT have triggering:");
-check(!/^\s*publishing:/m.test(godotSection), "ios-godot-experimental must NOT have publishing:");
+check(!/de\.driveassistant\.ar(?!\.godot)/.test(godotSection), "ios-godot-experimental must NOT reference Classic bundle ID de.driveassistant.ar");
+check(!godotSection.includes("6772303578"), "ios-godot-experimental must NOT reference Classic App Store Apple ID");
+check(godotSection.includes("submit_to_app_store: false"), "ios-godot-experimental must NOT submit to App Store");
 check(godotSection.includes('ENABLE_GODOT: "true"'), "Missing ENABLE_GODOT true var");
 check(godotSection.includes("de.driveassistant.ar.godot"), "Missing isolated GODOT_BUNDLE_ID");
 check(godotSection.includes("TARGETED_DEVICE_FAMILY=1"), "Missing iPhone-only TARGETED_DEVICE_FAMILY=1");
