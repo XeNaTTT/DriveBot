@@ -3,6 +3,9 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  #if ENABLE_GODOT
+  private let worlds = GameEngineCoordinator()
+  #endif
   private var lifecycleObservers: [NSObjectProtocol] = []
   deinit { for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) } }
 
@@ -46,6 +49,9 @@ import UIKit
     guard let registrar = registry.registrar(forPlugin: "DriveBotArKitView") else {
       return
     }
+    #if ENABLE_GODOT
+    worlds.connect(registrar.messenger())
+    #endif
     RallyDiagnostics.shared.connect(registrar.messenger())
     registrar.register(
       ArKitViewFactory(messenger: registrar.messenger()),

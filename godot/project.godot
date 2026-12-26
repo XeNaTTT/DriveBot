@@ -1,0 +1,26 @@
+config_version=5
+[application]
+config/icon="res://data/icon.png"
+boot_splash/fullsize=true
+config/name="Room Rallye Digital"
+run/main_scene="res://DigitalWorldPrototype.tscn"
+config/features=PackedStringArray("4.6", "Mobile")
+run/max_fps=60
+[display]
+window/size/viewport_width=960
+window/size/viewport_height=450
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+[physics]
+common/physics_ticks_per_second=60
+3d/physics_engine="GodotPhysics3D"
+[input_devices]
+sensors/enable_gravity=true
+sensors/enable_accelerometer=true
+[rendering]
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+rendering_device/driver.ios="metal"
+lights_and_shadows/directional_shadow/size=2048
+textures/vram_compression/import_etc2_astc=true

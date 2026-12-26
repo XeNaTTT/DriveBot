@@ -1,0 +1,6 @@
+# Two Worlds · nächste Abnahme
+
+1. Kontrolllauf mit nur dem experimentellen Flutter-Host. Fehlende Digital-App muss in der Garage bleiben. Dann beide Ad-Hoc-Apps installieren, Wechsel starten und Digital beim Start beenden. Die AR-App muss ohne Wiederholung erreichbar sein.
+2. Auf einem registrierten iPhone 15 Minuten Gas, Gegenlenken, Rückwärtsfahrt, Rampe, Drift, NOS, Hindernis und Reset prüfen. Beide Querformate, Neigung, Sperren, Entsperren und Rückkehr nach Hintergrund testen.
+3. Zwanzig Wechsel über Garage und App-Umschalter durchführen. Vor dem Wechsel AR beenden. Kameraindikator, Render-Loops, Speicherplateaus je Prozess, FPS, thermische Stufe und Ladezeiten mit Instruments, Metal System Trace und Xcode vergleichen. Keinen Zuwachs aus Desktopmessungen ableiten. Die letzten sechs Minuten auf thermisch bedingte Einbrüche prüfen.
+4. Erst nach dieser Abnahme Phase 3 beginnen. Signierte App-Group oder validierte lokale Dateiübergabe mit Rückkanal und Versionsprüfung, Zustandsquittung, Transformation der lokalen Koordinaten, begrenzte Scan-Kacheln und vorab erzeugte Navigation evaluieren. Keine Rohpuffer von ARKit übergeben. Live-Portale und vollständige Scanverarbeitung bleiben spätere Arbeit.

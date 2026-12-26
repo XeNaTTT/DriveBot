@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 
 import '../application/motion_steering_service.dart';
 import 'caravan_palette.dart';
+import '../../game_engine/domain/world.dart';
+import '../../game_engine/application/engine_switch.dart';
+import '../../game_engine/presentation/world_settings.dart';
 import '../../garage/presentation/rally_garage_workshop.dart';
 
 typedef ArRaceBackgroundBuilder = Widget Function(BuildContext context);
@@ -28,12 +31,54 @@ class ArRacingScreen extends StatefulWidget {
   State<ArRacingScreen> createState() => _ArRacingScreenState();
 }
 
-class _ArRacingScreenState extends State<ArRacingScreen> {
+class _ArRacingScreenState extends State<ArRacingScreen>
+    with WidgetsBindingObserver {
+  late final _worlds = EngineSwitch(IosWorldLauncher());
+  bool _launching = false;
+  Future<void> _restore() async {
+    final id = await _worlds.restore();
+    if (!mounted || id == null || _racing) return;
+    final index = caravanModels.indexWhere((m) => m.id == id);
+    if (index >= 0) setState(() => _selected = index);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (godotEnabled && state == AppLifecycleState.resumed) _restore();
+  }
+
+  Future<void> _choose() async {
+    if (_launching || _racing) return;
+    final world = await chooseWorld(context);
+    if (!mounted || world == null || _racing) return;
+    if (world == GameWorld.ar) {
+      _startRace();
+      return;
+    }
+    setState(() => _launching = true);
+    final target = await _worlds.launch(caravanModels[_selected].id);
+    if (!mounted) return;
+    setState(() => _launching = false);
+    if (target == GameWorld.ar) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Digital World nicht verfügbar. AR World bleibt aktiv.',
+          ),
+        ),
+      );
+    }
+  }
+
   int _selected = 0;
   bool _racing = false;
   @override
   void initState() {
     super.initState();
+    if (godotEnabled) {
+      WidgetsBinding.instance.addObserver(this);
+      _restore();
+    }
     SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
@@ -46,6 +91,7 @@ class _ArRacingScreenState extends State<ArRacingScreen> {
 
   @override
   void dispose() {
+    if (godotEnabled) WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
       DeviceOrientation.landscapeLeft,
@@ -66,11 +112,15 @@ class _ArRacingScreenState extends State<ArRacingScreen> {
               backgroundBuilder: widget.backgroundBuilder,
               onMissionReward: widget.onMissionReward,
             )
-          : _GarageView(
-              selected: _selected,
-              onSelect: (value) => setState(() => _selected = value),
-              onStart: _startRace,
-              accountEntryPoint: widget.accountEntryPoint,
+          : AbsorbPointer(
+              absorbing: _launching,
+              child: _GarageView(
+                onWorld: _choose,
+                selected: _selected,
+                onSelect: (value) => setState(() => _selected = value),
+                onStart: _startRace,
+                accountEntryPoint: widget.accountEntryPoint,
+              ),
             ),
     ),
   );
@@ -81,11 +131,13 @@ class _GarageView extends StatefulWidget {
     required this.selected,
     required this.onSelect,
     required this.onStart,
+    required this.onWorld,
     this.accountEntryPoint,
   });
   final int selected;
   final ValueChanged<int> onSelect;
   final VoidCallback onStart;
+  final VoidCallback onWorld;
   final Widget? accountEntryPoint;
   @override
   State<_GarageView> createState() => _GarageViewState();
@@ -218,6 +270,21 @@ class _GarageViewState extends State<_GarageView> {
                       ),
                     ),
                   ),
+                  if (godotEnabled)
+                    Align(
+                      alignment: Alignment.topCenter,
+                      child: FilledButton.icon(
+                        key: const Key('world-settings'),
+                        onPressed: widget.onWorld,
+                        icon: const Icon(Icons.settings),
+                        label: const Text('SPIELWELT'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xff21162e),
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white, width: 2),
+                        ),
+                      ),
+                    ),
                   if (widget.accountEntryPoint != null)
                     Align(
                       alignment: Alignment.topRight,
