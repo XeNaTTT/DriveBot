@@ -304,9 +304,9 @@ final class RallyRiflePickup {
       return true
     }
 
-    if let stage, let floorY, map.stableCount >= 12,
-       entity == nil || time >= nextPlacementCheck {
+    if let stage, let floorY, time >= nextPlacementCheck {
       nextPlacementCheck = time + 0.65
+      guard entity != nil || map.stableCount >= 12 else { return false }
       let needsRelocate: Bool
       if entity == nil || placedCell == nil {
         needsRelocate = true

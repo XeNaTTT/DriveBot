@@ -276,6 +276,31 @@ struct RallyFloorMap {
     return true
   }
 
+  // Only count the connected patch around the current room, never the whole session.
+  func localFloor(near center: RallyCell, height: Float, radius: Int = 10,
+                  passable: (SIMD3<Float>) -> Bool = { _ in true }) -> Set<RallyCell> {
+    guard height.isFinite else { return [] }
+    let seeds = [center, center.offset(1,0), center.offset(-1,0), center.offset(0,1), center.offset(0,-1)]
+    guard let seed = seeds.first(where: { cell in
+      floor(cell).map { abs($0 - height) < 0.055 } ?? false
+    }) else { return [] }
+    var seen: Set<RallyCell> = [seed]
+    var queue = [seed], head = 0
+    while head < queue.count {
+      let a = queue[head]
+      head += 1
+      guard let y = floor(a) else { continue }
+      for b in [a.offset(1,0), a.offset(-1,0), a.offset(0,1), a.offset(0,-1)] {
+        guard abs(b.x-center.x) <= radius, abs(b.z-center.z) <= radius,
+              !seen.contains(b), let h = floor(b), abs(h-y) < 0.022,
+              abs(h-height) < 0.055, passable(b.point(h)) else { continue }
+        seen.insert(b)
+        queue.append(b)
+      }
+    }
+    return seen
+  }
+
   func isEdgeCell(_ cell: RallyCell) -> Bool {
     guard floor(cell) != nil else { return false }
     let neighbors = [cell.offset(1,0), cell.offset(-1,0), cell.offset(0,1), cell.offset(0,-1)]
@@ -302,7 +327,14 @@ struct RallyFloorMap {
     permits: (SIMD3<Float>) -> Bool = { _ in true }
   ) -> (cell: RallyCell, point: SIMD3<Float>)? {
     guard [origin.x, origin.y, origin.z, floorY].allSatisfy(\.isFinite) else { return nil }
-    let candidates = edgeCells(floorY: floorY).filter { permits($0.point) }
+    guard abs(origin.x) < 1000, abs(origin.z) < 1000 else { return nil }
+    let nearby = localFloor(near: RallyCell(origin), height: floorY, radius: 15, passable: permits)
+    let candidates = nearby.compactMap { cell -> (cell: RallyCell, point: SIMD3<Float>)? in
+      guard isEdgeCell(cell), let y = floor(cell) else { return nil }
+      let p = cell.point(y)
+      guard permits(p) else { return nil }
+      return (cell, p)
+    }
     guard !candidates.isEmpty else { return nil }
     func distance(_ p: SIMD3<Float>) -> Float { hypot(p.x - origin.x, p.z - origin.z) }
     func farthest(in list: [(cell: RallyCell, point: SIMD3<Float>)]) -> (cell: RallyCell, point: SIMD3<Float>)? {
@@ -324,7 +356,7 @@ struct RallyFloorMap {
       return d >= 0.09 && d <= maxDistance
     }
     if let best = farthest(in: fallback) { return best }
-    return farthest(in: candidates)
+    return nil
   }
 
   // Search supported cells, then check the space between their centers.

@@ -100,6 +100,7 @@ final class RallyDistrict {
     floorTrafficCursor = 0
     nextTrafficSample = 0
     map = RallyFloorMap()
+    roomDensity = .forCells(0)
     RallyLog.record("Viertel entfernt: \(neighborhoods.count)")
     neighborhoods.removeAll()
     visited.removeAll()
@@ -472,14 +473,18 @@ final class RallyDistrict {
   }
 
   var raceReservation: ((SIMD3<Float>)->Bool)?
-  var roomDensity: RallyRoomDensity { RallyRoomDensity.forCells(map.stableCount) }
-  static func remainingLots(near focus: SIMD3<Float>, streets: [RallyNeighborhood], density: RallyRoomDensity? = nil) -> Int {
+  private(set) var roomDensity: RallyRoomDensity = .forCells(0)
+  static func remainingLots(near focus: SIMD3<Float>, streets: [RallyNeighborhood], density: RallyRoomDensity? = nil,
+                            connected: Set<RallyCell>? = nil) -> Int {
     let localCap = density?.localLotCap ?? 36
-    let totalCap = density?.totalLotCap ?? 108
+    // Keep explored addresses in other rooms without charging them to the new room.
+    let totalCap = connected == nil ? (density?.totalLotCap ?? 108) : 36
     var total = 0, local = 0
     for street in streets {
       total += street.lots.count
-      for p in street.lots where hypot(p.x-focus.x,p.z-focus.z) < 1.5 { local += 1 }
+      for p in street.lots {
+        if connected?.contains(RallyCell(p)) ?? (hypot(p.x-focus.x,p.z-focus.z) < 1.5) { local += 1 }
+      }
     }
     return max(0,min(localCap-local,totalCap-total))
   }
@@ -532,6 +537,8 @@ final class RallyDistrict {
     }
     guard time-lastAttempt >= 0.42 else { return }
     lastAttempt = time
+    let connected = map.localFloor(near: center, height: sampleY)
+    roomDensity = .forCells(connected.count)
     let occupied = fleet.cars.map { $0.position } + traffic.map { $0.entity.position(relativeTo:nil) }
     func available(_ p: SIMD3<Float>) -> Bool {
       raceReservation?(p) != true && Self.clearSite(p,player:player,car:car,occupied:occupied)
@@ -560,7 +567,7 @@ final class RallyDistrict {
     let density = roomDensity
     fleet.activeCarLimit = density.streetCarCap
     guard !freezeCityGrowth else { return }
-    let remaining = Self.remainingLots(near:focus,streets:neighborhoods,density:density)
+    let remaining = Self.remainingLots(near: focus, streets: neighborhoods, density: density, connected: connected)
     guard remaining >= density.minBlockLots else { return }
     candidateCount = 0
     rejection = "Freie Straßenfront wird gesucht"
@@ -570,7 +577,7 @@ final class RallyDistrict {
       let offset = Self.offsets[planCursor]
       planCursor = (planCursor + 1) % Self.offsets.count
       let cell = origin.offset(offset.x,offset.z)
-      guard let y = map.floor(cell) else { continue }
+      guard connected.contains(cell), let y = map.floor(cell) else { continue }
       let p = cell.point(y)
       guard map.covers(p,radius:0.048), available(p) else { continue }
       candidateCount += 1

@@ -45,9 +45,10 @@ final class RallyWeaponWheel: UIControl {
     let points:[CGPoint]
     switch item {
     case .sword:
-      points = [CGPoint(x:4,y:26),CGPoint(x:12,y:18),CGPoint(x:9,y:15),CGPoint(x:12,y:12),
-                CGPoint(x:15,y:15),CGPoint(x:29,y:1),CGPoint(x:35,y:0),CGPoint(x:34,y:6),
-                CGPoint(x:20,y:20),CGPoint(x:23,y:23),CGPoint(x:20,y:26),CGPoint(x:17,y:23),CGPoint(x:9,y:31)]
+      points = [CGPoint(x:2,y:26),CGPoint(x:13,y:15),CGPoint(x:11,y:13),CGPoint(x:14,y:10),
+                CGPoint(x:16,y:12),CGPoint(x:27,y:2),CGPoint(x:36,y:0),CGPoint(x:33,y:10),
+                CGPoint(x:22,y:18),CGPoint(x:24,y:20),CGPoint(x:21,y:23),CGPoint(x:19,y:21),
+                CGPoint(x:8,y:32)]
     case .rocket:
       points = [CGPoint(x:3,y:18),CGPoint(x:10,y:15),CGPoint(x:24,y:3),CGPoint(x:36,y:0),
                 CGPoint(x:32,y:12),CGPoint(x:20,y:23),CGPoint(x:18,y:31),CGPoint(x:13,y:26),

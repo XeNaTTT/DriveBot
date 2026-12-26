@@ -176,6 +176,7 @@ enum RallyMissionPlacement {
     let center = RallyCell(SIMD3(origin.x, safeFloorY, origin.z))
     let maxBudget = max(32, config.maxPlacementCells)
     let searchRadius = 8
+    let connected = map.localFloor(near: center, height: safeFloorY, radius: searchRadius)
 
     var confirmedCells = 0
     var openSpots: [SIMD3<Float>] = []
@@ -190,7 +191,7 @@ enum RallyMissionPlacement {
           if inspected >= maxBudget { break outer }
           inspected += 1
           let cell = center.offset(dx, dz)
-          guard let y = map.floor(cell), abs(y - safeFloorY) < 0.04 else { continue }
+          guard connected.contains(cell), let y = map.floor(cell), abs(y - safeFloorY) < 0.04 else { continue }
           let p = cell.point(y)
           guard isClear(p, obstacles: obstacles, margin: 0.025) else { continue }
           confirmedCells += 1
@@ -263,7 +264,7 @@ enum RallyMissionPlacement {
 
     let totalObserved = max(1, confirmedCells + max(0, blockedCellCount))
     let density = Float(max(0, blockedCellCount)) / Float(totalObserved)
-    let areaSqM = Float(max(confirmedCells, map.stableCount)) * RallyCell.width * RallyCell.width
+    let areaSqM = Float(confirmedCells) * RallyCell.width * RallyCell.width
     let garagePoint = buildings.first(where: { $0.isShop })?.entry ?? buildings.first?.entry
     let ramp = analyzeRamp(samples: slopeSamples, map: map, obstacles: obstacles)
 
@@ -274,7 +275,7 @@ enum RallyMissionPlacement {
 
     return RallyEnvironmentProfile(
       floorY: safeFloorY,
-      confirmedCells: max(confirmedCells, map.stableCount),
+      confirmedCells: confirmedCells,
       areaSqM: areaSqM,
       longestCorridorM: bestLen,
       corridorStart: bestStart,
