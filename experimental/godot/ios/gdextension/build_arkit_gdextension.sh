@@ -91,6 +91,8 @@ echo "=== Linking GodotARKitBridge.framework ==="
   "$BUILD_TMP/GodotARKitGDExtension.o" \
   "$GODOT_CPP_LIB" \
   -framework ARKit \
+  -framework CoreFoundation \
+  -framework CoreGraphics \
   -framework CoreMotion \
   -framework CoreVideo \
   -framework Metal \
