@@ -940,6 +940,15 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     pose.position.y = 0.011
     pose.addChild(visualRoot)
     anchor.addChild(pose)
+    let sun = DirectionalLight()
+    sun.name = "coastal.sun"
+    sun.light.color = UIColor(red: 1, green: 0.76, blue: 0.53, alpha: 1)
+    sun.light.intensity = 1150
+    sun.look(at: .zero, from: [-1,0.64,0.36], relativeTo: nil)
+    sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 2.8, depthBias: 0.7)
+    sun.isEnabled = CACurrentMediaTime() >= pressureUntil && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    anchor.addChild(sun)
+    coastalSun = sun
     coordinator.mount(anchor,in:arView)
     carAnchor = anchor
     if !UIAccessibility.isReduceMotionEnabled { arrivalTime = CACurrentMediaTime() }
@@ -1116,12 +1125,14 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   var hasActiveDisplayLink: Bool { displayLink?.isPaused == false }
   var hasMotionLoop: Bool { motion.isDeviceMotionActive }
   var hasTrackingTimer: Bool { trackingGrace != nil }
+  private weak var coastalSun: DirectionalLight?
   private var pressureUntil: TimeInterval = 0
   private var memoryGuard = RallyMemoryGuard()
 
   private var pressurePending = false
   @MainActor func memoryWarning() { pressurePending = true }
   @MainActor private func reduceQuality(at now: Double, memoryWarning: Bool = false) {
+    coastalSun?.isEnabled = false
     let first = now >= pressureUntil
     if memoryWarning { memoryGuard.recordMemoryWarning(now: now) }
     pressureUntil = max(pressureUntil, now + 45)
@@ -1945,6 +1956,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           arView.environment.sceneUnderstanding.options = [.occlusion, .collision]
         }
       }
+      let lightEnabled = link.timestamp >= pressureUntil && !ProcessInfo.processInfo.isLowPowerModeEnabled
+      if let sun = coastalSun, sun.isEnabled != lightEnabled { sun.isEnabled = lightEnabled }
       let running = phase == .ready && !trackingInterrupted && settingsPanel.isHidden
       var jobs = checkpointRace.diagnosticJobs
       if physicsStepPending { jobs.insert("Jolt-\(physicsRequest)") }

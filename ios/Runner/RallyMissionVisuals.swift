@@ -393,7 +393,12 @@ final class RallyMissionVisuals {
 
   private func buildRing(radius: Float, thickness: Float, color: UIColor) -> Entity {
     let ring = Entity()
-    let mat = UnlitMaterial(color: color)
+    var mat = PhysicallyBasedMaterial()
+    mat.baseColor = .init(tint: color)
+    mat.emissiveColor = .init(color: color)
+    mat.emissiveIntensity = 1.15
+    mat.roughness = 0.24
+    mat.metallic = 0.36
     let segments = 12
     let segLen = 2 * radius * sin(.pi / Float(segments))
     let mesh = MeshResource.generateBox(size: [segLen, 0.0012, thickness])

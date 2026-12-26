@@ -2,6 +2,7 @@ import Flutter
 import UIKit
 import RealityKit
 import Combine
+import Metal
 
 final class ArRacingViewFactory: NSObject, FlutterPlatformViewFactory {
   let messenger: FlutterBinaryMessenger
@@ -46,26 +47,35 @@ private final class RallyShowroom: NSObject, FlutterPlatformView {
   @MainActor init(frame: CGRect, profile: String) {
     stage = ARView(frame: frame, cameraMode: .nonAR, automaticallyConfigureSession: false)
     super.init()
-    stage.environment.background = .color(UIColor(red: 0.09, green: 0.13, blue: 0.16, alpha: 1))
+    stage.environment.background = .color(UIColor(red: 0.04, green: 0.08, blue: 0.14, alpha: 1))
     let anchor = AnchorEntity(world: SIMD3<Float>.zero)
     let model = RallyVehicleVisual.build(profile: profile).root
     model.orientation = simd_quatf(angle: 0.35, axis: [0, 1, 0])
     anchor.addChild(model)
+    if let url = Bundle.main.url(forResource:"CoastalBay", withExtension:"usdz", subdirectory:"RallyAssets"),
+       let bay = try? Entity.load(contentsOf:url) {
+      let floor = model.visualBounds(relativeTo:model).min.y
+      bay.position.y = floor.isFinite ? floor - 0.002 : -0.24
+      bay.orientation = simd_quatf(angle:atan2(Float(1.18),Float(0.92)),axis:[0,1,0])
+      anchor.addChild(bay)
+    }
     let camera = PerspectiveCamera()
     camera.camera.fieldOfViewInDegrees = 35
     camera.look(at: [0, 0.08, 0], from: [1.18, 0.56, 0.92], relativeTo: nil)
     anchor.addChild(camera)
     let key = DirectionalLight()
-    key.light.color = UIColor(red: 1, green: 0.85, blue: 0.70, alpha: 1)
+    key.light.color = UIColor(red: 1, green: 0.69, blue: 0.4, alpha: 1)
     key.light.intensity = 4200
-    key.look(at: .zero, from: [2, 3, 2], relativeTo: nil)
+    key.look(at: .zero, from: [-2.4, 1.4, 0.75], relativeTo: nil)
+    key.shadow = DirectionalLightComponent.Shadow(maximumDistance: 4, depthBias: 0.8)
     anchor.addChild(key)
     let fill = DirectionalLight()
-    fill.light.color = UIColor(red: 0.72, green: 0.88, blue: 1.0, alpha: 1)
-    fill.light.intensity = 1400
-    fill.look(at: .zero, from: [-2, 1.5, -2], relativeTo: nil)
+    fill.light.color = UIColor(red: 0.40, green: 0.85, blue: 1.0, alpha: 1)
+    fill.light.intensity = 1900
+    fill.look(at: .zero, from: [2, 1.5, 1], relativeTo: nil)
     anchor.addChild(fill)
     stage.scene.addAnchor(anchor)
+    Self.installFinish(on: stage)
     rotation = stage.scene.subscribe(to: SceneEvents.Update.self) { [weak model, weak anchor] tick in
       guard Thread.isMainThread, tick.deltaTime.isFinite, tick.deltaTime > 0 else { return }
       MainActor.assumeIsolated {
@@ -74,6 +84,29 @@ private final class RallyShowroom: NSObject, FlutterPlatformView {
         model.orientation = (model.orientation * simd_quatf(
           angle: Float(min(tick.deltaTime, 0.1)) * 0.38, axis: [0, 1, 0])).normalized
       }
+    }
+  }
+
+  @MainActor private static func installFinish(on view: ARView) {
+    guard let device = MTLCreateSystemDefaultDevice(),
+          let function = device.makeDefaultLibrary()?.makeFunction(name:"rallyShowroomFinish"),
+          let pipeline = try? device.makeComputePipelineState(function:function) else { return }
+    let motion = !UIAccessibility.isReduceMotionEnabled
+    view.renderCallbacks.postProcess = { context in
+      let source = context.sourceColorTexture
+      let target = context.targetColorTexture
+      let thermal = ProcessInfo.processInfo.thermalState
+      let bypass = thermal == .serious || thermal == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled
+      guard let encoder = context.commandBuffer.makeComputeCommandEncoder() else { return }
+      var time = motion ? Float(CACurrentMediaTime().truncatingRemainder(dividingBy:120)) : 0
+      if bypass { time = -1 }
+      encoder.setComputePipelineState(pipeline)
+      encoder.setTexture(source,index:0)
+      encoder.setTexture(target,index:1)
+      encoder.setBytes(&time,length:MemoryLayout<Float>.size,index:0)
+      let groups = MTLSize(width:(target.width+7)/8,height:(target.height+7)/8,depth:1)
+      encoder.dispatchThreadgroups(groups,threadsPerThreadgroup:MTLSize(width:8,height:8,depth:1))
+      encoder.endEncoding()
     }
   }
 

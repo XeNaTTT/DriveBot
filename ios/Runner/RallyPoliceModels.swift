@@ -50,7 +50,14 @@ enum PoliceModel: CaseIterable {
     let top:Float=suv ? 0.356 : sport ? 0.255 : 0.315
     func part(_ name:String,_ size:SIMD3<Float>,_ at:SIMD3<Float>,_ color:UIColor,_ glow:Bool=false) {
       let mesh=MeshResource.generateBox(size:size,cornerRadius:min(0.026,min(size.x,min(size.y,size.z))*0.28))
-      let block=ModelEntity(mesh:mesh,materials:[SimpleMaterial(color:color,roughness:0.37,isMetallic:true)])
+      var paint = PhysicallyBasedMaterial()
+      paint.baseColor = .init(tint: color)
+      let hardware = ["push","grille","guard"].contains(name)
+      paint.roughness = name == "glass" ? 0.12 : hardware ? 0.48 : 0.31
+      paint.metallic = hardware ? 0.84 : 0.17
+      paint.clearcoat = hardware ? 0.08 : 0.58
+      paint.clearcoatRoughness = 0.19
+      let block=ModelEntity(mesh:mesh,materials:[paint])
       if glow { block.model?.materials=[UnlitMaterial(color:color)] }
       block.name=name; block.position=at; body.addChild(block)
     }
