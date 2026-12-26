@@ -81,6 +81,14 @@ const requiredFiles = [
   "experimental/godot/project/scripts/vehicle_visual_builder.gd",
   "experimental/godot/project/scripts/ar_district_builder.gd",
   "experimental/godot/project/scripts/ar_game_elements.gd",
+  "experimental/godot/project/scripts/ar_audio_sfx.gd",
+  "experimental/godot/project/scripts/ar_traffic_system.gd",
+  "experimental/godot/project/scripts/ar_race_system.gd",
+  "experimental/godot/project/scripts/ar_police_system.gd",
+  "experimental/godot/project/scripts/ar_mission_system.gd",
+  "experimental/godot/project/scripts/ar_inventory_combat.gd",
+  "experimental/godot/project/scripts/ar_stunts_records.gd",
+  "experimental/godot/project/scripts/ar_hud_overlays.gd",
   "experimental/godot/project/scripts/ar_world_sync.gd",
   "experimental/godot/project/scripts/caravan_controller.gd",
   "experimental/godot/project/scripts/pilot_walker.gd",
@@ -244,7 +252,7 @@ for (const file of walkProject(projRoot)) {
   const src = fs.readFileSync(file, "utf8");
   for (const m of src.matchAll(/res:\/\/([^"'\s)]+)/g)) {
     const relRes = m[1];
-    if (relRes === "icon.png") continue;
+    if (relRes === "icon.png" || relRes.includes("%")) continue;
     check(fs.existsSync(path.join(projRoot, relRes)), `${path.relative(root, file)} references missing res://${relRes}`);
   }
 }

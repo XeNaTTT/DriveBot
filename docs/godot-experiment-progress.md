@@ -90,3 +90,21 @@
   - `experimental/godot/project/scripts/ar_world_sync.gd`, `scenes/main_ar.tscn`, `scripts/main_ar_controller.gd`: Layer-2-Schattenfänger auf allen AR-Ebenen, `PostProcessLayer`, kontrastreiches Driving-Safe-HUD mit `FAHRZEUG`-, `GRAFIK: ULTRA`-Preset-Schalter und `TOR/RUNDE/AIR`-Anzeige.
   - `experimental/godot/scripts/verify_godot_experiment.js`: Erweiterte Prüfungen für PBR-Shader, `shadow_to_opacity`, Post-FX, Mobile-Renderer-Sicherheit, `load_steps`, Ressourcen-IDs und `res://`-Auflösung.
 - **Bekannte Einschränkungen:** Unter Windows sind weder macOS/Xcode noch die Godot-4.6-CLI installiert; Kompilierung der Shader auf Apple Metal, visuelle Feinabstimmung und reale 60-FPS-/Speichermessungen erfordern den manuellen Codemagic-Build (`ios-godot-experimental`) auf einem physischen iPhone.
+
+## Abschnitt 9 – Vollständiger Room-Rallye-Feature-Nachbau & iOS-Kamera/Rad-Bugfixes
+- **Status:** abgeschlossen (statisch verifiziert, bereit für Commit/Push & manuellen Codemagic-Build)
+- **Behobene Fehler aus dem iPhone-Test:**
+  - **Weißer Bildschirm:** `window/size/transparent=false`, `viewport/transparent_background=false`, native **`Environment.BG_CAMERA_FEED` + `background_camera_feed_id`** auf Apple Metal (mit Golden-Hour-`BG_SKY`-Fallback statt blendendem Weiß) sowie automatischem Kamera-Retry und `Cam: LIVE(ID)`-Status im HUD.
+  - **Schwebende Räder (15 cm Abstand):** Alle 4 `VehicleWheel3D`-Nodes explizit auf `position.y = -0.0042`, `wheel_rest_length = 0.0045`, `suspension_travel = 0.004`, `suspension_stiffness = 32.0`, `suspension_max_force = 6.0` und `wheel_friction_slip = 3.2` skaliert.
+- **Nachgebaute Room-Rallye-Systeme (alle in `experimental/godot/project/scripts/`):**
+  - `ar_district_builder.gd`: Hero-Garage + alle **5 interaktiven Shops** (`NOS Garage`, `Sunset Moto`, `Blue Patrol`, `Aero Hangar`, `Rocket Works`) + **3 zerstörbare Wohnhäuser** (Trümmerphysik + `$50`-Bargeld-Drops).
+  - `vehicle_visual_builder.gd` & `caravan_controller.gd`: **Cessna-Tragflächen** (Gleitauftrieb), **Polizeisirenen-Leuchtbalken** (7-Hz-Rot/Blau), **NOS-Booster-Flammen**, **Sunset Moto**, **Straßenfahrzeug-Übernahme**, **BAY-PD-Einsatzfahrzeuge** (`cruiser`, `interceptor`, `suv`) & **Polizeihubschrauber** mit Suchscheinwerfer, Schaden & Tuning.
+  - `ar_traffic_system.gd`: 4 fahrende Straßenfahrzeuge, Anhalten vor Fußgängern, Ausweichen bei Sirene & Fahrzeugübernahme.
+  - `ar_race_system.gd`: Checkpoint-Rennen mit **3-2-1-GO!**, **4 KI-Gegnern**, 6 Toren + türkisem Schachbrett-**ZIEL**, Live-Rang & `$250`-Siegprämie.
+  - `ar_police_system.gd`: **1–5-Sterne-Fahndung**, Versteck-Timer (`6/10/15/20/25 s`), bis zu 4 BAY-PD-Wagen + 5★-Hubschrauber, `GESTELLT` & `ENTKOMMEN`.
+  - `ar_mission_system.gd`: 4 Auftraggeber (**Rico**, **Valentina**, **Frankie**, **Maya**), bewusste Annahme über Angebotskarte, Zielmarker & spontane Events (`+$100`).
+  - `ar_inventory_combat.gd`: **Laserschwert**, **Virtuelles Gewehr**, **Raketenwerfer** (zerstört Häuser & Polizeiwagen) + einsammelbare `$50`-Scheine.
+  - `ar_stunts_records.gd`: Airtime/Big/Mega Air, Weit-/Hochsprung, Perfekte Landung, Drift, Donut, Beinaheunfall, Vollgas & Combo-Multiplikator (`×1.0`–`×5.0`).
+  - `ar_hud_overlays.gd`: Runder **Tacho** (Flügelring, NOS, Schaden, Zu-Fuß-Badge), **5-Sterne-Fahndungsanzeige**, **Richtungs-Randpfeil**, Stunt/Combo-Leiste, Kontext-Button, **Waffenrad**, Missionskarte, **Garage & Tuning**, **Rekorde**.
+  - `ar_audio_sfx.gd` & `save_isolation.gd`: Gepoolte Audio-Wiedergabe + isolierte Persistenz für Guthaben, Fuhrpark, Upgrades, Rekorde & Einmalprämien (`user://room_rallye_godot_exp_v1.json`).
+- **Isolations-Hinweis:** Keine Classic-Datei (`ios/Runner/**`, `ios/DriveBotJolt/**`, `lib/**`, `ios/Podfile`, `ios/Runner.xcodeproj/project.pbxproj`, `codemagic.yaml`) wurde verändert.
