@@ -19,9 +19,15 @@ typedef struct {
   int32_t trackingState;   // 0=notAvailable, 1=limited, 2=normal
   int32_t trackingReason;  // ARCamera.TrackingState.Reason raw value
   bool hasFrame;
+  bool hasLightEstimate;
   float viewMatrix[16];
   float projectionMatrix[16];
+  float cameraTransform[16]; // World-space 6-DoF pose = inverse(viewMatrix)
   float cameraPosition[3];
+  float fovYDeg;             // Vertical FOV in degrees matching ARCamera.projectionMatrix
+  float uvTransform[6];      // Inverted displayTransform (a, b, c, d, tx, ty) for UV -> pixelBuffer UV
+  float ambientIntensity;    // Lumens (~1000 = neutral)
+  float ambientColorTemperature; // Kelvin (~6500 = neutral)
   double timestamp;
   uint64_t frameIndex;
 } GodotARCameraPacket;
@@ -60,11 +66,19 @@ void godot_ar_shutdown_session(void);
 // Per-frame read-only snapshots (no raw ARMeshGeometry pointers exposed to Godot).
 bool godot_ar_get_camera(GodotARCameraPacket *outPacket);
 int32_t godot_ar_copy_planes(GodotARPlanePacket *outPlanes, int32_t maxCount);
-bool godot_ar_raycast_floor(float screenX, float screenY, float outWorldPos[3], float outNormal[3]);
+bool godot_ar_raycast_floor(float normX, float normY, float outWorldPos[3], float outNormal[3]);
 bool godot_ar_get_motion(GodotMotionPacket *outMotion);
 
-// Safe YCbCr camera texture handles (CVPixelBuffer -> Metal texture planes Y & CbCr).
-// Caller must only read while on render thread and release via godot_ar_release_camera_textures.
+// Bounded validated LiDAR ARMeshAnchor copy API (no raw ARMeshGeometry pointers leaked).
+int32_t godot_ar_get_mesh_anchor_count(void);
+bool godot_ar_copy_mesh_anchor(int32_t index, char outId[40], uint64_t *outVersion,
+                               float *outWorldVertices, int32_t maxVertices, int32_t *outVertexCount,
+                               uint32_t *outIndices, int32_t maxIndices, int32_t *outIndexCount);
+
+// Safe double-buffered YCbCr camera texture handles (CVPixelBuffer -> Metal texture planes Y & CbCr).
+bool godot_ar_acquire_camera_textures_ex(void **outYTexture, void **outCbCrTexture,
+                                         int32_t *outYWidth, int32_t *outYHeight,
+                                         int32_t *outCWidth, int32_t *outCHeight);
 bool godot_ar_acquire_camera_textures(void **outYTexture, void **outCbCrTexture,
                                       int32_t *outWidth, int32_t *outHeight);
 void godot_ar_release_camera_textures(void);

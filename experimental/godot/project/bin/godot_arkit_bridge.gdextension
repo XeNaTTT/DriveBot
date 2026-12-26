@@ -1,0 +1,12 @@
+[configuration]
+entry_symbol = "godot_arkit_bridge_init"
+compatibility_minimum = "4.6"
+reloadable = false
+
+[libraries]
+ios.debug = "res://bin/ios/GodotARKitBridge.xcframework"
+ios.release = "res://bin/ios/GodotARKitBridge.xcframework"
+
+[dependencies]
+ios.debug = { "res://bin/ios/GodotARKitBridge.xcframework": "Frameworks" }
+ios.release = { "res://bin/ios/GodotARKitBridge.xcframework": "Frameworks" }

@@ -53,7 +53,7 @@ var _siren_phase: float = 0.0
 var _last_pos: Vector3 = Vector3.ZERO
 var _has_last_pos: bool = false
 
-const PROFILE_ORDER := ["compact", "sport", "offroad"]
+const PROFILE_ORDER: PackedStringArray = PackedStringArray(["compact", "sport", "offroad"])
 
 @onready var _wheel_fl: VehicleWheel3D = $WheelFL
 @onready var _wheel_fr: VehicleWheel3D = $WheelFR
@@ -205,7 +205,7 @@ func repair_vehicle() -> void:
 
 func cycle_next_profile() -> String:
 	var idx := PROFILE_ORDER.find(profile_id)
-	var next_id := PROFILE_ORDER[(idx + 1) % PROFILE_ORDER.size()]
+	var next_id: String = PROFILE_ORDER[(idx + 1) % PROFILE_ORDER.size()]
 	street_override_variant = ""
 	SaveIsolation.data["selected_vehicle"] = next_id
 	SaveIsolation.save_state()

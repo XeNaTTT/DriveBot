@@ -58,6 +58,11 @@ func _bind_best_feed() -> void:
 	visible = false
 	emit_signal("live_camera_feed_ready", active_feed_id)
 
+func update_uv_transform(row0: Vector4, row1: Vector4) -> void:
+	if _shader_mat != null:
+		_shader_mat.set_shader_parameter("uv_row0", row0)
+		_shader_mat.set_shader_parameter("uv_row1", row1)
+
 func update_camera_textures(y_tex: Texture2D, cbcr_tex: Texture2D) -> void:
 	if _shader_mat == null:
 		return

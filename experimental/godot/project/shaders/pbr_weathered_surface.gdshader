@@ -188,45 +188,41 @@ void fragment() {
 	float hx = surface_height(p + vec2(eps, 0.0), wp + vec2(eps, 0.0), material_style, dummy_ao, dummy_edge, dummy_rib);
 	float hy = surface_height(p + vec2(0.0, eps), wp + vec2(0.0, eps), material_style, dummy_ao, dummy_edge, dummy_rib);
 
-	vec3 n_map = normalize(vec3((h - hx) * normal_strength * 4.5, (h - hy) * normal_strength * 4.5, 1.0));
+	vec3 n_map = normalize(vec3((h - hx) * normal_strength * 0.85, (h - hy) * normal_strength * 0.85, 1.0));
 	NORMAL_MAP = n_map * 0.5 + 0.5;
-	NORMAL_MAP_DEPTH = 1.0;
+	NORMAL_MAP_DEPTH = 0.72;
 
-	// Weathering masks: micro-scratches, chipped paint edges, sun-baked grime, oil smudges, corner dust.
+	// Weathering masks: subtle micro-scratches, chipped paint edges, grime, oil smudges, corner dust.
 	float scratches = scratch_layer(p * 2.1 + wp * 0.12) * scratch_intensity;
 	float macro_noise = fbm3(wp * 0.22 + vec2(4.2, 9.7));
 	float micro_noise = fbm3(wp * 1.15 + vec2(17.3, 2.9));
 
 	float vertical_streak = fbm3(vec2(wp.x * 0.65, wp.y * 0.16));
 	float grime_raw = mix(macro_noise, vertical_streak, 0.45);
-	float grime = clamp(smoothstep(0.40, 0.80, grime_raw) * grime_intensity, 0.0, 1.0);
+	float grime = clamp(smoothstep(0.46, 0.86, grime_raw) * grime_intensity, 0.0, 1.0);
 
-	float oil = clamp(smoothstep(0.64, 0.88, fbm3(wp * 0.38 + vec2(21.4, 5.1))) * oil_smudge_intensity, 0.0, 1.0);
-	float chip_noise = smoothstep(0.48, 0.72, micro_noise);
-	float chip = clamp((edge_mask * chip_noise + scratches * 0.45) * chip_intensity, 0.0, 1.0);
+	float oil = clamp(smoothstep(0.68, 0.92, fbm3(wp * 0.38 + vec2(21.4, 5.1))) * oil_smudge_intensity, 0.0, 1.0);
+	float chip_noise = smoothstep(0.54, 0.78, micro_noise);
+	float chip = clamp((edge_mask * chip_noise + scratches * 0.35) * chip_intensity, 0.0, 1.0);
 
-	// Fine dust accumulates in lower crevices, grates, and upward-facing recesses.
+	// Fine dust accumulates gently in lower crevices, grates, and upward-facing recesses.
 	float up_bias = clamp(v_world_normal.y * 0.5 + 0.5, 0.0, 1.0);
 	float recess = clamp(1.0 - crevice_ao, 0.0, 1.0);
-	float dust = clamp((recess * 1.25 + up_bias * smoothstep(0.42, 0.84, macro_noise) * 0.65) * dust_intensity, 0.0, 1.0);
+	float dust = clamp((recess * 0.95 + up_bias * smoothstep(0.48, 0.88, macro_noise) * 0.45) * dust_intensity, 0.0, 1.0);
 
 	// Compose PBR channels.
-	vec3 col = mix(base_color.rgb, secondary_color.rgb, clamp(0.18 * (1.0 - rib_mask), 0.0, 0.45));
+	vec3 col = mix(base_color.rgb, secondary_color.rgb, clamp(0.14 * (1.0 - rib_mask), 0.0, 0.32));
 	if (material_style == 2) {
-		col = mix(secondary_color.rgb * 0.45, bare_metal_color.rgb * 0.72, rib_mask);
+		col = mix(secondary_color.rgb * 0.55, bare_metal_color.rgb * 0.78, rib_mask);
 	} else if (material_style == 1) {
-		col = mix(base_color.rgb, bare_metal_color.rgb * 0.85, rib_mask * 0.35);
+		col = mix(base_color.rgb, bare_metal_color.rgb * 0.85, rib_mask * 0.25);
 	}
 
-	// Micro-scratches expose lighter primer/steel sheen.
-	col = mix(col, bare_metal_color.rgb * 0.92, clamp(scratches * 0.58, 0.0, 0.75));
-	// Chipped paint edges expose bare brushed metal.
-	col = mix(col, bare_metal_color.rgb, chip * (material_style == 0 || material_style == 1 ? 0.92 : 0.35));
-	// Sun-baked grime & dark oil smudges.
-	col = mix(col, grime_color.rgb, grime * 0.56);
-	col = mix(col, vec3(0.05, 0.045, 0.04), oil * 0.62);
-	// Warm dust accumulation in corners and floor grates.
-	col = mix(col, dust_color.rgb, dust * 0.64);
+	col = mix(col, bare_metal_color.rgb * 0.92, clamp(scratches * 0.32, 0.0, 0.5));
+	col = mix(col, bare_metal_color.rgb, chip * (material_style == 0 || material_style == 1 ? 0.52 : 0.22));
+	col = mix(col, grime_color.rgb, grime * 0.24);
+	col = mix(col, vec3(0.08, 0.07, 0.065), oil * 0.28);
+	col = mix(col, dust_color.rgb, dust * 0.26);
 
 	float metal = base_metallic;
 	metal = mix(metal, 0.92, chip * (material_style == 0 || material_style == 1 ? 0.85 : 0.25));

@@ -8,6 +8,7 @@ const SHADER_PBR_PATH := "res://shaders/pbr_weathered_surface.gdshader"
 const SHADER_SHADOW_CATCHER_PATH := "res://shaders/ar_shadow_catcher.gdshader"
 const SHADER_CONTACT_SHADOW_PATH := "res://shaders/contact_shadow.gdshader"
 const SHADER_VOLUMETRIC_PATH := "res://shaders/volumetric_shaft.gdshader"
+const SHADER_OCCLUSION_PATH := "res://shaders/ar_depth_occlusion.gdshader"
 
 static var _shader_cache: Dictionary = {}
 static var _material_cache: Dictionary = {}
@@ -335,6 +336,27 @@ static func make_ar_shadow_catcher() -> ShaderMaterial:
 	mat.set_shader_parameter("edge_softness", 0.25)
 	_material_cache[KEY] = mat
 	return mat
+
+static func make_ar_depth_occlusion() -> ShaderMaterial:
+	const KEY := "ar_depth_occlusion_default"
+	if _material_cache.has(KEY):
+		return _material_cache[KEY] as ShaderMaterial
+	var mat := ShaderMaterial.new()
+	mat.shader = _get_shader(SHADER_OCCLUSION_PATH)
+	mat.set_shader_parameter("has_live_feed", false)
+	_material_cache[KEY] = mat
+	return mat
+
+static func update_occlusion_camera(y_tex: Texture2D, cbcr_tex: Texture2D, uv_row0: Vector4, uv_row1: Vector4) -> void:
+	var mat := make_ar_depth_occlusion()
+	if y_tex != null and cbcr_tex != null:
+		mat.set_shader_parameter("y_texture", y_tex)
+		mat.set_shader_parameter("cbcr_texture", cbcr_tex)
+		mat.set_shader_parameter("uv_row0", uv_row0)
+		mat.set_shader_parameter("uv_row1", uv_row1)
+		mat.set_shader_parameter("has_live_feed", true)
+	else:
+		mat.set_shader_parameter("has_live_feed", false)
 
 static func create_contact_shadow_quad(
 	size: Vector2,

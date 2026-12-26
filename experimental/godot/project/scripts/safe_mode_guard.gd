@@ -57,7 +57,8 @@ func report_first_rendered_frame() -> void:
 func _try_confirm() -> void:
 	if boot_confirmed:
 		return
-	if has_camera_frame and has_normal_tracking and has_first_frame:
+	# Confirm once rendering succeeds so pending iOS camera permission dialogs never trigger false Safe-Mode lockouts.
+	if has_first_frame:
 		boot_confirmed = true
 		safe_mode_active = false
 		_failure_count = 0
@@ -68,6 +69,18 @@ func _try_confirm() -> void:
 			"clean_exit": false,
 			"failure_count": 0
 		})
+
+func dismiss_safe_mode() -> void:
+	safe_mode_active = false
+	_failure_count = 0
+	boot_confirmed = true
+	_write_marker({
+		"engine": "godot-arkit-exp",
+		"started_at": Time.get_unix_time_from_system(),
+		"confirmed": true,
+		"clean_exit": false,
+		"failure_count": 0
+	})
 
 func mark_clean_background_or_exit() -> void:
 	_write_marker({

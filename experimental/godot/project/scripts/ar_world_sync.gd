@@ -5,13 +5,18 @@ extends Node3D
 ## Prevents per-frame allocations and unbounded collider growth.
 
 const MAX_PLANES := 48
+const MAX_MESHES := 48
 const SLAB_THICKNESS := 0.02
 
 var _plane_bodies: Dictionary = {} # String identifier -> StaticBody3D
+var _mesh_entries: Dictionary = {} # String identifier -> { body, mesh_instance, version }
 var _active_count: int = 0
 
 func get_active_plane_count() -> int:
 	return _active_count
+
+func get_active_mesh_count() -> int:
+	return _mesh_entries.size()
 
 func sync_planes(planes: Array) -> void:
 	var seen := {}
@@ -71,8 +76,88 @@ func sync_planes(planes: Array) -> void:
 		_plane_bodies.erase(id)
 	_active_count = _plane_bodies.size()
 
+func sync_lidar_meshes(meshes: Array) -> void:
+	var seen := {}
+	var count := 0
+	var occ_mat := PBRMaterialLibrary.make_ar_depth_occlusion()
+	for entry in meshes:
+		if count >= MAX_MESHES:
+			break
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var id := String(entry.get("identifier", ""))
+		if id.is_empty():
+			continue
+		var version := int(entry.get("version", 0))
+		seen[id] = true
+		count += 1
+		var existing: Dictionary = _mesh_entries.get(id, {})
+		if not existing.is_empty() and int(existing.get("version", -1)) == version:
+			continue
+		var verts: PackedVector3Array = entry.get("vertices", PackedVector3Array())
+		var indices: PackedInt32Array = entry.get("indices", PackedInt32Array())
+		if verts.is_empty() or indices.size() < 3 or (indices.size() % 3) != 0:
+			continue
+
+		var body: StaticBody3D
+		var mi: MeshInstance3D
+		var col: CollisionShape3D
+		if existing.is_empty():
+			body = StaticBody3D.new()
+			body.name = "ARMesh_" + id.left(8)
+			mi = MeshInstance3D.new()
+			mi.name = "OcclusionMesh"
+			mi.material_override = occ_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			body.add_child(mi)
+			col = CollisionShape3D.new()
+			col.name = "ConcaveCol"
+			col.shape = ConcavePolygonShape3D.new()
+			body.add_child(col)
+			add_child(body)
+		else:
+			body = existing["body"]
+			mi = existing["mesh_instance"]
+			col = body.get_node("ConcaveCol")
+
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_INDEX] = indices
+		var arr_mesh := ArrayMesh.new()
+		arr_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mi.mesh = arr_mesh
+
+		var faces := PackedVector3Array()
+		faces.resize(indices.size())
+		var v_len := verts.size()
+		for i in range(indices.size()):
+			var idx := indices[i]
+			if idx >= 0 and idx < v_len:
+				faces[i] = verts[idx]
+		var concave := col.shape as ConcavePolygonShape3D
+		concave.set_faces(faces)
+
+		_mesh_entries[id] = {
+			"body": body,
+			"mesh_instance": mi,
+			"version": version,
+		}
+
+	var stale_meshes := []
+	for id in _mesh_entries.keys():
+		if not seen.has(id):
+			stale_meshes.append(id)
+	for id in stale_meshes:
+		var node: StaticBody3D = _mesh_entries[id]["body"]
+		node.queue_free()
+		_mesh_entries.erase(id)
+
 func clear_all() -> void:
 	for node in _plane_bodies.values():
 		node.queue_free()
 	_plane_bodies.clear()
+	for entry in _mesh_entries.values():
+		(entry["body"] as StaticBody3D).queue_free()
+	_mesh_entries.clear()
 	_active_count = 0

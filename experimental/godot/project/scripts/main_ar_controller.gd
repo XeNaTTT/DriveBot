@@ -47,6 +47,9 @@ var _origin: Vector3 = Vector3.ZERO
 var _on_foot: bool = false
 var _first_frame_reported: bool = false
 var _last_hud_update: float = 0.0
+var _last_mesh_sync: float = 0.0
+var _ar_tracking_label: String = "WAIT"
+var _lidar_supported: bool = false
 var _gas_held: bool = false
 var _brake_held: bool = false
 
@@ -64,13 +67,16 @@ func _ready() -> void:
 	_post_mat = _post_rect.material as ShaderMaterial
 	_lighting_rig.setup(_sun_light)
 	_lighting_rig.apply_quality_preset("ULTRA", _post_mat)
+	if _quality_button != null:
+		_quality_button.text = "GRAFIK: " + _lighting_rig.get_active_preset()
 	_style_hud_for_driving()
 	_connect_signals()
 
 	if Engine.has_singleton("GodotARKitBridge"):
 		_ar_plugin = Engine.get_singleton("GodotARKitBridge")
+		_lidar_supported = bool(_ar_plugin.call("supports_scene_reconstruction"))
 		_lighting_rig.set_external_camera_backdrop(true)
-		_ar_plugin.call("start_session", true)
+		_ar_plugin.call("start_session", _lidar_supported)
 		_status_label.text = "Boden scannen und tippen zum Platzieren"
 	else:
 		_backdrop.start_live_camera()
@@ -217,11 +223,37 @@ func _process(delta: float) -> void:
 		if bool(cam_data.get("has_frame", false)):
 			SafeModeGuard.report_camera_frame()
 			var tracking_state := int(cam_data.get("tracking_state", 0))
+			_ar_tracking_label = "NORM" if tracking_state == 2 else ("LIM" if tracking_state == 1 else "LOST")
 			SafeModeGuard.report_tracking_normal(tracking_state == 2)
 			if cam_data.has("view_transform"):
 				_camera.global_transform = cam_data["view_transform"]
+			if cam_data.has("fov_y"):
+				var fov_y := float(cam_data["fov_y"])
+				if fov_y > 15.0 and fov_y < 120.0:
+					_camera.fov = fov_y
+			if bool(cam_data.get("has_light_estimate", false)):
+				_lighting_rig.apply_ar_light_estimate(
+					float(cam_data.get("ambient_intensity", 1000.0)),
+					float(cam_data.get("color_temperature", 6500.0))
+				)
+			var uv_row0: Vector4 = cam_data.get("uv_row0", Vector4(1.0, 0.0, 0.0, 0.0))
+			var uv_row1: Vector4 = cam_data.get("uv_row1", Vector4(0.0, 1.0, 0.0, 0.0))
+			_backdrop.update_uv_transform(uv_row0, uv_row1)
+			var tex_res: Dictionary = _ar_plugin.call("update_camera_textures")
+			if bool(tex_res.get("ok", false)):
+				var y_tex: Texture2D = tex_res.get("y_texture")
+				var c_tex: Texture2D = tex_res.get("cbcr_texture")
+				_backdrop.update_camera_textures(y_tex, c_tex)
+				PBRMaterialLibrary.update_occlusion_camera(y_tex, c_tex, uv_row0, uv_row1)
+
 		var planes: Array = _ar_plugin.call("get_planes")
 		_world_sync.sync_planes(planes)
+		_last_mesh_sync += delta
+		if _lidar_supported and _last_mesh_sync >= 0.25:
+			_last_mesh_sync = 0.0
+			var meshes: Array = _ar_plugin.call("get_lidar_meshes")
+			_world_sync.sync_lidar_meshes(meshes)
+
 		var motion: Dictionary = _ar_plugin.call("get_motion")
 		if bool(motion.get("available", false)):
 			steer_input = float(motion.get("tilt_steer", 0.0))
@@ -285,7 +317,16 @@ func _process(delta: float) -> void:
 
 	if _last_hud_update >= 0.1:
 		_last_hud_update = 0.0
-		var cam_str := "Cam: LIVE(%d)" % _backdrop.active_feed_id if _backdrop.has_live_feed else "Cam: WAIT"
+		var cam_str := ""
+		if _ar_plugin != null:
+			cam_str = "ARKit: %s | LiDAR: %s (%d) | Planes: %d" % [
+				_ar_tracking_label,
+				"ON" if _lidar_supported else "OFF",
+				_world_sync.get_active_mesh_count(),
+				_world_sync.get_active_plane_count(),
+			]
+		else:
+			cam_str = "Cam: LIVE(%d)" % _backdrop.active_feed_id if _backdrop.has_live_feed else "Cam: WAIT"
 		_diag_label.text = "%s | %s" % [cam_str, PerfDiagnostics.format_compact()]
 		_race_label.text = "$%d" % SaveIsolation.get_cash()
 
@@ -452,9 +493,10 @@ func _refresh_action_buttons() -> void:
 	_brake_button.text = "ZURÜCK" if _on_foot else "BREMSE"
 
 func _update_placement_reticle() -> void:
-	var vp_center := get_viewport().get_visible_rect().size * 0.5
+	var vp_size := get_viewport().get_visible_rect().size
+	var vp_center := vp_size * 0.5
 	if _ar_plugin != null:
-		var hit: Dictionary = _ar_plugin.call("raycast_floor", vp_center.x, vp_center.y)
+		var hit: Dictionary = _ar_plugin.call("raycast_floor", 0.5, 0.5)
 		if bool(hit.get("hit", false)):
 			_game_elements.show_reticle_at(hit["position"])
 		else:
@@ -484,7 +526,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not tapped:
 		return
 	if _ar_plugin != null:
-		var hit: Dictionary = _ar_plugin.call("raycast_floor", tap_pos.x, tap_pos.y)
+		var vp_size := get_viewport().get_visible_rect().size
+		var nx := clampf(tap_pos.x / maxf(vp_size.x, 1.0), 0.0, 1.0)
+		var ny := clampf(tap_pos.y / maxf(vp_size.y, 1.0), 0.0, 1.0)
+		var hit: Dictionary = _ar_plugin.call("raycast_floor", nx, ny)
 		if bool(hit.get("hit", false)):
 			_place_caravan(hit["position"])
 	else:
@@ -650,3 +695,7 @@ func _on_reset_pressed() -> void:
 
 func _on_restore_classic_pressed() -> void:
 	SafeModeGuard.restore_classic_mode()
+
+func _on_dismiss_safe_mode_pressed() -> void:
+	SafeModeGuard.dismiss_safe_mode()
+	_safe_panel.visible = false

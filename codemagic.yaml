@@ -221,6 +221,7 @@ workflows:
     cache:
       cache_paths:
         - ~/.cache/godot-cli
+        - ~/.cache/godot-cpp-4.6
         - ~/Library/Application Support/Godot/export_templates
     scripts:
       - name: Verify Classic isolation & static Godot experiment contracts
@@ -260,6 +261,11 @@ workflows:
             rm -rf /tmp/godot-templates.zip /tmp/godot-templates-extract
           fi
           ls -lh "$TEMPLATES_DIR/ios.zip"
+      - name: Build native iOS ARKit GDExtension (GodotARKitBridge.xcframework)
+        script: |
+          set -e
+          bash experimental/godot/ios/gdextension/build_arkit_gdextension.sh
+          test -d experimental/godot/project/bin/ios/GodotARKitBridge.xcframework
       - name: Generate unique build number and export iPhone-only Xcode project
         script: |
           set -e

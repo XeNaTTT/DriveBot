@@ -10,8 +10,8 @@ signal player_busted()
 signal player_escaped(stars: int, bonus: int)
 signal unit_destroyed(bonus: int)
 
-const STAR_THRESHOLDS := [100, 250, 450, 700, 1000]
-const HIDE_TIMES := [6.0, 10.0, 15.0, 20.0, 25.0]
+const STAR_THRESHOLDS: PackedInt32Array = PackedInt32Array([100, 250, 450, 700, 1000])
+const HIDE_TIMES: PackedFloat32Array = PackedFloat32Array([6.0, 10.0, 15.0, 20.0, 25.0])
 
 var heat_points: int = 0
 var wanted_stars: int = 0
@@ -183,7 +183,7 @@ func update_pursuit(delta: float, player_pos: Vector3, player_speed: float, paus
 	return get_hud_state()
 
 func get_hud_state() -> Dictionary:
-	var max_h := HIDE_TIMES[maxi(wanted_stars - 1, 0)]
+	var max_h: float = HIDE_TIMES[maxi(wanted_stars - 1, 0)]
 	return {
 		"stars": wanted_stars,
 		"in_sight": in_sight,

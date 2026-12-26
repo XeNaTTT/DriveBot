@@ -245,6 +245,9 @@ text = "Der experimentelle Spielmodus konnte nicht erfolgreich gestartet werden.
 [node name="RestoreClassicButton" type="Button" parent="HUD/SafeModePanel/VBox"]
 text = "CLASSIC-MODUS WIEDERHERSTELLEN"
 
+[node name="DismissSafeModeButton" type="Button" parent="HUD/SafeModePanel/VBox"]
+text = "WEITER TESTEN"
+
 [connection signal="pressed" from="HUD/TopRightControls/GarageButton" to="." method="_on_garage_pressed"]
 [connection signal="pressed" from="HUD/TopRightControls/RecordsButton" to="." method="_on_records_pressed"]
 [connection signal="pressed" from="HUD/TopRightControls/RaceButton" to="." method="_on_race_pressed"]
@@ -261,3 +264,4 @@ text = "CLASSIC-MODUS WIEDERHERSTELLEN"
 [connection signal="button_down" from="HUD/Controls/GasButton" to="." method="_on_gas_down"]
 [connection signal="button_up" from="HUD/Controls/GasButton" to="." method="_on_gas_up"]
 [connection signal="pressed" from="HUD/SafeModePanel/VBox/RestoreClassicButton" to="." method="_on_restore_classic_pressed"]
+[connection signal="pressed" from="HUD/SafeModePanel/VBox/DismissSafeModeButton" to="." method="_on_dismiss_safe_mode_pressed"]

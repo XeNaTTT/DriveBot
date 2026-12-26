@@ -62,11 +62,15 @@ const requiredFiles = [
   "experimental/godot/ios/GodotARKitBridge.h",
   "experimental/godot/ios/GodotARKitBridge.mm",
   "experimental/godot/ios/GodotARKitPlugin.gdip",
+  "experimental/godot/ios/gdextension/GodotARKitGDExtension.mm",
+  "experimental/godot/ios/gdextension/build_arkit_gdextension.sh",
   "experimental/godot/ios/GodotSafeBootMarker.swift",
   "experimental/godot/ios/GodotDiagnosticsSampler.swift",
   "experimental/godot/project/project.godot",
   "experimental/godot/project/export_presets.cfg",
+  "experimental/godot/project/bin/godot_arkit_bridge.gdextension",
   "experimental/godot/project/shaders/arkit_ycbcr_passthrough.gdshader",
+  "experimental/godot/project/shaders/ar_depth_occlusion.gdshader",
   "experimental/godot/project/shaders/pbr_weathered_surface.gdshader",
   "experimental/godot/project/shaders/ar_shadow_catcher.gdshader",
   "experimental/godot/project/shaders/contact_shadow.gdshader",
@@ -195,12 +199,36 @@ check(postShader.includes("grade_strength"), "cinematic_ar_post.gdshader missing
 check(postShader.includes("grain_strength"), "cinematic_ar_post.gdshader missing film grain");
 
 const lightingRig = fs.readFileSync(path.join(projRoot, "scripts/ar_lighting_rig.gd"), "utf8");
-for (const token of ["BG_CAMERA_FEED", "background_camera_feed_id", "AMBIENT_SOURCE_SKY", "TONE_MAPPER_ACES", "glow_enabled = true", "shadow_enabled = true"]) {
+for (const token of ["BG_CAMERA_FEED", "BG_CANVAS", "background_canvas_max_layer = -1", "background_camera_feed_id", "AMBIENT_SOURCE_SKY", "TONE_MAPPER_ACES", "glow_enabled = true", "shadow_enabled = true"]) {
   check(lightingRig.includes(token), `ar_lighting_rig.gd missing ${token}`);
 }
 for (const forbidden of ["sdfgi_enabled", "ssao_enabled", "ssil_enabled", "ssr_enabled", "volumetric_fog_enabled"]) {
   const codeOnly = lightingRig.split(/\r?\n/).filter((l) => !l.trim().startsWith("#")).join("\n");
   check(!codeOnly.includes(forbidden), `ar_lighting_rig.gd must NOT enable Forward+-only ${forbidden}`);
+}
+
+// 8c. Phase 1 ARKit GDExtension, UV transform, LiDAR occlusion & CI checks
+const gdextMm = fs.readFileSync(path.join(root, "experimental/godot/ios/gdextension/GodotARKitGDExtension.mm"), "utf8");
+const gdextCfg = fs.readFileSync(path.join(projRoot, "bin/godot_arkit_bridge.gdextension"), "utf8");
+const ycbcrShader = fs.readFileSync(path.join(projRoot, "shaders/arkit_ycbcr_passthrough.gdshader"), "utf8");
+const occShader = fs.readFileSync(path.join(projRoot, "shaders/ar_depth_occlusion.gdshader"), "utf8");
+check(gdextMm.includes("godot_arkit_bridge_init"), "GodotARKitGDExtension.mm missing godot_arkit_bridge_init");
+check(gdextCfg.includes('entry_symbol = "godot_arkit_bridge_init"'), "godot_arkit_bridge.gdextension missing matching entry_symbol");
+check(gdextCfg.includes("GodotARKitBridge.xcframework"), "godot_arkit_bridge.gdextension missing xcframework reference");
+check(godotSection.includes("build_arkit_gdextension.sh"), "codemagic.yaml ios-godot-experimental must invoke build_arkit_gdextension.sh");
+check(ycbcrShader.includes("uv_row0") && ycbcrShader.includes("uv_row1"), "arkit_ycbcr_passthrough.gdshader missing UV displayTransform uniforms");
+check(occShader.includes("depth_draw_opaque") && occShader.includes("SCREEN_UV"), "ar_depth_occlusion.gdshader missing opaque depth/SCREEN_UV occlusion");
+check(arH.includes("godot_ar_copy_mesh_anchor") && arMm.includes("ARMeshAnchor"), "GodotARKitBridge missing LiDAR ARMeshAnchor support");
+check(arH.includes("ambientColorTemperature") && arMm.includes("lightEstimationEnabled = YES"), "GodotARKitBridge missing ARLightEstimate support");
+
+// 8d. Guard against untyped `const X := [...]` subscripted with `var y := X[...]` (Godot 4.6 parse error)
+for (const f of fs.readdirSync(path.join(projRoot, "scripts")).filter((n) => n.endsWith(".gd"))) {
+  const src = fs.readFileSync(path.join(projRoot, "scripts", f), "utf8");
+  const untypedConsts = [...src.matchAll(/^const\s+([A-Z0-9_]+)\s*:=\s*\[/gm)].map((m) => m[1]);
+  for (const name of untypedConsts) {
+    const badUse = new RegExp(`var\\s+\\w+\\s*:=\\s*${name}\\s*\\[`);
+    check(!badUse.test(src), `${f}: untyped const ${name} subscripted with ':=' (causes Godot 4.6 parse error)`);
+  }
 }
 
 // 8b. Regression guards for white-screen fix & floating 15cm wheels fix

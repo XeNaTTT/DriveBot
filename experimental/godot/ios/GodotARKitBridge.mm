@@ -2,11 +2,13 @@
 
 #if defined(__APPLE__) && TARGET_OS_IOS
 #import <ARKit/ARKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <CoreMotion/CoreMotion.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
 #import <UIKit/UIKit.h>
 #import <math.h>
+#import <simd/simd.h>
 #import <string.h>
 
 static inline bool godot_ar_is_finite_f(float v) { return isfinite(v); }
@@ -25,6 +27,34 @@ static inline bool godot_ar_is_finite_mat4(simd_float4x4 m) {
   return true;
 }
 
+static inline UIInterfaceOrientation godot_ar_active_orientation(void) {
+  if (@available(iOS 13.0, *)) {
+    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+      if (scene.activationState != UISceneActivationStateForegroundActive &&
+          scene.activationState != UISceneActivationStateForegroundInactive) {
+        continue;
+      }
+      if ([scene isKindOfClass:[UIWindowScene class]]) {
+        UIInterfaceOrientation o = ((UIWindowScene *)scene).interfaceOrientation;
+        if (o == UIInterfaceOrientationLandscapeLeft ||
+            o == UIInterfaceOrientationLandscapeRight) {
+          return o;
+        }
+      }
+    }
+  }
+  return UIInterfaceOrientationLandscapeRight;
+}
+
+static inline CGSize godot_ar_active_viewport(void) {
+  CGSize sz = [UIScreen mainScreen].bounds.size;
+  if (sz.width < sz.height) {
+    // Ensure landscape dimensions match active orientation.
+    return CGSizeMake(sz.height, sz.width);
+  }
+  return sz;
+}
+
 static int32_t godot_ar_classify_plane(ARPlaneAnchorClassification classification) {
   if (@available(iOS 12.0, *)) {
     switch (classification) {
@@ -39,14 +69,23 @@ static int32_t godot_ar_classify_plane(ARPlaneAnchorClassification classificatio
   return 0;
 }
 
+@interface GodotARMeshEntry : NSObject
+@property(nonatomic, strong) ARAnchor *anchor;
+@property(nonatomic, assign) uint64_t version;
+@end
+
+@implementation GodotARMeshEntry
+@end
+
 @interface GodotARKitSessionOwner : NSObject <ARSessionDelegate>
 @property(nonatomic, strong, nullable) ARSession *session;
 @property(nonatomic, strong, nullable) CMMotionManager *motion;
 @property(nonatomic, assign) CVMetalTextureCacheRef textureCache;
-@property(nonatomic, assign) CVMetalTextureRef retainedY;
-@property(nonatomic, assign) CVMetalTextureRef retainedCbCr;
+@property(nonatomic, assign) int texSlot;
 @property(nonatomic, strong) NSMutableArray<ARPlaneAnchor *> *planes;
+@property(nonatomic, strong) NSMutableArray<GodotARMeshEntry *> *meshEntries;
 @property(nonatomic, assign) uint64_t frameIndex;
+@property(nonatomic, assign) uint64_t nextMeshVersion;
 @property(nonatomic, assign) uint32_t interruptions;
 @property(nonatomic, assign) double neutralTilt;
 @property(nonatomic, assign) bool hasNeutralTilt;
@@ -56,7 +95,10 @@ static int32_t godot_ar_classify_plane(ARPlaneAnchorClassification classificatio
 @property(nonatomic, assign) float gravityZ;
 @end
 
-@implementation GodotARKitSessionOwner
+@implementation GodotARKitSessionOwner {
+  CVMetalTextureRef _retainedY[2];
+  CVMetalTextureRef _retainedCbCr[2];
+}
 
 + (instancetype)shared {
   static GodotARKitSessionOwner *instance = nil;
@@ -70,29 +112,50 @@ static int32_t godot_ar_classify_plane(ARPlaneAnchorClassification classificatio
 - (instancetype)init {
   if ((self = [super init])) {
     _planes = [NSMutableArray arrayWithCapacity:GODOT_AR_MAX_PLANES];
+    _meshEntries = [NSMutableArray arrayWithCapacity:GODOT_AR_MAX_MESH_ANCHORS];
     _textureCache = NULL;
-    _retainedY = NULL;
-    _retainedCbCr = NULL;
+    _texSlot = 0;
+    _nextMeshVersion = 1;
+    _retainedY[0] = NULL;
+    _retainedY[1] = NULL;
+    _retainedCbCr[0] = NULL;
+    _retainedCbCr[1] = NULL;
   }
   return self;
 }
 
 - (void)dealloc {
-  [self releaseTextures];
+  [self releaseAllTextures];
   if (_textureCache != NULL) {
     CFRelease(_textureCache);
     _textureCache = NULL;
   }
 }
 
-- (void)releaseTextures {
-  if (_retainedY != NULL) {
-    CFRelease(_retainedY);
-    _retainedY = NULL;
+- (void)releaseSlot:(int)slot {
+  int idx = slot & 1;
+  if (_retainedY[idx] != NULL) {
+    CFRelease(_retainedY[idx]);
+    _retainedY[idx] = NULL;
   }
-  if (_retainedCbCr != NULL) {
-    CFRelease(_retainedCbCr);
-    _retainedCbCr = NULL;
+  if (_retainedCbCr[idx] != NULL) {
+    CFRelease(_retainedCbCr[idx]);
+    _retainedCbCr[idx] = NULL;
+  }
+}
+
+- (void)storeY:(CVMetalTextureRef)yTex cbCr:(CVMetalTextureRef)cTex inSlot:(int)slot {
+  int idx = slot & 1;
+  [self releaseSlot:idx];
+  _retainedY[idx] = yTex;
+  _retainedCbCr[idx] = cTex;
+}
+
+- (void)releaseAllTextures {
+  [self releaseSlot:0];
+  [self releaseSlot:1];
+  if (_textureCache != NULL) {
+    CVMetalTextureCacheFlush(_textureCache, 0);
   }
 }
 
@@ -101,43 +164,82 @@ static int32_t godot_ar_classify_plane(ARPlaneAnchorClassification classificatio
   _frameIndex += 1;
 }
 
+- (void)upsertMeshAnchor:(ARAnchor *)anchor {
+  if (@available(iOS 13.4, *)) {
+    if (![anchor isKindOfClass:[ARMeshAnchor class]]) return;
+    @synchronized(_meshEntries) {
+      NSUInteger idx = [_meshEntries indexOfObjectPassingTest:^BOOL(GodotARMeshEntry *e, NSUInteger i, BOOL *stop) {
+        return [e.anchor.identifier isEqual:anchor.identifier];
+      }];
+      if (idx != NSNotFound) {
+        GodotARMeshEntry *entry = _meshEntries[idx];
+        entry.anchor = anchor;
+        entry.version = _nextMeshVersion++;
+      } else if (_meshEntries.count < GODOT_AR_MAX_MESH_ANCHORS) {
+        GodotARMeshEntry *entry = [[GodotARMeshEntry alloc] init];
+        entry.anchor = anchor;
+        entry.version = _nextMeshVersion++;
+        [_meshEntries addObject:entry];
+      }
+    }
+  }
+}
+
 - (void)session:(ARSession *)session didAddAnchors:(NSArray<ARAnchor *> *)anchors {
   if (session != _session) return;
-  @synchronized(_planes) {
-    for (ARAnchor *anchor in anchors) {
-      if (![anchor isKindOfClass:[ARPlaneAnchor class]]) continue;
-      if (_planes.count >= GODOT_AR_MAX_PLANES) break;
-      [_planes addObject:(ARPlaneAnchor *)anchor];
+  for (ARAnchor *anchor in anchors) {
+    if ([anchor isKindOfClass:[ARPlaneAnchor class]]) {
+      @synchronized(_planes) {
+        if (_planes.count < GODOT_AR_MAX_PLANES) {
+          [_planes addObject:(ARPlaneAnchor *)anchor];
+        }
+      }
+    } else {
+      [self upsertMeshAnchor:anchor];
     }
   }
 }
 
 - (void)session:(ARSession *)session didUpdateAnchors:(NSArray<ARAnchor *> *)anchors {
   if (session != _session) return;
-  @synchronized(_planes) {
-    for (ARAnchor *anchor in anchors) {
-      if (![anchor isKindOfClass:[ARPlaneAnchor class]]) continue;
-      NSUInteger idx = [_planes indexOfObjectPassingTest:^BOOL(ARPlaneAnchor *p, NSUInteger i, BOOL *stop) {
-        return [p.identifier isEqual:anchor.identifier];
-      }];
-      if (idx != NSNotFound) {
-        _planes[idx] = (ARPlaneAnchor *)anchor;
-      } else if (_planes.count < GODOT_AR_MAX_PLANES) {
-        [_planes addObject:(ARPlaneAnchor *)anchor];
+  for (ARAnchor *anchor in anchors) {
+    if ([anchor isKindOfClass:[ARPlaneAnchor class]]) {
+      @synchronized(_planes) {
+        NSUInteger idx = [_planes indexOfObjectPassingTest:^BOOL(ARPlaneAnchor *p, NSUInteger i, BOOL *stop) {
+          return [p.identifier isEqual:anchor.identifier];
+        }];
+        if (idx != NSNotFound) {
+          _planes[idx] = (ARPlaneAnchor *)anchor;
+        } else if (_planes.count < GODOT_AR_MAX_PLANES) {
+          [_planes addObject:(ARPlaneAnchor *)anchor];
+        }
       }
+    } else {
+      [self upsertMeshAnchor:anchor];
     }
   }
 }
 
 - (void)session:(ARSession *)session didRemoveAnchors:(NSArray<ARAnchor *> *)anchors {
   if (session != _session) return;
-  @synchronized(_planes) {
-    for (ARAnchor *anchor in anchors) {
-      NSUInteger idx = [_planes indexOfObjectPassingTest:^BOOL(ARPlaneAnchor *p, NSUInteger i, BOOL *stop) {
-        return [p.identifier isEqual:anchor.identifier];
-      }];
-      if (idx != NSNotFound) {
-        [_planes removeObjectAtIndex:idx];
+  for (ARAnchor *anchor in anchors) {
+    if ([anchor isKindOfClass:[ARPlaneAnchor class]]) {
+      @synchronized(_planes) {
+        NSUInteger idx = [_planes indexOfObjectPassingTest:^BOOL(ARPlaneAnchor *p, NSUInteger i, BOOL *stop) {
+          return [p.identifier isEqual:anchor.identifier];
+        }];
+        if (idx != NSNotFound) {
+          [_planes removeObjectAtIndex:idx];
+        }
+      }
+    } else {
+      @synchronized(_meshEntries) {
+        NSUInteger idx = [_meshEntries indexOfObjectPassingTest:^BOOL(GodotARMeshEntry *e, NSUInteger i, BOOL *stop) {
+          return [e.anchor.identifier isEqual:anchor.identifier];
+        }];
+        if (idx != NSNotFound) {
+          [_meshEntries removeObjectAtIndex:idx];
+        }
       }
     }
   }
@@ -186,6 +288,7 @@ bool godot_ar_start_session(bool enableSceneReconstruction) {
   config.worldAlignment = ARWorldAlignmentGravity;
   config.planeDetection = ARPlaneDetectionHorizontal | ARPlaneDetectionVertical;
   config.environmentTexturing = AREnvironmentTexturingAutomatic;
+  config.lightEstimationEnabled = YES;
   if (enableSceneReconstruction && godot_ar_supports_scene_reconstruction()) {
     if (@available(iOS 13.4, *)) {
       config.sceneReconstruction = ARSceneReconstructionMeshWithClassification;
@@ -209,7 +312,9 @@ bool godot_ar_start_session(bool enableSceneReconstruction) {
     [owner.motion startDeviceMotionUpdatesToQueue:[NSOperationQueue mainQueue]
                                       withHandler:^(CMDeviceMotion *sample, NSError *err) {
       if (sample == nil || err != nil) return;
-      double rawTilt = -sample.gravity.y; // Default landscape-left gravity axis
+      UIInterfaceOrientation orient = godot_ar_active_orientation();
+      double tiltSign = (orient == UIInterfaceOrientationLandscapeLeft) ? 1.0 : -1.0;
+      double rawTilt = tiltSign * sample.gravity.y;
       if (!owner.hasNeutralTilt) {
         owner.neutralTilt = rawTilt;
         owner.hasNeutralTilt = true;
@@ -236,13 +341,14 @@ void godot_ar_pause_session(void) {
   GodotARKitSessionOwner *owner = [GodotARKitSessionOwner shared];
   [owner.session pause];
   [owner.motion stopDeviceMotionUpdates];
-  [owner releaseTextures];
+  [owner releaseAllTextures];
 }
 
 void godot_ar_reset_tracking(void) {
   GodotARKitSessionOwner *owner = [GodotARKitSessionOwner shared];
   if (owner.session == nil) return;
   @synchronized(owner.planes) { [owner.planes removeAllObjects]; }
+  @synchronized(owner.meshEntries) { [owner.meshEntries removeAllObjects]; }
   owner.hasNeutralTilt = false;
   godot_ar_start_session(godot_ar_supports_scene_reconstruction());
 }
@@ -253,6 +359,7 @@ void godot_ar_shutdown_session(void) {
   owner.session.delegate = nil;
   owner.session = nil;
   @synchronized(owner.planes) { [owner.planes removeAllObjects]; }
+  @synchronized(owner.meshEntries) { [owner.meshEntries removeAllObjects]; }
 }
 
 bool godot_ar_get_camera(GodotARCameraPacket *outPacket) {
@@ -270,21 +377,59 @@ bool godot_ar_get_camera(GodotARCameraPacket *outPacket) {
   outPacket->timestamp = frame.timestamp;
   outPacket->frameIndex = [GodotARKitSessionOwner shared].frameIndex;
 
-  CGSize viewport = [UIScreen mainScreen].bounds.size;
+  UIInterfaceOrientation orient = godot_ar_active_orientation();
+  CGSize viewport = godot_ar_active_viewport();
   if (viewport.width < 1 || viewport.height < 1) return false;
-  simd_float4x4 view = [camera viewMatrixForOrientation:UIInterfaceOrientationLandscapeRight];
-  simd_float4x4 proj = [camera projectionMatrixForOrientation:UIInterfaceOrientationLandscapeRight
+
+  simd_float4x4 view = [camera viewMatrixForOrientation:orient];
+  simd_float4x4 proj = [camera projectionMatrixForOrientation:orient
                                                 viewportSize:viewport
                                                        zNear:0.01f
                                                         zFar:25.0f];
   if (!godot_ar_is_finite_mat4(view) || !godot_ar_is_finite_mat4(proj)) return false;
+
+  simd_float4x4 camXform = simd_inverse(view);
+  if (!godot_ar_is_finite_mat4(camXform)) return false;
+
   memcpy(outPacket->viewMatrix, &view, sizeof(float) * 16);
   memcpy(outPacket->projectionMatrix, &proj, sizeof(float) * 16);
-  simd_float3 pos = camera.transform.columns[3].xyz;
+  memcpy(outPacket->cameraTransform, &camXform, sizeof(float) * 16);
+
+  simd_float3 pos = camXform.columns[3].xyz;
   if (!godot_ar_is_finite_vec3(pos)) return false;
   outPacket->cameraPosition[0] = pos.x;
   outPacket->cameraPosition[1] = pos.y;
   outPacket->cameraPosition[2] = pos.z;
+
+  float p11 = fabsf(proj.columns[1].y);
+  if (p11 > 0.0001f && isfinite(p11)) {
+    outPacket->fovYDeg = (float)(2.0 * atan(1.0 / (double)p11) * (180.0 / M_PI));
+  } else {
+    outPacket->fovYDeg = 50.0f;
+  }
+
+  CGAffineTransform disp = [frame displayTransformForOrientation:orient viewportSize:viewport];
+  CGAffineTransform invDisp = CGAffineTransformInvert(disp);
+  outPacket->uvTransform[0] = (float)invDisp.a;
+  outPacket->uvTransform[1] = (float)invDisp.b;
+  outPacket->uvTransform[2] = (float)invDisp.c;
+  outPacket->uvTransform[3] = (float)invDisp.d;
+  outPacket->uvTransform[4] = (float)invDisp.tx;
+  outPacket->uvTransform[5] = (float)invDisp.ty;
+
+  if (frame.lightEstimate != nil) {
+    float intensity = (float)frame.lightEstimate.ambientIntensity;
+    float kelvin = (float)frame.lightEstimate.ambientColorTemperature;
+    if (isfinite(intensity) && isfinite(kelvin)) {
+      outPacket->ambientIntensity = intensity;
+      outPacket->ambientColorTemperature = kelvin;
+      outPacket->hasLightEstimate = true;
+    }
+  } else {
+    outPacket->ambientIntensity = 1000.0f;
+    outPacket->ambientColorTemperature = 6500.0f;
+  }
+
   outPacket->hasFrame = true;
   return true;
 }
@@ -316,25 +461,129 @@ int32_t godot_ar_copy_planes(GodotARPlanePacket *outPlanes, int32_t maxCount) {
   return copied;
 }
 
-bool godot_ar_raycast_floor(float screenX, float screenY, float outWorldPos[3], float outNormal[3]) {
+int32_t godot_ar_get_mesh_anchor_count(void) {
+  GodotARKitSessionOwner *owner = [GodotARKitSessionOwner shared];
+  @synchronized(owner.meshEntries) {
+    return (int32_t)owner.meshEntries.count;
+  }
+}
+
+bool godot_ar_copy_mesh_anchor(int32_t index, char outId[40], uint64_t *outVersion,
+                               float *outWorldVertices, int32_t maxVertices, int32_t *outVertexCount,
+                               uint32_t *outIndices, int32_t maxIndices, int32_t *outIndexCount) {
+  if (index < 0 || outId == NULL || outVersion == NULL ||
+      outWorldVertices == NULL || outVertexCount == NULL ||
+      outIndices == NULL || outIndexCount == NULL) {
+    return false;
+  }
+  *outVertexCount = 0;
+  *outIndexCount = 0;
+
+  if (@available(iOS 13.4, *)) {
+    GodotARKitSessionOwner *owner = [GodotARKitSessionOwner shared];
+    ARMeshAnchor *meshAnchor = nil;
+    uint64_t version = 0;
+    @synchronized(owner.meshEntries) {
+      if (index >= (int32_t)owner.meshEntries.count) return false;
+      GodotARMeshEntry *entry = owner.meshEntries[(NSUInteger)index];
+      if (![entry.anchor isKindOfClass:[ARMeshAnchor class]]) return false;
+      meshAnchor = (ARMeshAnchor *)entry.anchor;
+      version = entry.version;
+    }
+    if (meshAnchor == nil || !godot_ar_is_finite_mat4(meshAnchor.transform)) return false;
+
+    ARMeshGeometry *geo = meshAnchor.geometry;
+    if (geo == nil || geo.vertices == nil || geo.faces == nil) return false;
+    int32_t vCount = (int32_t)geo.vertices.count;
+    int32_t fCount = (int32_t)geo.faces.count;
+    int32_t vBytes = (int32_t)geo.vertices.buffer.length;
+    int32_t iBytes = (int32_t)geo.faces.buffer.length;
+    int32_t bpi = (int32_t)geo.faces.bytesPerIndex;
+    if (!godot_ar_validate_mesh_counts(vCount, fCount, vBytes, iBytes, bpi)) return false;
+    if (vCount > maxVertices || fCount * 3 > maxIndices) return false;
+
+    const uint8_t *vBase = (const uint8_t *)geo.vertices.buffer.contents;
+    const uint8_t *iBase = (const uint8_t *)geo.faces.buffer.contents;
+    if (vBase == NULL || iBase == NULL) return false;
+
+    size_t vOffset = (size_t)geo.vertices.offset;
+    size_t vStride = (size_t)geo.vertices.stride;
+    if (vOffset + (size_t)(vCount - 1) * vStride + sizeof(float) * 3 > (size_t)vBytes) {
+      return false;
+    }
+
+    simd_float4x4 xform = meshAnchor.transform;
+    for (int32_t v = 0; v < vCount; ++v) {
+      float raw[3] = {0.0f, 0.0f, 0.0f};
+      memcpy(raw, vBase + vOffset + (size_t)v * vStride, sizeof(raw));
+      simd_float4 lp = simd_make_float4(raw[0], raw[1], raw[2], 1.0f);
+      simd_float4 wp = simd_mul(xform, lp);
+      if (!godot_ar_is_finite_vec3(wp.xyz)) return false;
+      outWorldVertices[v * 3 + 0] = wp.x;
+      outWorldVertices[v * 3 + 1] = wp.y;
+      outWorldVertices[v * 3 + 2] = wp.z;
+    }
+
+    int32_t totalIndices = fCount * 3;
+    for (int32_t idx = 0; idx < totalIndices; ++idx) {
+      uint32_t val = 0;
+      if (bpi == 4) {
+        memcpy(&val, iBase + (size_t)idx * 4, 4);
+      } else {
+        uint16_t val16 = 0;
+        memcpy(&val16, iBase + (size_t)idx * 2, 2);
+        val = (uint32_t)val16;
+      }
+      if (val >= (uint32_t)vCount) return false;
+      outIndices[idx] = val;
+    }
+
+    strlcpy(outId, meshAnchor.identifier.UUIDString.UTF8String ?: "", 40);
+    *outVersion = version;
+    *outVertexCount = vCount;
+    *outIndexCount = totalIndices;
+    return true;
+  }
+  return false;
+}
+
+bool godot_ar_raycast_floor(float normX, float normY, float outWorldPos[3], float outNormal[3]) {
   if (outWorldPos == NULL || outNormal == NULL) return false;
-  if (!isfinite(screenX) || !isfinite(screenY)) return false;
+  if (!isfinite(normX) || !isfinite(normY)) return false;
   ARSession *session = [GodotARKitSessionOwner shared].session;
   ARFrame *frame = session.currentFrame;
   if (frame == nil) return false;
-  ARRaycastQuery *query = [frame raycastQueryFromPoint:CGPointMake(screenX, screenY)
-                                      allowingTarget:ARRaycastTargetExistingPlaneGeometry
-                                           alignment:ARRaycastTargetAlignmentHorizontal];
-  if (query == nil) return false;
-  NSArray<ARRaycastResult *> *results = [session raycast:query];
-  ARRaycastResult *first = results.firstObject;
-  if (first == nil || !godot_ar_is_finite_mat4(first.worldTransform)) return false;
-  simd_float3 pos = first.worldTransform.columns[3].xyz;
-  simd_float3 up = first.worldTransform.columns[1].xyz;
-  if (!godot_ar_is_finite_vec3(pos) || !godot_ar_is_finite_vec3(up)) return false;
-  outWorldPos[0] = pos.x; outWorldPos[1] = pos.y; outWorldPos[2] = pos.z;
-  outNormal[0] = up.x; outNormal[1] = up.y; outNormal[2] = up.z;
-  return true;
+
+  UIInterfaceOrientation orient = godot_ar_active_orientation();
+  CGSize viewport = godot_ar_active_viewport();
+  CGFloat px = (CGFloat)(normX <= 1.0f && normX >= 0.0f ? normX * viewport.width : normX);
+  CGFloat py = (CGFloat)(normY <= 1.0f && normY >= 0.0f ? normY * viewport.height : normY);
+  CGPoint screenPt = CGPointMake(px, py);
+  (void)orient;
+
+  ARRaycastTarget targets[3] = {
+    ARRaycastTargetExistingPlaneGeometry,
+    ARRaycastTargetExistingPlaneInfinite,
+    ARRaycastTargetEstimatedPlane,
+  };
+  for (int t = 0; t < 3; ++t) {
+    ARRaycastQuery *query = [frame raycastQueryFromPoint:screenPt
+                                          allowingTarget:targets[t]
+                                               alignment:ARRaycastTargetAlignmentHorizontal];
+    if (query == nil) continue;
+    NSArray<ARRaycastResult *> *results = [session raycast:query];
+    ARRaycastResult *first = results.firstObject;
+    if (first != nil && godot_ar_is_finite_mat4(first.worldTransform)) {
+      simd_float3 pos = first.worldTransform.columns[3].xyz;
+      simd_float3 up = first.worldTransform.columns[1].xyz;
+      if (godot_ar_is_finite_vec3(pos) && godot_ar_is_finite_vec3(up)) {
+        outWorldPos[0] = pos.x; outWorldPos[1] = pos.y; outWorldPos[2] = pos.z;
+        outNormal[0] = up.x; outNormal[1] = up.y; outNormal[2] = up.z;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 bool godot_ar_get_motion(GodotMotionPacket *outMotion) {
@@ -348,11 +597,11 @@ bool godot_ar_get_motion(GodotMotionPacket *outMotion) {
   return outMotion->available;
 }
 
-bool godot_ar_acquire_camera_textures(void **outYTexture, void **outCbCrTexture,
-                                      int32_t *outWidth, int32_t *outHeight) {
+bool godot_ar_acquire_camera_textures_ex(void **outYTexture, void **outCbCrTexture,
+                                         int32_t *outYWidth, int32_t *outYHeight,
+                                         int32_t *outCWidth, int32_t *outCHeight) {
   if (outYTexture == NULL || outCbCrTexture == NULL) return false;
   GodotARKitSessionOwner *owner = [GodotARKitSessionOwner shared];
-  [owner releaseTextures];
   ARFrame *frame = owner.session.currentFrame;
   if (frame == nil || owner.textureCache == NULL) return false;
   CVPixelBufferRef pixelBuffer = frame.capturedImage;
@@ -362,26 +611,42 @@ bool godot_ar_acquire_camera_textures(void **outYTexture, void **outCbCrTexture,
   size_t wC = CVPixelBufferGetWidthOfPlane(pixelBuffer, 1);
   size_t hC = CVPixelBufferGetHeightOfPlane(pixelBuffer, 1);
   if (wY == 0 || hY == 0 || wC == 0 || hC == 0) return false;
+
+  int nextSlot = (owner.texSlot + 1) & 1;
+  CVMetalTextureRef newY = NULL;
+  CVMetalTextureRef newC = NULL;
   CVReturn rY = CVMetalTextureCacheCreateTextureFromImage(
       kCFAllocatorDefault, owner.textureCache, pixelBuffer, NULL,
-      MTLPixelFormatR8Unorm, wY, hY, 0, &owner.retainedY);
+      MTLPixelFormatR8Unorm, wY, hY, 0, &newY);
   CVReturn rC = CVMetalTextureCacheCreateTextureFromImage(
       kCFAllocatorDefault, owner.textureCache, pixelBuffer, NULL,
-      MTLPixelFormatRG8Unorm, wC, hC, 1, &owner.retainedCbCr);
-  if (rY != kCVReturnSuccess || rC != kCVReturnSuccess ||
-      owner.retainedY == NULL || owner.retainedCbCr == NULL) {
-    [owner releaseTextures];
+      MTLPixelFormatRG8Unorm, wC, hC, 1, &newC);
+  if (rY != kCVReturnSuccess || rC != kCVReturnSuccess || newY == NULL || newC == NULL) {
+    if (newY != NULL) CFRelease(newY);
+    if (newC != NULL) CFRelease(newC);
     return false;
   }
-  *outYTexture = (__bridge void *)CVMetalTextureGetTexture(owner.retainedY);
-  *outCbCrTexture = (__bridge void *)CVMetalTextureGetTexture(owner.retainedCbCr);
-  if (outWidth) *outWidth = (int32_t)wY;
-  if (outHeight) *outHeight = (int32_t)hY;
+
+  [owner storeY:newY cbCr:newC inSlot:nextSlot];
+  owner.texSlot = nextSlot;
+  CVMetalTextureCacheFlush(owner.textureCache, 0);
+
+  *outYTexture = (__bridge void *)CVMetalTextureGetTexture(newY);
+  *outCbCrTexture = (__bridge void *)CVMetalTextureGetTexture(newC);
+  if (outYWidth) *outYWidth = (int32_t)wY;
+  if (outYHeight) *outYHeight = (int32_t)hY;
+  if (outCWidth) *outCWidth = (int32_t)wC;
+  if (outCHeight) *outCHeight = (int32_t)hC;
   return true;
 }
 
+bool godot_ar_acquire_camera_textures(void **outYTexture, void **outCbCrTexture,
+                                      int32_t *outWidth, int32_t *outHeight) {
+  return godot_ar_acquire_camera_textures_ex(outYTexture, outCbCrTexture, outWidth, outHeight, NULL, NULL);
+}
+
 void godot_ar_release_camera_textures(void) {
-  [[GodotARKitSessionOwner shared] releaseTextures];
+  [[GodotARKitSessionOwner shared] releaseAllTextures];
 }
 
 uint32_t godot_ar_tracking_interruptions(void) {
@@ -407,10 +672,24 @@ void godot_ar_reset_tracking(void) {}
 void godot_ar_shutdown_session(void) {}
 bool godot_ar_get_camera(GodotARCameraPacket *outPacket) { (void)outPacket; return false; }
 int32_t godot_ar_copy_planes(GodotARPlanePacket *outPlanes, int32_t maxCount) { (void)outPlanes; (void)maxCount; return 0; }
-bool godot_ar_raycast_floor(float screenX, float screenY, float outWorldPos[3], float outNormal[3]) {
-  (void)screenX; (void)screenY; (void)outWorldPos; (void)outNormal; return false;
+int32_t godot_ar_get_mesh_anchor_count(void) { return 0; }
+bool godot_ar_copy_mesh_anchor(int32_t index, char outId[40], uint64_t *outVersion,
+                               float *outWorldVertices, int32_t maxVertices, int32_t *outVertexCount,
+                               uint32_t *outIndices, int32_t maxIndices, int32_t *outIndexCount) {
+  (void)index; (void)outId; (void)outVersion; (void)outWorldVertices; (void)maxVertices;
+  (void)outVertexCount; (void)outIndices; (void)maxIndices; (void)outIndexCount;
+  return false;
+}
+bool godot_ar_raycast_floor(float normX, float normY, float outWorldPos[3], float outNormal[3]) {
+  (void)normX; (void)normY; (void)outWorldPos; (void)outNormal; return false;
 }
 bool godot_ar_get_motion(GodotMotionPacket *outMotion) { (void)outMotion; return false; }
+bool godot_ar_acquire_camera_textures_ex(void **outYTexture, void **outCbCrTexture,
+                                         int32_t *outYWidth, int32_t *outYHeight,
+                                         int32_t *outCWidth, int32_t *outCHeight) {
+  (void)outYTexture; (void)outCbCrTexture; (void)outYWidth; (void)outYHeight;
+  (void)outCWidth; (void)outCHeight; return false;
+}
 bool godot_ar_acquire_camera_textures(void **outYTexture, void **outCbCrTexture, int32_t *outWidth, int32_t *outHeight) {
   (void)outYTexture; (void)outCbCrTexture; (void)outWidth; (void)outHeight; return false;
 }

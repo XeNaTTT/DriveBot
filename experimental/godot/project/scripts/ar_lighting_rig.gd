@@ -6,7 +6,7 @@ extends Node3D
 ## Strictly avoids Forward+-only features so iOS Metal maintains transparent AR + 60 FPS target.
 
 const MAX_DUST_MOTES := 140
-const QUALITY_PRESETS := ["ULTRA", "BALANCED", "RAW AR"]
+const QUALITY_PRESETS: PackedStringArray = PackedStringArray(["ULTRA", "BALANCED", "RAW AR"])
 
 var _world_env: WorldEnvironment = null
 var _env: Environment = null
@@ -266,9 +266,28 @@ func set_external_camera_backdrop(active: bool) -> void:
 	if _env == null:
 		return
 	if active:
-		_env.background_mode = Environment.BG_CLEAR_COLOR
+		# Renders CanvasLayer -1 (ARKit YCbCr live camera) cleanly behind all 3D geometry.
+		_env.background_mode = Environment.BG_CANVAS
+		_env.background_canvas_max_layer = -1
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	else:
 		_env.background_mode = Environment.BG_SKY
+
+func apply_ar_light_estimate(ambient_intensity: float, color_temp_kelvin: float) -> void:
+	if _env == null:
+		return
+	var norm_int := clampf(ambient_intensity / 1000.0, 0.35, 1.65)
+	_env.ambient_light_energy = lerpf(0.38, 1.05, clampf((norm_int - 0.35) / 1.30, 0.0, 1.0))
+	if _sun_light != null:
+		var warmth := clampf((6500.0 - color_temp_kelvin) / 3000.0, -0.4, 0.8)
+		var base_col := Color(1.0, 0.84, 0.60)
+		if warmth > 0.0:
+			base_col = base_col.lerp(Color(1.0, 0.72, 0.44), warmth * 0.5)
+		else:
+			base_col = base_col.lerp(Color(0.86, 0.94, 1.0), -warmth * 0.5)
+		_sun_light.light_color = base_col
+		_sun_light.light_energy = clampf(2.1 * norm_int, 1.0, 3.2)
 
 func anchor_atmosphere_to(origin: Vector3) -> void:
 	if _reflection_probe != null:
@@ -318,10 +337,10 @@ func apply_quality_preset(preset_name: String, post_mat: ShaderMaterial) -> void
 			_dust_mm.visible_instance_count = MAX_DUST_MOTES
 		if post_mat != null:
 			post_mat.set_shader_parameter("effect_strength", 1.0)
-			post_mat.set_shader_parameter("grade_strength", 0.78)
-			post_mat.set_shader_parameter("ca_strength", 0.0028)
-			post_mat.set_shader_parameter("grain_strength", 0.038)
-			post_mat.set_shader_parameter("vignette_strength", 0.28)
+			post_mat.set_shader_parameter("grade_strength", 0.55)
+			post_mat.set_shader_parameter("ca_strength", 0.0005)
+			post_mat.set_shader_parameter("grain_strength", 0.014)
+			post_mat.set_shader_parameter("vignette_strength", 0.16)
 	elif preset_name == "BALANCED":
 		if _sun_light != null:
 			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -365,6 +384,6 @@ func get_active_preset() -> String:
 
 func cycle_next_preset(post_mat: ShaderMaterial) -> String:
 	var idx := QUALITY_PRESETS.find(_active_preset)
-	var next := QUALITY_PRESETS[(idx + 1) % QUALITY_PRESETS.size()]
+	var next: String = QUALITY_PRESETS[(idx + 1) % QUALITY_PRESETS.size()]
 	apply_quality_preset(next, post_mat)
 	return next
