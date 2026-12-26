@@ -11,7 +11,7 @@ enum PoliceModel: CaseIterable {
 @MainActor final class RallyPoliceModels {
   private var templates: [PoliceModel:Entity] = [:]
   private var pool: [(PoliceModel,Entity)] = []
-  func trim() { pool.removeAll(); templates.removeAll() }
+  func trim() { pool.removeAll() }
   func recycle(_ car:StreetCar,_ model:PoliceModel) {
     car.pose.removeFromParent()
     if car.damage.percent == 0 && pool.count<4 {

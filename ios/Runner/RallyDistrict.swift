@@ -79,11 +79,16 @@ final class RallyDistrict {
   private var nextTrafficSample: TimeInterval = 0
 
   var pressureUntil: TimeInterval = 0
+  var freezeCityGrowth = false
   func releaseUnusedResources() {
     hideSamples()
-    residenceTemplates.removeAll()
-    shopTemplates.removeAll()
-    signMeshes.removeAll()
+    // Keep USDZ templates while lots exist so LOD reloads never re-parse USDZ on Main Thread
+    // or allocate duplicate CoreRE GPU mesh/texture handles.
+    if scenery.isEmpty {
+      residenceTemplates.removeAll()
+      shopTemplates.removeAll()
+      signMeshes.removeAll()
+    }
   }
 
   func reset() {
@@ -116,6 +121,9 @@ final class RallyDistrict {
     lastLOD = -.infinity
     highlighted = nil
     lastAttempt = -.infinity
+    freezeCityGrowth = false
+    boxMeshes.removeAll()
+    boxMaterials.removeAll()
   }
 
   func updateDetail(view: ARView, camera: SIMD3<Float>, time: TimeInterval, walkerPosition: SIMD3<Float>?, parkedCar: Entity?,
@@ -199,10 +207,11 @@ final class RallyDistrict {
   }
 
   func updateScenery(camera: SIMD3<Float>, time: TimeInterval) {
-    let expanded = scenery.count > 36
-    let detailedRange: Float = time < pressureUntil ? 1.2 : expanded ? 2.25 : 3.0
-    let reloadRange: Float = time < pressureUntil ? 0.85 : expanded ? 2.0 : 2.6
-    let unloadRange: Float = time < pressureUntil ? 1.8 : 4.0
+    let expanded = scenery.count > 16
+    let pressured = time < pressureUntil
+    let detailedRange: Float = pressured ? 1.05 : expanded ? 1.85 : 2.35
+    let reloadRange: Float = pressured ? 0.80 : expanded ? 1.55 : 2.0
+    let unloadRange: Float = pressured ? 1.65 : 3.1
     for i in scenery.indices {
       guard !destroyed.contains(i) else { continue }
       let lot = scenery[i], distance = simd_distance(camera,lot.center)
@@ -223,6 +232,9 @@ final class RallyDistrict {
         scenery[i].stage = nil
         details[i].parts.removeAll()
       } else if distance < reloadRange, lot.front == nil {
+        let templateCached = rewards[i].map { shopTemplates[$0.storefrontID] != nil }
+          ?? (residenceTemplates[lot.kind * 16 + lot.floors] != nil)
+        guard !pressured || templateCached else { continue }
         coordinator.remove(lot.silhouette)
         scenery[i].silhouette = nil
         let model = rewards[i].map { storefront($0) } ?? residence(floors:lot.floors,kind:lot.kind)
@@ -547,6 +559,7 @@ final class RallyDistrict {
 
     let density = roomDensity
     fleet.activeCarLimit = density.streetCarCap
+    guard !freezeCityGrowth else { return }
     let remaining = Self.remainingLots(near:focus,streets:neighborhoods,density:density)
     guard remaining >= density.minBlockLots else { return }
     candidateCount = 0
@@ -699,7 +712,7 @@ final class RallyDistrict {
     for i in scenery.indices {
       let lot = scenery[i]
       guard !destroyed.contains(i) else { continue }
-      let range: Float = lot.resident ? 3.8 : 2.8
+      let range: Float = lot.resident ? 2.6 : 1.9
       let needed = interests.contains { simd_distance_squared($0,lot.center) < range*range }
       guard needed != lot.resident else { continue }
       scenery[i].resident = needed
@@ -723,8 +736,39 @@ final class RallyDistrict {
                          0,2,4,2,6,4,1,5,3,3,5,7])
   }
 
+  private struct BoxMeshKey: Hashable { let sx, sy, sz: Int }
+  private var boxMeshes: [BoxMeshKey: MeshResource] = [:]
+  private var boxMaterials: [UInt32: SimpleMaterial] = [:]
+  private lazy var pavingMaterial = SimpleMaterial(color: UIColor(red:0.80,green:0.73,blue:0.64,alpha:1), isMetallic: false)
+
+  private func cachedMaterial(for color: UIColor) -> SimpleMaterial {
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+    color.getRed(&r, green: &g, blue: &b, alpha: &a)
+    let key = (UInt32(max(0, min(255, Int((r * 255).rounded())))) << 24)
+      | (UInt32(max(0, min(255, Int((g * 255).rounded())))) << 16)
+      | (UInt32(max(0, min(255, Int((b * 255).rounded())))) << 8)
+      | UInt32(max(0, min(255, Int((a * 255).rounded()))))
+    if let cached = boxMaterials[key] { return cached }
+    let mat = SimpleMaterial(color: color, isMetallic: false)
+    if boxMaterials.count < 32 { boxMaterials[key] = mat }
+    return mat
+  }
+
   @discardableResult private func box(_ size: SIMD3<Float>, _ color: UIColor, at point: SIMD3<Float>, in parent: Entity) -> ModelEntity {
-    let part = ModelEntity(mesh: .generateBox(size: size, cornerRadius: min(size.x,min(size.y,size.z))*0.13), materials: [SimpleMaterial(color: color, isMetallic: false)])
+    let key = BoxMeshKey(
+      sx: Int((size.x * 10000).rounded()),
+      sy: Int((size.y * 10000).rounded()),
+      sz: Int((size.z * 10000).rounded())
+    )
+    let mesh: MeshResource
+    if let cached = boxMeshes[key] {
+      mesh = cached
+    } else {
+      let created = MeshResource.generateBox(size: size, cornerRadius: min(size.x,min(size.y,size.z))*0.13)
+      if boxMeshes.count < 64 { boxMeshes[key] = created }
+      mesh = created
+    }
+    let part = ModelEntity(mesh: mesh, materials: [cachedMaterial(for: color)])
     part.position = point
     parent.addChild(part)
     return part
@@ -769,7 +813,6 @@ final class RallyDistrict {
     let stage = Entity()
     parent.addChild(stage)
     // A flush paver links adjacent frontages without adding physics or covering doors.
-    let paving = UIColor(red:0.80,green:0.73,blue:0.64,alpha:1)
     if neighborhoods.indices.contains(district), neighborhoods[district].lots.indices.contains(slot) {
       let corners = neighborhoods[district].paving(slot)
       if corners.allSatisfy({ simd_length($0) < 0.1 }) {
@@ -777,7 +820,7 @@ final class RallyDistrict {
         path.positions = MeshBuffers.Positions(corners)
         path.primitives = .triangles([0,1,2,2,1,3])
         if let mesh = try? MeshResource.generate(from:[path]) {
-          stage.addChild(ModelEntity(mesh:mesh,materials:[SimpleMaterial(color:paving,isMetallic:false)]))
+          stage.addChild(ModelEntity(mesh:mesh,materials:[pavingMaterial]))
         }
       }
     }
