@@ -25,7 +25,7 @@ func _ready() -> void:
 	if not session.initialize():
 		var retry := button(session.error,Vector2(120,180),Vector2(730,60))
 		retry.pressed.connect(func():
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(Life.MARKER))
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(session.marker))
 			get_tree().reload_current_scene())
 		return
 	var city := Coast.new()
@@ -39,7 +39,7 @@ func _ready() -> void:
 	if car.wheels.size()!=4:
 		push_error("Camper requires four wheels")
 		return
-	if not car.import_vehicle_state(State.read(Life.SAVE)): car.reset_car()
+	if not car.import_vehicle_state(State.read(session.save_path)): car.reset_car()
 	arm.spring_length = 9
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.35
@@ -76,6 +76,9 @@ func button(title:String, p:Vector2, size:Vector2) -> Button:
 	return b
 
 func controls() -> void:
+	var prefs := ConfigFile.new()
+	if prefs.load("user://controls.cfg")==OK:
+		sensitivity = clampf(float(prefs.get_value("steering","gain",1.0)),0.5,2.0)
 	var size := get_viewport().get_visible_rect().size
 	var y := size.y-94
 	for item in [["DRIFT",56,y-82],["◀",56,y],["▶",164,y],["BREMSE",size.x-266,y],["GAS",size.x-158,y],["NOS",size.x-158,y-82]]:
@@ -88,10 +91,12 @@ func controls() -> void:
 	inv.pressed.connect(func():
 		inverted = not inverted
 		inv.text = "INV ✓" if inverted else "INV –")
-	var sense := button("1.0×",Vector2(248,16),Vector2(70,44))
+	var sense := button("%.1f×" % sensitivity,Vector2(248,16),Vector2(70,44))
 	sense.pressed.connect(func():
 		sensitivity = 0.5 if sensitivity>=2 else sensitivity+0.5
-		sense.text = "%.1f×" % sensitivity)
+		sense.text = "%.1f×" % sensitivity
+		prefs.set_value("steering","gain",sensitivity)
+		prefs.save("user://controls.cfg"))
 	var debug := button("FPS",Vector2(size.x-136,16),Vector2(80,44))
 	debug.pressed.connect(func(): stats.visible = not stats.visible)
 	for label in [speed,stats]:
@@ -165,8 +170,10 @@ func _notification(what:int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		held.clear()
 		get_tree().paused = true
+		RenderingServer.render_loop_enabled = false
 		session.save(car.export_vehicle_state())
 	elif what in [NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN]:
+		RenderingServer.render_loop_enabled = true
 		get_tree().paused = false
 
 func _exit_tree() -> void:

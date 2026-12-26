@@ -1,6 +1,6 @@
 extends RefCounted
-const MARKER := "user://initializing"
-const SAVE := "user://vehicle-v1.json"
+var marker := "user://initializing"
+var save_path := "user://vehicle-v1.json"
 const State = preload("res://scripts/state.gd")
 var began := Time.get_ticks_msec()
 var error := ""
@@ -9,10 +9,10 @@ var loaded_ms := 0
 var running := false
 
 func initialize() -> bool:
-	if FileAccess.file_exists(MARKER):
+	if FileAccess.file_exists(marker):
 		error = "Start unterbrochen – zurück zur AR-App oder erneut versuchen."
 		return false
-	var f := FileAccess.open(MARKER, FileAccess.WRITE)
+	var f := FileAccess.open(marker, FileAccess.WRITE)
 	if not f:
 		error = "Startmarker nicht verfügbar"
 		return false
@@ -22,17 +22,17 @@ func initialize() -> bool:
 
 func start() -> void:
 	loaded_ms = Time.get_ticks_msec()-began
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(MARKER))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(marker))
 	launches += 1
 	running = true
 
 func save(data: Dictionary) -> void:
 	if not State.vehicle(data): return
-	var f := FileAccess.open(SAVE+".tmp",FileAccess.WRITE)
+	var f := FileAccess.open(save_path+".tmp",FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
 		f.close()
-		DirAccess.rename_absolute(ProjectSettings.globalize_path(SAVE+".tmp"),ProjectSettings.globalize_path(SAVE))
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(save_path+".tmp"),ProjectSettings.globalize_path(save_path))
 
 func diagnostics(dt: float) -> String:
 	return "GODOT • %d FPS   %.1f ms   %.1f MiB (Godot)   %d draws   %d aktiv\nStart %d ms   Sitzungen %d   Thermik n/v   %s" % [

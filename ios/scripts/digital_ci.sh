@@ -30,10 +30,15 @@ run() {
 run --import
 run --fixed-fps 60 --script tests/contract.gd
 run --fixed-fps 60 --script tests/drive.gd
+run --script tests/pause.gd
 run --quit-after 20
 run --export-release iOS "$out/Digital.xcodeproj"
 test -f "$out/Digital.xcodeproj/project.pbxproj"
-grep -rl 'roomrallye-digital-v1' "$out/Digital" --include='*.plist' || exit 1
+plist="$out/Digital/Digital-Info.plist"
+grep -q 'roomrallye-digital-v1' "$plist"
+for key in NSCameraUsageDescription NSPhotoLibraryUsageDescription NSMicrophoneUsageDescription; do
+  if [[ -z "$(plutil -extract "$key" raw "$plist")" ]]; then plutil -remove "$key" "$plist"; fi
+done
 xcode-project use-profiles --project "$out/Digital.xcodeproj" --export-options-plist "$out/export.plist"
 xcodebuild -project "$out/Digital.xcodeproj" -scheme Digital -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$out/Digital.xcarchive" \

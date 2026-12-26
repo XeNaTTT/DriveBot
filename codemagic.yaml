@@ -244,6 +244,7 @@ workflows:
       - name: Test world switch and sign experimental Flutter host
         script: |
           set -eo pipefail
+          export GODOT_TEST_BIN="$PWD/build/digital/Godot.app/Contents/MacOS/Godot"
           flutter test --no-pub --dart-define=ENABLE_GODOT=true test/game_engine_test.dart
           xcode-project use-profiles --project ios/Runner.xcodeproj --export-options-plist "$PWD/build/digital/host.plist"
           printf '\nSWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) ENABLE_GODOT\n' >> ios/Flutter/Release.xcconfig

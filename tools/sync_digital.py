@@ -7,6 +7,7 @@ import shutil
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'godot' / 'data'
 OUT.mkdir(exist_ok=True)
+shutil.copyfile(ROOT / 'ios/Runner/Assets.xcassets/AppIcon.appiconset/1024.png', OUT/'icon.png')
 for path in ('vehicles/sunset_van', 'buildings/sunset_gas', 'buildings/rally_customs', 'buildings/ocean_breeze_hotel'):
     shutil.copyfile(ROOT / 'art_pipeline' / (path+'.glb'), OUT / (path.split('/')[1]+'.glb'))
 for name in ('vehicle', 'world'):

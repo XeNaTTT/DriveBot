@@ -128,6 +128,14 @@ func drive(dt: float, turn: float, gas: bool, stop: bool, held: bool, boost: boo
 	else: drift(held,gas,turn,local.z,local.x,contacts>=3)
 	for wheel in wheels:
 		if not wheel.use_as_steering: wheel.wheel_friction_slip = 2.8*(1.0-0.48*blend)
+	# Velocity feedback limits the spin while the rear tires are unloaded.
+	# Apply forces in the existing solver; never teleport or steer a second body.
+	if blend>0 and contacts>=3 and held:
+		var slip := local.x/maxf(1,local.z)
+		var desired := clampf(turn*1.3 + (slip+0.20*turn)*5.0,-1.45,1.45)
+		var torque := clampf((desired-angular_velocity.y)*38000,-40000,40000)
+		apply_torque(global_basis.y*torque*blend)
+		apply_central_force(global_basis.z*mass*minf(6,absf(local.x)*0.85)*blend)
 	steering = move_toward(steering,turn*lerpf(0.52,0.21,clampf(absf(local.z)/30,0,1)),2.8*dt)
 	boosting = boost and gas and not stop and nos>0
 	nos = clampf(nos+dt*(-0.28 if boosting else 0.055),0,1)

@@ -30,7 +30,7 @@ static func vehicle(d: Dictionary) -> bool:
 	for key in ["position","linearVelocity","angularVelocity"]:
 		if not vector(d.get(key)): return false
 	var q = d.get("rotation")
-	if not vector(q,4) or abs(Quaternion(q[0],q[1],q[2],q[3]).length_squared()-1.0) > 0.001: return false
+	if not vector(q,4) or q.min() < -1 or q.max() > 1 or abs(Quaternion(q[0],q[1],q[2],q[3]).length_squared()-1.0) > 0.001: return false
 	var t = d.get("miniTurbo")
 	var tune = d.get("tuning")
 	if not (t is Dictionary and t.size()==2 and tune is Dictionary and tune.size()==1): return false
