@@ -207,7 +207,37 @@ workflows:
       - build/native-logs/*.xcresult
 
   ios-godot-experimental:
-    name: Two Worlds · Ad Hoc
+    name: Two Worlds · Godot
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      flutter: *flutter_version
+      xcode: *xcode_version
+      ios_signing:
+        # Match the uploaded Godot profile and its linked distribution certificate.
+        distribution_type: app_store
+        bundle_identifier: de.driveassistant.ar.godot
+      vars:
+        GODOT_BUNDLE_ID: de.driveassistant.ar.godot
+    cache:
+      cache_paths:
+        - ~/.cache/room-rallye/4.6.3
+    scripts:
+      - *resolve
+      - name: Validate, export and sign isolated Digital World
+        script: bash ios/scripts/digital_ci.sh
+      - name: Test Flutter and Godot handoff
+        script: |
+          set -eo pipefail
+          export GODOT_TEST_BIN="$PWD/build/digital/Godot.app/Contents/MacOS/Godot"
+          flutter test --no-pub --dart-define=ENABLE_GODOT=true test/game_engine_test.dart
+    artifacts:
+      - build/digital/install/*.ipa
+      - build/digital/Digital-symbols.zip
+      - build/digital/*.log
+
+  ios-two-worlds-host:
+    name: Two Worlds · AR Host
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
@@ -215,16 +245,12 @@ workflows:
       xcode: *xcode_version
       cocoapods: default
       ios_signing:
-        provisioning_profiles:
-          - rally_ar_adhoc
-          - rally_digital_adhoc
-        certificates:
-          - rally_distribution
+        distribution_type: app_store
+        bundle_identifier: de.driveassistant.ar
       vars:
-        ENABLE_GODOT: "true"
+        BUNDLE_ID: de.driveassistant.ar
     cache:
       cache_paths:
-        - ~/.cache/room-rallye/4.6.3
         - ~/.cache/room-rallye/jolt-5.6.0
     scripts:
       - *toolchain
@@ -239,21 +265,17 @@ workflows:
             cp -R "$cache/Jolt" ios/DriveBotJolt/Vendor/
           fi
       - *pods
-      - name: Validate, export and sign isolated Digital World
-        script: bash ios/scripts/digital_ci.sh
-      - name: Test world switch and sign experimental Flutter host
+      - name: Sign experimental Flutter host separately
         script: |
           set -eo pipefail
-          export GODOT_TEST_BIN="$PWD/build/digital/Godot.app/Contents/MacOS/Godot"
-          flutter test --no-pub --dart-define=ENABLE_GODOT=true test/game_engine_test.dart
+          mkdir -p build/digital
           xcode-project use-profiles --project ios/Runner.xcodeproj --export-options-plist "$PWD/build/digital/host.plist"
           printf '\nSWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) ENABLE_GODOT\n' >> ios/Flutter/Release.xcconfig
-          flutter build ipa --release --no-pub --dart-define=ENABLE_GODOT=true \
+          flutter build ipa --build-number="$(date -u +%Y%m%d%H%M%S)" --release --no-pub --dart-define=ENABLE_GODOT=true \
             --export-options-plist="$PWD/build/digital/host.plist" 2>&1 | tee build/digital/host.log
           ditto -c -k --keepParent build/ios/archive/Runner.xcarchive/dSYMs build/digital/Host-symbols.zip
           cp -R ios/DriveBotJolt/Vendor/Jolt "$HOME/.cache/room-rallye/jolt-5.6.0/"
     artifacts:
-      - build/digital/install/*.ipa
       - build/ios/ipa/*.ipa
       - build/digital/*-symbols.zip
       - build/digital/*.log

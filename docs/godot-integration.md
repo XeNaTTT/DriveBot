@@ -12,10 +12,10 @@ Die experimentelle Garage sperrt Eingaben für die Übergabe. Swift speichert Au
 
 ## Start und Signatur
 
-1. Im Apple Developer Team QLQ959FUNR das Testgerät registrieren und die zusätzliche App-ID de.driveassistant.ar.digital anlegen. Zwei [Ad-Hoc-Profile](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile) mit dem iPhone und demselben Distributionszertifikat erstellen. Die AR-ID de.driveassistant.ar braucht ihre bisherigen Entitlements. Testdaten vor Installation sichern, da die AR-ID dieselbe bleibt.
-2. Unter [Codemagic Code Signing Identities](https://docs.codemagic.io/yaml-code-signing/signing-ios/) die Referenzen rally_distribution, rally_ar_adhoc und rally_digital_adhoc konfigurieren. Zertifikat mit privatem Schlüssel nur im Signing-Dienst hinterlegen.
-3. Auf experimental/godot-integration-v1 manuell ios-godot-experimental starten. Der Job prüft SHA-512 der CLI und Templates, generiert die Daten, prüft Import und Tests, exportiert Digital.xcodeproj, signiert beide Apps separat und archiviert IPAs, Logs und dSYMs. Keine Veröffentlichung. Vorhandenes TestFlight-Signing ist kein Ad-Hoc-Profil. Der Godot-Cache ist nach 4.6.3 getrennt, der Jolt-Cache nach 5.6.0 mit Commitprüfung.
-4. Beide IPAs z. B. mit Apple Configurator installieren. Digital zuerst direkt öffnen. Dann über den App-Umschalter zu Room Rallye und in der Garage oben SPIELWELT wählen. AR WORLD öffnet das bekannte Spiel. DIGITAL WORLD – BETA öffnet den Sunset Van. Eine andere AR-Fahrzeugauswahl bleibt für die Rückkehr gespeichert.
+1. Auf experimental/godot-integration-v1 manuell **ios-godot-experimental** starten. [Codemagic](https://docs.codemagic.io/yaml-code-signing/signing-ios/) wählt das vorhandene Profil Godot und das zugehörige Zertifikat anhand von app_store und de.driveassistant.ar.godot aus. Der Job prüft SHA-512 der CLI und Templates, generiert die Daten, prüft Import und Tests und archiviert die Digital-IPA, Logs und dSYMs.
+2. Nur für den Wechsel aus der Garage zusätzlich **ios-two-worlds-host** starten. Dieser Job signiert den experimentellen Flutter-Host separat mit de.driveassistant.ar. Beide Jobs haben keine automatische Veröffentlichung.
+3. App-Store-signierte IPAs benötigen für Tests auf dem iPhone eine separate TestFlight-Verteilung. Die digitale App verwendet dieselbe ID wie das bisherige Godot-Experiment. Vor dem Ersetzen dessen Daten sichern. Der Host ersetzt die AR-App.
+4. Digital direkt öffnen oder im experimentellen Host in der Garage SPIELWELT wählen. AR WORLD öffnet das bekannte Spiel. DIGITAL WORLD – BETA öffnet den Sunset Van. Eine andere AR-Fahrzeugauswahl bleibt für die Rückkehr gespeichert.
 5. Lokal in Xcode für den experimentellen Runner ENABLE_GODOT unter Active Compilation Conditions setzen und Flutter mit --dart-define=ENABLE_GODOT=true bauen. Im Standardbuild sind beide Flags aus. Godot ist kein Flutter-Asset und keine Runner-Linkabhängigkeit.
 
 ## Lokaler Lauf

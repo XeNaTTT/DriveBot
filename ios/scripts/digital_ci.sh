@@ -36,6 +36,8 @@ run --export-release iOS "$out/Digital.xcodeproj"
 test -f "$out/Digital.xcodeproj/project.pbxproj"
 plist="$out/Digital/Digital-Info.plist"
 grep -q 'roomrallye-digital-v1' "$plist"
+grep -Fq "PRODUCT_BUNDLE_IDENTIFIER = ${GODOT_BUNDLE_ID:?};" "$out/Digital.xcodeproj/project.pbxproj"
+plutil -replace CFBundleVersion -string "$(date -u +%Y%m%d%H%M%S)" "$plist"
 for key in NSCameraUsageDescription NSPhotoLibraryUsageDescription NSMicrophoneUsageDescription; do
   if [[ -z "$(plutil -extract "$key" raw "$plist")" ]]; then plutil -remove "$key" "$plist"; fi
 done
