@@ -1,0 +1,14 @@
+[config]
+name="GodotARKitBridge"
+binary="GodotARKitBridge.xcframework"
+initialization="godot_arkit_plugin_init"
+deinitialization="godot_arkit_plugin_deinit"
+
+[dependencies]
+linked=[]
+embedded=[]
+system=["ARKit.framework","CoreMotion.framework","CoreVideo.framework","Metal.framework","QuartzCore.framework","UIKit.framework"]
+capabilities=["arkit","camera"]
+files=[]
+linker_flags=["-ObjC"]
+plist=["NSCameraUsageDescription:Room Rallye Godot nutzt die Kamera für ARKit-Tracking und Bodenerkennung.","NSMotionUsageDescription:Room Rallye Godot nutzt Bewegungssensoren für die Neigungslenkung."]

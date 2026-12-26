@@ -205,3 +205,123 @@ workflows:
     artifacts:
       - build/native-logs/*.log
       - build/native-logs/*.xcresult
+
+  ios-godot-experimental:
+    name: Godot AR Experimental (Manual TestFlight)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    # Intentionally NO triggering: block — must be started manually.
+    # Publishes ONLY to the separate experimental TestFlight app (de.driveassistant.ar.godot).
+    integrations:
+      app_store_connect: DriveBot
+    environment:
+      xcode: *xcode_version
+      vars:
+        ENABLE_GODOT: "true"
+        GODOT_VERSION: "4.6"
+        GODOT_BUNDLE_ID: de.driveassistant.ar.godot
+        APPLE_TEAM_ID: QLQ959FUNR
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: de.driveassistant.ar.godot
+    cache:
+      cache_paths:
+        - ~/.cache/godot-cli
+        - ~/.cache/godot-cpp-4.6
+        - ~/Library/Application Support/Godot/export_templates
+    scripts:
+      - name: Verify Classic isolation & static Godot experiment contracts
+        script: |
+          set -e
+          node experimental/godot/scripts/verify_godot_experiment.js
+      - name: Prepare compatible assets and App Store icon (read-only from Classic)
+        script: |
+          set -e
+          cp ios/Runner/Assets.xcassets/AppIcon.appiconset/1024.png experimental/godot/project/icon.png
+          python3 experimental/godot/scripts/prepare_godot_assets.py
+      - name: Install Godot 4.6 CLI and iOS export templates
+        script: |
+          set -e
+          GODOT_APP="$HOME/.cache/godot-cli/${GODOT_VERSION}-stable/Godot.app"
+          GODOT_BIN="$GODOT_APP/Contents/MacOS/Godot"
+          if [ ! -x "$GODOT_BIN" ]; then
+            mkdir -p "$HOME/.cache/godot-cli/${GODOT_VERSION}-stable"
+            curl --location --fail --retry 3 --continue-at - \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip" \
+              -o /tmp/godot-macos.zip
+            unzip -q -o /tmp/godot-macos.zip -d "$HOME/.cache/godot-cli/${GODOT_VERSION}-stable"
+            rm -f /tmp/godot-macos.zip
+          fi
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$CM_ENV"
+          "$GODOT_BIN" --version
+
+          TEMPLATES_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          if [ ! -f "$TEMPLATES_DIR/ios.zip" ]; then
+            mkdir -p "$TEMPLATES_DIR"
+            curl --location --fail --retry 3 --continue-at - \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
+              -o /tmp/godot-templates.zip
+            unzip -q -o /tmp/godot-templates.zip -d /tmp/godot-templates-extract
+            cp -R /tmp/godot-templates-extract/templates/* "$TEMPLATES_DIR/"
+            rm -rf /tmp/godot-templates.zip /tmp/godot-templates-extract
+          fi
+          ls -lh "$TEMPLATES_DIR/ios.zip"
+      - name: Build native iOS ARKit GDExtension (GodotARKitBridge.xcframework)
+        script: |
+          set -e
+          bash experimental/godot/ios/gdextension/build_arkit_gdextension.sh
+          test -d experimental/godot/project/bin/ios/GodotARKitBridge.xcframework
+      - name: Generate unique build number and export iPhone-only Xcode project
+        script: |
+          set -e
+          NEXT_BUILD_NUMBER=$(date -u +%Y%m%d%H%M%S)
+          echo "Generated build number: $NEXT_BUILD_NUMBER"
+          echo "NEXT_BUILD_NUMBER=$NEXT_BUILD_NUMBER" >> "$CM_ENV"
+
+          python3 -c '
+          from pathlib import Path
+          import sys
+          p = Path("experimental/godot/project/export_presets.cfg")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace("application/version=\"1\"", f"application/version=\"{sys.argv[1]}\"")
+          p.write_text(text, encoding="utf-8")
+          ' "$NEXT_BUILD_NUMBER"
+
+          mkdir -p experimental/godot/build/ios
+          "$GODOT_BIN" --headless --path experimental/godot/project --import || true
+          "$GODOT_BIN" --headless --path experimental/godot/project --export-release "iOS (iPhone Only - Experimental)" ../build/ios/RoomRallyeGodotExp.xcodeproj
+
+          PLIST="experimental/godot/build/ios/RoomRallyeGodotExp/RoomRallyeGodotExp-Info.plist"
+          if [ -f "$PLIST" ]; then
+            /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST" \
+              || /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription Room Rallye Godot nutzt die Kamera für Live-AR-Hintergrund und Tracking." "$PLIST" \
+              || /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Room Rallye Godot nutzt die Kamera für Live-AR-Hintergrund und Tracking." "$PLIST"
+            /usr/libexec/PlistBuddy -c "Set :NSMotionUsageDescription Room Rallye Godot nutzt Bewegungssensoren für die Neigungslenkung." "$PLIST" \
+              || /usr/libexec/PlistBuddy -c "Add :NSMotionUsageDescription string Room Rallye Godot nutzt Bewegungssensoren für die Neigungslenkung." "$PLIST"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEXT_BUILD_NUMBER" "$PLIST" \
+              || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $NEXT_BUILD_NUMBER" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.1.0" "$PLIST" \
+              || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 0.1.0" "$PLIST"
+          fi
+      - name: Set up iOS signing and build TestFlight IPA
+        script: |
+          set -e
+          set -o pipefail
+          xcode-project use-profiles --project experimental/godot/build/ios/RoomRallyeGodotExp.xcodeproj
+          xcode-project build-ipa \
+            --project experimental/godot/build/ios/RoomRallyeGodotExp.xcodeproj \
+            --scheme RoomRallyeGodotExp \
+            --ipa-directory experimental/godot/build/ios/ipa \
+            --archive-xcargs "TARGETED_DEVICE_FAMILY=1 PRODUCT_BUNDLE_IDENTIFIER=$GODOT_BUNDLE_ID CURRENT_PROJECT_VERSION=$NEXT_BUILD_NUMBER MARKETING_VERSION=0.1.0" \
+            2>&1 | tee experimental/godot/build/godot-ios-build.log
+    artifacts:
+      - experimental/godot/build/ios/ipa/*.ipa
+      - experimental/godot/build/*.log
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false
