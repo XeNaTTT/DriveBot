@@ -187,7 +187,7 @@ check(postShader.includes("grade_strength"), "cinematic_ar_post.gdshader missing
 check(postShader.includes("grain_strength"), "cinematic_ar_post.gdshader missing film grain");
 
 const lightingRig = fs.readFileSync(path.join(projRoot, "scripts/ar_lighting_rig.gd"), "utf8");
-for (const token of ["BG_CLEAR_COLOR", "AMBIENT_SOURCE_SKY", "TONE_MAPPER_ACES", "glow_enabled = true", "shadow_enabled = true"]) {
+for (const token of ["BG_CAMERA_FEED", "background_camera_feed_id", "AMBIENT_SOURCE_SKY", "TONE_MAPPER_ACES", "glow_enabled = true", "shadow_enabled = true"]) {
   check(lightingRig.includes(token), `ar_lighting_rig.gd missing ${token}`);
 }
 for (const forbidden of ["sdfgi_enabled", "ssao_enabled", "ssil_enabled", "ssr_enabled", "volumetric_fog_enabled"]) {
@@ -195,6 +195,9 @@ for (const forbidden of ["sdfgi_enabled", "ssao_enabled", "ssil_enabled", "ssr_e
   check(!codeOnly.includes(forbidden), `ar_lighting_rig.gd must NOT enable Forward+-only ${forbidden}`);
 }
 
+// 8b. Regression guards for white-screen fix & floating 15cm wheels fix
+const projectCfg = fs.readFileSync(path.join(projRoot, "project.godot"), "utf8");
+check(projectCfg.includes("viewport/transparent_background=false"), "project.godot must set viewport/transparent_background=false to prevent white iOS UIView bleed");
 // 9. Scene layer ordering, load_steps, ExtResource/SubResource consistency & res:// resolution
 check(mainScene.includes('[node name="CameraLayer" type="CanvasLayer" parent="."]\nlayer = -1'), "main_ar.tscn CameraLayer must be layer = -1");
 check(mainScene.includes('[node name="PostProcessLayer" type="CanvasLayer" parent="."]\nlayer = 0'), "main_ar.tscn PostProcessLayer must be layer = 0");

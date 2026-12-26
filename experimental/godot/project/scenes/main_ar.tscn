@@ -51,6 +51,10 @@ script = ExtResource("9")
 layer = -1
 
 [node name="CameraBackdrop" type="ColorRect" parent="CameraLayer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
 material = SubResource("ShaderMat_cam")
 script = ExtResource("6")
 

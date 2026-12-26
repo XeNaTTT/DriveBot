@@ -48,10 +48,10 @@ func _ready() -> void:
 
 	if Engine.has_singleton("GodotARKitBridge"):
 		_ar_plugin = Engine.get_singleton("GodotARKitBridge")
+		_lighting_rig.set_external_camera_backdrop(true)
 		_ar_plugin.call("start_session", true)
 		_status_label.text = "Boden scannen und tippen zum Platzieren"
 	else:
-		# Standard Godot 4.6 iOS export path: live rear camera + tilt steering + tabletop ground plane.
 		_backdrop.start_live_camera()
 		_camera.position = Vector3(0.0, 0.36, 0.58)
 		_camera.look_at(Vector3(0.0, 0.02, -0.02), Vector3.UP)

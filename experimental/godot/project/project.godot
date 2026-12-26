@@ -20,8 +20,8 @@ PerfDiagnostics="*res://scripts/performance_diagnostics.gd"
 
 window/size/viewport_width=1280
 window/size/viewport_height=590
-window/size/transparent=true
-window/per_pixel_transparency/allowed=true
+window/size/transparent=false
+window/per_pixel_transparency/allowed=false
 window/handheld/orientation=4
 
 [physics]
@@ -35,8 +35,8 @@ common/physics_ticks_per_second=60
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
-viewport/transparent_background=true
-environment/defaults/default_clear_color=Color(0, 0, 0, 0)
+viewport/transparent_background=false
+environment/defaults/default_clear_color=Color(0.06, 0.09, 0.14, 1)
 anti_aliasing/quality/msaa_3d=2
 lights_and_shadows/directional_shadow/size=2048
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3

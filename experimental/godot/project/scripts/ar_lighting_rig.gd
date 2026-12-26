@@ -44,8 +44,8 @@ func _build_environment() -> void:
 	_world_env.name = "ARWorldEnvironment"
 
 	_env = Environment.new()
-	# Preserve transparent AR camera passthrough behind 3D geometry.
-	_env.background_mode = Environment.BG_CLEAR_COLOR
+	# Golden-hour sky fallback until live camera feed activates (never blinding white).
+	_env.background_mode = Environment.BG_SKY
 
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.08, 0.19, 0.28)
@@ -253,6 +253,22 @@ func _build_dust_motes() -> void:
 		_dust_mm.set_instance_color(i, col)
 		var basis := Basis.IDENTITY.scaled(Vector3.ONE * _mote_scale[i])
 		_dust_mm.set_instance_transform(i, Transform3D(basis, _mote_base_pos[i]))
+
+func bind_live_camera_feed(feed_id: int) -> void:
+	if _env == null:
+		return
+	_env.background_mode = Environment.BG_CAMERA_FEED
+	_env.background_camera_feed_id = feed_id
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+
+func set_external_camera_backdrop(active: bool) -> void:
+	if _env == null:
+		return
+	if active:
+		_env.background_mode = Environment.BG_CLEAR_COLOR
+	else:
+		_env.background_mode = Environment.BG_SKY
 
 func anchor_atmosphere_to(origin: Vector3) -> void:
 	if _reflection_probe != null:
