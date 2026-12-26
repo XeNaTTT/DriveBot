@@ -55,14 +55,14 @@ static inline CGSize godot_ar_active_viewport(void) {
   return sz;
 }
 
-static int32_t godot_ar_classify_plane(ARPlaneAnchorClassification classification) {
+static int32_t godot_ar_classify_plane(ARPlaneClassification classification) {
   if (@available(iOS 12.0, *)) {
     switch (classification) {
-      case ARPlaneAnchorClassificationFloor: return 1;
-      case ARPlaneAnchorClassificationTable: return 2;
-      case ARPlaneAnchorClassificationWall: return 3;
-      case ARPlaneAnchorClassificationSeat: return 4;
-      case ARPlaneAnchorClassificationCeiling: return 5;
+      case ARPlaneClassificationFloor: return 1;
+      case ARPlaneClassificationTable: return 2;
+      case ARPlaneClassificationWall: return 3;
+      case ARPlaneClassificationSeat: return 4;
+      case ARPlaneClassificationCeiling: return 5;
       default: return 0;
     }
   }
@@ -297,7 +297,10 @@ bool godot_ar_start_session(bool enableSceneReconstruction) {
   if (owner.textureCache == NULL) {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     if (device != nil) {
-      CVMetalTextureCacheCreate(kCFAllocatorDefault, NULL, device, NULL, &owner.textureCache);
+      CVMetalTextureCacheRef cache = NULL;
+      if (CVMetalTextureCacheCreate(kCFAllocatorDefault, NULL, device, NULL, &cache) == kCVReturnSuccess) {
+        owner.textureCache = cache;
+      }
     }
   }
   [owner.session runWithConfiguration:config options:ARSessionRunOptionResetTracking | ARSessionRunOptionRemoveExistingAnchors];
@@ -454,7 +457,8 @@ int32_t godot_ar_copy_planes(GodotARPlanePacket *outPlanes, int32_t maxCount) {
       dst->center[2] = plane.center.z;
       dst->extent[0] = plane.extent.x;
       dst->extent[1] = plane.extent.z;
-      memcpy(dst->transform, &plane.transform, sizeof(float) * 16);
+      simd_float4x4 planeXform = plane.transform;
+      memcpy(dst->transform, &planeXform, sizeof(float) * 16);
       copied += 1;
     }
   }
@@ -556,10 +560,11 @@ bool godot_ar_raycast_floor(float normX, float normY, float outWorldPos[3], floa
 
   UIInterfaceOrientation orient = godot_ar_active_orientation();
   CGSize viewport = godot_ar_active_viewport();
-  CGFloat px = (CGFloat)(normX <= 1.0f && normX >= 0.0f ? normX * viewport.width : normX);
-  CGFloat py = (CGFloat)(normY <= 1.0f && normY >= 0.0f ? normY * viewport.height : normY);
-  CGPoint screenPt = CGPointMake(px, py);
-  (void)orient;
+  CGFloat nx = (normX <= 1.0f && normX >= 0.0f) ? (CGFloat)normX : (CGFloat)normX / fmax(viewport.width, 1.0);
+  CGFloat ny = (normY <= 1.0f && normY >= 0.0f) ? (CGFloat)normY : (CGFloat)normY / fmax(viewport.height, 1.0);
+  CGAffineTransform disp = [frame displayTransformForOrientation:orient viewportSize:viewport];
+  CGAffineTransform invDisp = CGAffineTransformInvert(disp);
+  CGPoint screenPt = CGPointApplyAffineTransform(CGPointMake(nx, ny), invDisp);
 
   ARRaycastTarget targets[3] = {
     ARRaycastTargetExistingPlaneGeometry,
