@@ -201,6 +201,8 @@ struct RallyPhysicsFrame: Sendable {
   let opponents: [String:RallyPose]
   let speedMetersPerSecond, supportHeight, impactSpeed: Float
   let motionPhase: Int
+  let driftLevel, turboLevel: Int
+  let driftSliding: Bool
   let landingSpeed,lateralSlip: Float
   let impactPoint: SIMD3<Float>
   let impactCollider: String?
@@ -219,6 +221,9 @@ struct RallyPhysicsFrame: Sendable {
     speedMetersPerSecond = state.speedMetersPerSecond
     supportHeight = state.supportHeight
     motionPhase = state.motionPhase
+    driftLevel = state.driftLevel
+    turboLevel = state.turboLevel
+    driftSliding = state.driftSliding
     landingSpeed = state.landingSpeed; lateralSlip = state.lateralSlip
     impactSpeed = state.impactSpeed
     impactPoint = state.impactPoint

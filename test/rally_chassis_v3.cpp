@@ -62,9 +62,10 @@ struct Track {
     shapes.push_back(b.CreateAndAddBody(cfg,EActivation::DontActivate));
   }
   void floor() { box(Vec3(0,-.025f,0),Vec3(5,.025f,5)); }
-  BodyID spawn(float x,float z,const char *profile="convertible",float yaw=0,float y=0) {
+  BodyID spawn(float x,float z,const char *profile="convertible",float yaw=0,float y=0,
+               std::shared_ptr<std::atomic<float>> grip = {}) {
     Car c;
-    if (RallyChassis::create(&world,Vec3(x,y,z),yaw,profile,c.id,c.constraint,1,true)) std::abort();
+    if (RallyChassis::create(&world,Vec3(x,y,z),yaw,profile,c.id,c.constraint,1,true,grip)) std::abort();
     cars.push_back(c);
     return c.id;
   }
@@ -216,6 +217,30 @@ static void run(Track &t) {
     }
     printf("%s peak %.3f target %.3f boosted %.3f\n",model,peak,tune.normalSpeed(),boost);
     check(boost>peak+.1f,"NOS acceleration");
+    t.clear();
+  }
+  for(float turn : {-.28f,.28f}) {
+    t.floor();
+    auto grip=std::make_shared<std::atomic<float>>(1.f);
+    a=t.spawn(0,0,"compact",0,0,grip);
+    auto *driver=static_cast<WheeledVehicleController *>(t.cars[0].constraint->GetController());
+    t.step(25);
+    RallyTires::ArcadeDrift drift;
+    const float limit=RallyChassis::profileFor("compact").normalSpeed();
+    float initial=0;
+    for(int i=0;i<180;++i) {
+      auto velocity=b.GetLinearVelocity(a);
+      auto local=b.GetRotation(a).Conjugated()*velocity;
+      float speed=std::hypot(velocity.GetX(),velocity.GetZ());
+      if(i==60) initial=speed;
+      grip->store(drift.tick(i>=60,1,0,turn,local.GetZ(),local.GetX(),t.wheels()>=2,false));
+      driver->SetDriverInput(std::clamp((limit-speed)/.04f,0.f,1.f),
+                             i>=60 ? turn*std::max(.45f,1-speed/2) : 0,0,0);
+      b.ActivateBody(a);
+      t.step();
+    }
+    auto v=b.GetLinearVelocity(a);
+    check(initial>.16f && std::hypot(v.GetX(),v.GetZ())>=initial*.75f,"drift retains speed");
     t.clear();
   }
   t.floor();a=t.spawn(0,0,"compact");

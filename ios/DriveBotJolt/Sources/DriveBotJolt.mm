@@ -2,6 +2,9 @@
 #include <mutex>
 #include "RallyTires.h"
 #include "RallyChassis.h"
+#ifndef ENABLE_ARCADE_DRIFT
+#define ENABLE_ARCADE_DRIFT 1
+#endif
 #include "RallyStunts.h"
 #import "DriveBotJolt.h"
 #import <os/log.h>
@@ -33,6 +36,7 @@ NSString *const DBJoltErrorDomain = @"de.drivebot.jolt";
 class ChassisImpacts final : public ContactListener {
  public:
   std::atomic<uint32_t> player{BodyID::cInvalidBodyID};
+  std::atomic<bool> playerBlocked{false};
   std::mutex lock;
   float speed = 0;
   simd_float3 point{};
@@ -46,7 +50,12 @@ class ChassisImpacts final : public ContactListener {
   Hit hits[9];
   void recordSupport(const Body &a, const Body &b, const ContactManifold &m) {
     const bool above = m.mWorldSpaceNormal.GetY() > .65f;
-    if (!above && m.mWorldSpaceNormal.GetY() >= -.65f) return;
+    if (!above && m.mWorldSpaceNormal.GetY() >= -.65f) {
+      const auto id = player.load();
+      if (a.GetID().GetIndexAndSequenceNumber() == id || b.GetID().GetIndexAndSequenceNumber() == id)
+        playerBlocked.store(true);
+      return;
+    }
     const Body &base = above ? a : b, &top = above ? b : a;
     if (!base.IsStatic()) return;
     for (auto &slot : supports)
@@ -172,9 +181,10 @@ static Profile ProfileNamed(NSString *name) {
   return RallyChassis::profileFor(name.UTF8String ?: "");
 }
 static BOOL CreateRallyVehicle(PhysicsSystem *physics, simd_float3 p, float heading, NSString *name,
-                              BodyID &car, Ref<VehicleConstraint> &vehicle, NSError **error, bool player = false) {
+                              BodyID &car, Ref<VehicleConstraint> &vehicle, NSError **error, bool player = false,
+                              std::shared_ptr<std::atomic<float>> rearGrip = {}) {
   int result = RallyChassis::create(physics, Vec3(p.x,p.y,p.z), heading, name.UTF8String ?: "",
-                                    car, vehicle, Layers::MOVING, player);
+                                    car, vehicle, Layers::MOVING, player, rearGrip);
   if (result) SetError(error,result,@"Jolt konnte Fahrzeug oder Radaufhängung nicht erstellen.");
   return result == 0;
 }
@@ -220,6 +230,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   std::unordered_map<std::string, BodyID> _movingActors;
   float _throttle, _brake, _steering;
   bool _handbrake;
+  RallyTires::ArcadeDrift _drift;
+  std::shared_ptr<std::atomic<float>> _rearGrip;
   RallyTires::ServiceBrake _serviceBrake;
   double _accumulator;
   BOOL _paused;
@@ -310,6 +322,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
 }
 - (void)removeVehicle {
   _handbrake = false;
+  _drift = {};
   _flight = {};
   _rocking = {};
   _serviceBrake = {};
@@ -343,7 +356,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
     SetError(error, 1, @"Die Platzierungstransformation ist nicht endlich.");
     return NO;
   }
-  if (!CreateRallyVehicle(_physics, p, heading, name, _car, _vehicle, error, true)) return NO;
+  _rearGrip = std::make_shared<std::atomic<float>>(1.f);
+  if (!CreateRallyVehicle(_physics, p, heading, name, _car, _vehicle, error, true, _rearGrip)) return NO;
   _impacts.supports[0].surface.store(BodyID::cInvalidBodyID);
   _impacts.supports[0].chassis.store(_car.GetIndexAndSequenceNumber());
   _impacts.player.store(_car.GetIndexAndSequenceNumber());
@@ -382,7 +396,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
 }
 - (void)setHandbrakeEnabled:(BOOL)enabled { _handbrake = enabled; }
 - (void)setPaused:(BOOL)paused {
-  if (paused) _handbrake = false;
+  if (paused) { _handbrake = false; _drift = {}; }
   _paused = paused;
   if (paused) { _driveDemand = 0; _serviceBrake = {}; _accumulator = 0; [self setThrottle:0 brake:0 steering:0]; }
 }
@@ -622,13 +636,27 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
           return failure(kInvalidTransform, @"Ungültige Raddrehzahl vor der Bewegungsintegration.");
       const float speed = linear.Length();
       const float steeringLimit = std::max(.45f, 1.f - speed / 2.f);
+      const auto driftRotation = bodyInterface.GetRotation(_car);
+      const Vec3 localVelocity = driftRotation.Conjugated() * linear;
+      const auto &tires = _vehicle->GetWheels();
+      const bool onRoad = (driftRotation * Vec3::sAxisY()).GetY() > .65f &&
+          (tires[0]->HasContact() || tires[1]->HasContact()) &&
+          (tires[2]->HasContact() || tires[3]->HasContact());
+      const float gripScale = _drift.tick(ENABLE_ARCADE_DRIFT && _handbrake,
+          _throttle, _brake, _steering, localVelocity.GetZ(), localVelocity.GetX(),
+          onRoad, _impacts.speed > .04f);
+      _rearGrip->store(gripScale);
+      const float multiplier = _drift.multiplier(_boostEnabled);
+      controller->GetEngine().mMaxRPM = 6000.f * multiplier;
+      controller->GetEngine().mMaxTorque = _baseTorque *
+          (_boostEnabled ? 1.6f : 1.f + 1.5f * (multiplier - 1.f));
       float drive = _throttle;
       // Slew positive pedal demand at the fixed solver rate. Release, braking
       // and reversing stay immediate. Never clamp the chassis velocity on impact.
       if (drive > 0) {
         const float rise = (_boostEnabled ? 2.f : 1.f) * float(timeStep) / _launchSeconds;
         _driveDemand = std::min(drive, _driveDemand + rise);
-        const float limit = _normalSpeedLimit * (_boostEnabled ? 1.5f : 1.f);
+        const float limit = _normalSpeedLimit * multiplier;
         const float remaining = limit - std::hypot(linear.GetX(), linear.GetZ());
         drive = _driveDemand * std::clamp(remaining / .04f, 0.f, 1.f);
       } else {
@@ -636,7 +664,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       }
       const float brake = _serviceBrake.step(_brake, _throttle, (float)timeStep);
       const RVec3 before = bodyInterface.GetPosition(_car);
-      controller->SetDriverInput(drive, _steering * steeringLimit, brake, _handbrake ? 1.f : 0.f);
+      controller->SetDriverInput(drive, _steering * steeringLimit, brake, (!ENABLE_ARCADE_DRIFT && _handbrake) ? 1.f : 0.f);
       if (_throttle != 0 || _steering != 0 || _brake != 0 || _handbrake)
         _physics->GetBodyInterface().ActivateBody(_car);
       if (_wingsInstalled && _simulationStep > 0) {
@@ -676,6 +704,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
         const auto &r = entry.second;
         recover(r.body,r.slot,r.mass,r.turn,r.drive,true);
       }
+      _impacts.playerBlocked.store(false);
       for (auto &slot : _impacts.supports) slot.surface.store(BodyID::cInvalidBodyID);
       operation = @"step.jolt-update";
       integratedStep = timeStep;
@@ -697,6 +726,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       const int contacts = (int)std::count_if(wheels.begin(), wheels.end(),
         [](const Wheel *wheel) { return wheel && wheel->HasContact(); });
       const float up = (bodies.GetRotation(_car) * Vec3::sAxisY()).GetY();
+      if (_impacts.playerBlocked.load() || _impacts.speed > .04f || contacts < 2) _drift = {};
       const bool support = _impacts.supports[0].surface.load() != BodyID::cInvalidBodyID;
       const float touch = _flight.advance(contacts,support,up,bodies.GetPosition(_car).GetY(),linear.GetY());
       landing = std::max(landing,touch);
@@ -788,6 +818,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.engineLimitRPM = static_cast<WheeledVehicleController *>(_vehicle->GetController())->GetEngine().mMaxRPM;
   state.speedMetersPerSecond = std::hypot(velocity.GetX(), velocity.GetZ());
   state.appliedThrottle = _throttle;
+  state.driftLevel = _drift.level();
+  state.turboLevel = _drift.turbo;
+  state.driftSliding = _drift.sliding;
   state.appliedBrake = _serviceBrake.pressure;
   state.standstillHeld = _serviceBrake.holding;
   const float steeringLimit = std::max(.45f, 1.f - state.speedMetersPerSecond / 2.f);
