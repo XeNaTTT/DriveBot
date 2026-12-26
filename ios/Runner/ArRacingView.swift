@@ -42,7 +42,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   #else
     private let placementPhysicsMode: PlacementPhysicsMode = .fullJolt
   #endif
-  private let message = UILabel()
+  private let message = RallyCaption()
   private let stuntHUD = RallyStuntHUD()
   private lazy var wantedHUD=RallyWantedHUD(root:root,speed:speed)
   private var police=RallyPoliceDirector()
@@ -318,27 +318,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                     damage:world.damage.percent,wings:world.inventory.wings)
   }
 
-  private enum ComicControls {
-    static let ink = UIColor(red: 0.075, green: 0.045, blue: 0.15, alpha: 1)
-    static let mint = UIColor(red: 0.24, green: 1, blue: 0.79, alpha: 1)
-    static let lemon = UIColor(red: 1, green: 0.86, blue: 0.29, alpha: 1)
-
-    static func lettering(_ size: CGFloat) -> UIFont {
-      UIFont(name: "AvenirNext-HeavyItalic", size: size) ?? .systemFont(ofSize: size, weight: .black)
-    }
-
-    static func outline(_ view: UIView, radius: CGFloat, edge: UIColor) {
-      let layer = view.layer
-      layer.cornerRadius = radius
-      layer.borderWidth = 2.5
-      layer.borderColor = edge.cgColor
-      layer.shadowColor = ink.cgColor
-      layer.shadowRadius = 0
-      layer.shadowOpacity = 1
-      layer.shadowOffset = CGSize(width: 2, height: 4)
-    }
-  }
-
   private func configureHUD() {
     func style(_ button: UIButton, title: String) {
       button.setTitle(title, for: .normal)
@@ -353,14 +332,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       button.translatesAutoresizingMaskIntoConstraints = false
       root.addSubview(button)
     }
-    message.font = .systemFont(ofSize: 14, weight: .semibold)
+    message.font = ComicControls.lettering(16)
     message.textColor = .white
     message.textAlignment = .center
     message.adjustsFontSizeToFitWidth = true
     message.minimumScaleFactor = 0.75
-    message.backgroundColor = UIColor.black.withAlphaComponent(0.5)
-    message.layer.cornerRadius = 12
-    message.clipsToBounds = true
+    message.backgroundColor = ComicControls.ink.withAlphaComponent(0.96)
+    ComicControls.outline(message,radius:12,edge:ComicControls.lemon)
     message.translatesAutoresizingMaskIntoConstraints = false
     root.addSubview(message)
     speed.translatesAutoresizingMaskIntoConstraints = false
@@ -958,6 +936,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     anchor.name = "diag.player"
     let pose = Entity()
     pose.position.y = 0.011
+    pose.orientation = simd_quatf(angle:.pi,axis:[0,1,0])
     pose.addChild(visualRoot)
     anchor.addChild(pose)
     let sun = DirectionalLight()
@@ -992,7 +971,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       return
     }
     placementStage("Jolt-Fahrzeug und erster Bodenkontakt")
-    physics.prepareVehicle(at: p, heading: 0, profile: profile, completion:coordinator.delivery("place") {
+    physics.prepareVehicle(at: p, heading: .pi, profile: profile, completion:coordinator.delivery("place") {
       [weak self] result in
       guard let self else { return }
       guard generation == self.placementGeneration, self.phase == .building else {
@@ -1033,6 +1012,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private func showPlacementFailure(_ text: String) {
     if let currentCar { district.fleet.cars.removeAll { $0 === currentCar } }
     currentCar = nil
+    supportTrail.reset(); groundedPose = nil; pendingFloorRetry = nil; floorAttempts = 0; floorRecoveries = 0
     safeSupport = nil; lastValidState = nil; recoveryBudget = RallyRecoveryBudget(); recovering = false
     awaitingFirstStep = false
     UserDefaults.standard.removeObject(forKey:"DriveBot.placementStage")
@@ -1081,6 +1061,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     lastBodyCount = 0
     // Keep occupied worker slots until their old revisions drain.
 
+    supportTrail.reset(); groundedPose = nil; pendingFloorRetry = nil; floorAttempts = 0; floorRecoveries = 0
     safeSupport = nil; lastValidState = nil; recoveryBudget = RallyRecoveryBudget(); recovering = false
     awaitingFirstStep = false
     UserDefaults.standard.removeObject(forKey:"DriveBot.placementStage")
@@ -2034,6 +2015,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         + [self.vehiclePose?.position(relativeTo:nil),self.avatar?.root.position(relativeTo:nil)].compactMap { $0 }
         + self.checkpointRace.trafficObstacles + self.district.fleet.cars.map(\.position)
     }
+    if let due = pendingFloorRetry {
+      if link.timestamp >= due, phase == .ready, !trackingInterrupted, settingsPanel.isHidden,
+         case .normal = arView.session.currentFrame?.camera.trackingState,
+         let car = currentCar, let support = safeSupport, support.car == car.id {
+        pendingFloorRetry = nil
+        recovering = false
+        recoverFloor(car, near:support.point, yaw:support.yaw)
+      }
+      return
+    }
     guard !recovering else { return }
     if phase != .ready || mode != .driving || world.damage.percent >= 100 || !settingsPanel.isHidden { checkpointRace.pause() }
     if plan.hud {
@@ -2331,6 +2322,14 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         state.wheels.enumerated().allSatisfy({ $0.offset == $0.element.wheelIndex && $0.element.matrix != nil })
       else {
         self.recoverVehicle(after:PhysicsFailure.invalidDecodedState(state))
+        return
+      }
+      if state.groundedWheelCount == 0, let car = self.currentCar,
+         let support = self.safeSupport, support.car == car.id,
+         let body = state.chassis, let old = self.lastValidState?.chassis,
+         RallyFloorBreach.offEdge(previous:old.positionY, current:body.positionY,
+           support:support.point.y, base:self.placementFloorY) {
+        self.recoverFloor(car, near:support.point, yaw:support.yaw)
         return
       }
       // A 5 cm thick Jolt floor is solid throughout its interior. Only a
@@ -2686,18 +2685,62 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
   }
 
+  private var supportTrail = RallySupportTrail()
+  private var groundedPose: simd_float4x4?
+  private var floorRecoveries = 0
+  private var pendingFloorRetry: Double?
+  private var floorAttempts = 0
+  private var supportedTime = 0.0
   private var safeSupport: (car: UUID, point: SIMD3<Float>, yaw: Float)?
   private var lastValidState: RallyPhysicsFrame?
   private var recoveryBudget = RallyRecoveryBudget()
-  private var recoveryCount: Int { recoveryBudget.attempts }
+  private var recoveryCount: Int { recoveryBudget.attempts + floorRecoveries }
   private var recovering = false
 
   private func rememberSupport(_ state: RallyPhysicsFrame, transform: simd_float4x4) {
     lastValidState = state
+    if state.groundedWheelCount < 3 { supportedTime = 0 }
     guard let car = currentCar, state.groundedWheelCount >= 3, transform.columns.1.y > 0.75,
           state.supportHeight.isFinite else { return }
     let p = transform.columns.3, forward = transform.columns.2
+    if safeSupport?.car != car.id {
+      supportTrail.reset()
+      groundedPose = nil
+      floorAttempts = 0
+      supportedTime = 0
+    }
+    supportedTime += min(0.05,max(0,state.timeStep))
+    if supportedTime >= 1 { floorAttempts = 0 }
+    if state.groundedWheelCount == 4 {
+      supportTrail.record([p.x,state.supportHeight,p.z])
+      groundedPose = transform
+    }
     safeSupport = (car.id,[p.x,state.supportHeight,p.z],atan2(forward.x,forward.z))
+  }
+
+  private func recoverFloor(_ car:StreetCar, near point:SIMD3<Float>, yaw:Float) {
+    guard !recovering else { return }
+    invalidateStunts()
+    supportedTime = 0
+    guard floorAttempts < 3 else { stopAfterPhysicsFailure(PlacementContactError()); return }
+    floorAttempts += 1
+    if floorAttempts == 1 {
+      floorRecoveries += 1
+      // Keep the last supported pose visible while the serialized solver settles.
+      if let transform = groundedPose, isFiniteTransform(transform), car.pose === vehiclePose {
+        car.pose.setTransformMatrix(transform,relativeTo:nil)
+      }
+    }
+    let history = supportTrail.candidates(near:point).filter { p in
+      district.permits(p) && police.open(p,0.033,district) &&
+        !district.fleet.cars.contains(where:{ $0 !== car && simd_distance($0.position,p)<0.065 })
+    }
+    // Prefer a previously driven footprint back from the edge. Jolt settles
+    // every candidate before rendering, including when ARKit has merged planes.
+    let nearby = reliefPoints(near:point,excluding:car,walking:false)
+    let choices = Array(history.prefix(2)) + nearby + [point]
+    RallyLog.record("Bodenrettung Versuch=\(floorAttempts) Kandidaten=\(choices.count)")
+    beginReposition(car:car,points:choices,yaw:yaw,fall:true)
   }
 
   @MainActor private func recoverVehicle(after error: Error) {
@@ -2716,6 +2759,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       sendInput()
       return
     }
+    if let failure = error as? PhysicsFailure,
+       failure.operation == "step.outside-world" || failure.code == 16,
+       let car = currentCar, let support = safeSupport, support.car == car.id {
+      recoverFloor(car,near:support.point,yaw:support.yaw)
+      return
+    }
     guard let failure = error as? PhysicsFailure, [11,13,14,15,16].contains(failure.code),
           !recovering,
           let support = safeSupport, let car = currentCar, support.car == car.id,
@@ -2729,7 +2778,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     beginReposition(car:car,points:[support.point]+alternatives,yaw:support.yaw)
   }
 
-  private func beginReposition(car:StreetCar,points:[SIMD3<Float>],yaw:Float) {
+  private func beginReposition(car:StreetCar,points:[SIMD3<Float>],yaw:Float,fall:Bool = false) {
     guard let point = points.first else { return }
     recovering = true
     missionDirector.notifyVehicleReset()
@@ -2742,7 +2791,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.recovering = false
       if case .failure(let error) = result {
         if error is PlacementContactError, points.count > 1 {
-          self.beginReposition(car:car,points:Array(points.dropFirst()),yaw:yaw)
+          self.beginReposition(car:car,points:Array(points.dropFirst()),yaw:yaw,fall:fall)
+        } else if error is PlacementContactError, fall, self.floorAttempts < 3 {
+          self.recovering = true
+          self.pendingFloorRetry = CACurrentMediaTime() + Double(self.floorAttempts)*0.75
+          self.message.text = "Boden im Blick halten …"
+          self.message.isHidden = false
         } else { self.stopAfterPhysicsFailure(error) }
         return
       }
@@ -2755,6 +2809,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         self.stopAfterPhysicsFailure(PhysicsFailure.invalidDecodedState(state))
         return
       }
+      car.floorY = state.supportHeight
+      self.updateMessage()
       self.physics.wings(self.world.inventory.wings)
       self.physics.boost(self.world.inventory.boosting)
       self.previousTime = 0
@@ -2784,7 +2840,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let report = physicsReport(error,failure:failure)
     RallyLog.record("Physikfehler " + String(failure?.code ?? (error as NSError).code))
     PhysicsDiagnostics.save(report)
-    message.text = "Bitte das Fahrzeug neu platzieren"
+    message.text = "⚠  Fahrzeug neu platzieren"
     message.isHidden = false
     Self.logger.error("Physics paused: \(error.localizedDescription, privacy: .public)")
   }
@@ -3015,7 +3071,30 @@ enum PhysicsDiagnostics {
   static func load() -> String? { UserDefaults.standard.string(forKey: key) }
 }
 
+struct RallySupportTrail {
+  private var points: [SIMD3<Float>] = []
+  mutating func reset() { points.removeAll(keepingCapacity:true) }
+  mutating func record(_ point:SIMD3<Float>) {
+    guard simd_length(point).isFinite else { return }
+    if let last = points.last, simd_distance(last,point) < 0.04 { return }
+    if points.count == 12 { points.removeFirst() }
+    points.append(point)
+  }
+  func candidates(near point:SIMD3<Float>) -> [SIMD3<Float>] {
+    points.reversed().filter {
+      let d = simd_distance($0,point)
+      return d >= 0.045 && d <= 0.35 && abs($0.y-point.y) < 0.035
+    }
+  }
+}
+
 enum RallyFloorBreach {
+  static func offEdge(previous:Float,current:Float,support:Float,base:Float?) -> Bool {
+    // A ramp or a jump can end on the original floor below the takeoff point.
+    let floor = min(support,base ?? support)
+    return current < previous && current < floor - 0.075
+  }
+
   static func crossed(from a: SIMD3<Float>, to b: SIMD3<Float>, center: SIMD3<Float>,
                       extent: SIMD2<Float>, yaw: Float) -> Bool {
     let underside = center.y - 0.05
@@ -3096,5 +3175,36 @@ enum SteeringInput {
     guard magnitude > deadZone else { return 0 }
     let normalized = (magnitude - deadZone) / (sin(35.0 * .pi / 180.0) - deadZone)
     return Float(min(1, normalized)) * (tilt < 0 ? -1 : 1)
+  }
+}
+
+enum ComicControls {
+  static let ink = UIColor(red: 0.075, green: 0.045, blue: 0.15, alpha: 1)
+  static let mint = UIColor(red: 0.24, green: 1, blue: 0.79, alpha: 1)
+  static let lemon = UIColor(red: 1, green: 0.86, blue: 0.29, alpha: 1)
+
+  static func lettering(_ size: CGFloat) -> UIFont {
+    UIFont(name: "AvenirNext-HeavyItalic", size: size) ?? .systemFont(ofSize: size, weight: .black)
+  }
+
+  @MainActor static func outline(_ view: UIView, radius: CGFloat, edge: UIColor) {
+    let layer = view.layer
+    layer.cornerRadius = radius
+    layer.borderWidth = 2.5
+    layer.borderColor = edge.cgColor
+    layer.shadowColor = ink.cgColor
+    layer.shadowRadius = 0
+    layer.shadowOpacity = 1
+    layer.shadowOffset = CGSize(width: 2, height: 4)
+  }
+}
+
+private final class RallyCaption: UILabel {
+  override var intrinsicContentSize: CGSize {
+    let size = super.intrinsicContentSize
+    return CGSize(width:size.width+28,height:size.height+8)
+  }
+  override func drawText(in rect:CGRect) {
+    super.drawText(in:rect.insetBy(dx:12,dy:3))
   }
 }

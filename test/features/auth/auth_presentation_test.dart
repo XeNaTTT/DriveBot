@@ -136,7 +136,7 @@ void main() {
     }
   });
 
-  testWidgets('Supabase guest notice lives in account menu', (tester) async {
+  testWidgets('guest menu contains only records', (tester) async {
     final controller = AuthController(
       repository: _FakeAuthRepository(),
       isSupabaseConfigured: false,
@@ -163,9 +163,10 @@ void main() {
     await tester.tap(find.byKey(const Key('account-entry-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Supabase nicht konfiguriert'), findsOneWidget);
-    expect(find.text('Die App läuft im Gastmodus.'), findsOneWidget);
-    expect(find.text('Profil öffnen'), findsOneWidget);
+    expect(find.text('REKORDE'), findsOneWidget);
+    expect(find.text('Supabase nicht konfiguriert'), findsNothing);
+    expect(find.text('Die App läuft im Gastmodus.'), findsNothing);
+    expect(find.text('Profil öffnen'), findsNothing);
     controller.dispose();
   });
 

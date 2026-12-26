@@ -23,7 +23,7 @@ class RallyGarageWorkshop extends StatefulWidget {
 }
 
 class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
-  static const turquoise = Color(0xff18c8c5);
+  static const turquoise = Color(0xff40ffca);
   static const pink = Color(0xffff4ca6);
 
   late final RallyGarageRepository _repository =
@@ -106,8 +106,9 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
     return _profile;
   }
 
-  bool _ownsProfile(String profileId) =>
-      _snapshot!.garage.vehicles.any((vehicle) => vehicle.profileId == profileId);
+  bool _ownsProfile(String profileId) => _snapshot!.garage.vehicles.any(
+    (vehicle) => vehicle.profileId == profileId,
+  );
 
   void _selectOwnedVehicle(OwnedVehicle owned) {
     final snapshot = _snapshot!;
@@ -130,9 +131,9 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
     final snapshot = _snapshot;
     if (snapshot == null || _ownsProfile(offer.id)) return;
     if (snapshot.garage.isFull) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Garage ist voll')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Garage ist voll')));
       return;
     }
     final economy = RallyEconomy(wallet: snapshot.wallet);
@@ -253,7 +254,7 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
   Widget build(BuildContext context) {
     if (_snapshot == null) {
       return const Scaffold(
-        backgroundColor: Color(0xff10171e),
+        backgroundColor: Color(0xff171027),
         body: Center(child: CircularProgressIndicator()),
       );
     }
@@ -265,37 +266,40 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
     final previewOwned = _ownsProfile(displayed.id);
     return Scaffold(
       key: const Key('rally-garage-workshop'),
-      backgroundColor: const Color(0xff10171e),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _header(displayed.name),
-            Expanded(
-              child: Row(
-                children: [
-                  SizedBox(width: 132, child: _navigation()),
-                  Expanded(
-                    flex: 4,
-                    child: _VehicleShowroomPreview(
-                      profile: displayed,
-                      vehicle: previewingShopOffer && !previewOwned
-                          ? null
-                          : vehicle,
-                      isPreviewUnowned: previewingShopOffer && !previewOwned,
-                      onBuy: () => _purchaseVehicle(displayed),
+      backgroundColor: const Color(0xff171027),
+      body: CustomPaint(
+        painter: const _WorkshopPrint(),
+        child: SafeArea(
+          child: Column(
+            children: [
+              _header(displayed.name),
+              Expanded(
+                child: Row(
+                  children: [
+                    SizedBox(width: 132, child: _navigation()),
+                    Expanded(
+                      flex: 4,
+                      child: _VehicleShowroomPreview(
+                        profile: displayed,
+                        vehicle: previewingShopOffer && !previewOwned
+                            ? null
+                            : vehicle,
+                        isPreviewUnowned: previewingShopOffer && !previewOwned,
+                        onBuy: () => _purchaseVehicle(displayed),
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: _categoryPanel(profile, vehicle),
+                    Expanded(
+                      flex: 3,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: _categoryPanel(profile, vehicle),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -309,7 +313,11 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
           IconButton(
             key: const Key('close-garage-workshop'),
             onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+            style: IconButton.styleFrom(
+              backgroundColor: pink,
+              side: const BorderSide(color: Colors.white, width: 2),
+            ),
           ),
           const Text(
             'RALLY CUSTOMS',
@@ -317,17 +325,32 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
               color: Colors.white,
               fontWeight: FontWeight.w900,
               letterSpacing: 1.2,
+              fontSize: 19,
+              fontStyle: FontStyle.italic,
+              shadows: [Shadow(color: pink, offset: Offset(2, 2))],
             ),
           ),
           const SizedBox(width: 8),
-          Text(vehicleName, style: const TextStyle(color: Colors.white54)),
-          const Spacer(),
+          Expanded(
+            child: Text(
+              vehicleName,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontWeight: FontWeight.w800,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
               color: Colors.black38,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: turquoise),
+              border: Border.all(color: turquoise, width: 2),
+              boxShadow: const [
+                BoxShadow(color: Colors.black, offset: Offset(2, 3)),
+              ],
             ),
             child: Text(
               '\$ ${_snapshot!.wallet.balance}',
@@ -369,12 +392,25 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
                     : Colors.white,
                 backgroundColor: _category == entry
                     ? turquoise
-                    : Colors.transparent,
+                    : const Color(0xff281c39),
+                textStyle: const TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  letterSpacing: 0.6,
+                ),
+                elevation: 3,
+                shadowColor: Colors.black,
                 side: BorderSide(
-                  color: _category == entry ? turquoise : Colors.white24,
+                  width: 2,
+                  color: _category == entry ? Colors.white : Colors.white54,
                 ),
                 minimumSize: const Size(0, 38),
-                shape: const RoundedRectangleBorder(),
+                shape: const BeveledRectangleBorder(
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(9),
+                    bottomRight: Radius.circular(9),
+                  ),
+                ),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
               ),
               child: FittedBox(child: Text(entry)),
@@ -472,12 +508,12 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
                     ),
                     decoration: BoxDecoration(
                       color: selected
-                          ? const Color(0xff231b2c)
-                          : const Color(0xff172129),
+                          ? const Color(0xff492348)
+                          : const Color(0xff281c39),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: selected ? pink : Colors.white12,
-                        width: selected ? 1.8 : 1,
+                        width: selected ? 2.5 : 1.5,
                       ),
                     ),
                     child: Row(
@@ -538,11 +574,11 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
                 margin: const EdgeInsets.only(bottom: 6),
                 decoration: BoxDecoration(
                   color: selected
-                      ? const Color(0xff1d2b34)
+                      ? const Color(0xff154345)
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: selected ? turquoise : Colors.white12,
+                    color: selected ? turquoise : Colors.white38,
                   ),
                 ),
                 child: ListTile(
@@ -559,9 +595,7 @@ class _RallyGarageWorkshopState extends State<RallyGarageWorkshop> {
                     owned
                         ? '${offer.category}  •  IM BESITZ'
                         : '${offer.category}  •  \$ ${offer.price}',
-                    style: TextStyle(
-                      color: owned ? turquoise : Colors.white60,
-                    ),
+                    style: TextStyle(color: owned ? turquoise : Colors.white60),
                   ),
                   trailing: owned
                       ? const Icon(Icons.check_circle, color: turquoise)
@@ -718,7 +752,7 @@ class _VehicleShowroomPreview extends StatelessWidget {
   final bool isPreviewUnowned;
   final VoidCallback onBuy;
 
-  static const _turquoise = Color(0xff18c8c5);
+  static const _turquoise = Color(0xff40ffca);
   static const _pink = Color(0xffff4ca6);
   static const _cardCrops = {
     'compact': Rect.fromLTRB(148, 315, 523, 609),
@@ -728,13 +762,12 @@ class _VehicleShowroomPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showNative3D =
-        !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final showNative3D = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     return Container(
       margin: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: const Color(0xff172129),
-        border: Border.all(color: Colors.white12),
+        color: const Color(0xff281c39),
+        border: Border.all(color: Colors.white70, width: 2),
         borderRadius: BorderRadius.circular(12),
       ),
       clipBehavior: Clip.antiAlias,
@@ -908,4 +941,42 @@ class _VehicleShowroomPreview extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Printed dots and diagonal stripes behind the controls, outside the 3D view.
+class _WorkshopPrint extends CustomPainter {
+  const _WorkshopPrint();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0xff321b42);
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, 0)
+        ..lineTo(size.width * 0.68, 0)
+        ..lineTo(size.width * 0.35, size.height)
+        ..lineTo(0, size.height)
+        ..close(),
+      paint,
+    );
+    paint.color = const Color(0x35ff87bf);
+    for (double y = 4; y < size.height; y += 10) {
+      for (double x = 4; x < size.width * 0.35; x += 10) {
+        canvas.drawCircle(Offset(x, y), 1.6 * (1 - x / size.width), paint);
+      }
+    }
+    paint.strokeWidth = 5;
+    for (int i = 0; i < 3; i++) {
+      final x = size.width * 0.68 + i * 10;
+      paint.color = i == 2 ? const Color(0xff40ffca) : const Color(0xffff4ca6);
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x - size.width * 0.33, size.height),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WorkshopPrint oldDelegate) => false;
 }

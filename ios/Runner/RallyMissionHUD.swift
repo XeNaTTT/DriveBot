@@ -38,18 +38,18 @@ final class RallyMissionHUD: UIView {
     super.init(frame: frame)
     isUserInteractionEnabled = false
     isHidden = true
-    backgroundColor = UIColor(red: 0.03, green: 0.04, blue: 0.08, alpha: 0.84)
+    backgroundColor = ComicControls.ink.withAlphaComponent(0.95)
     layer.cornerRadius = 12
     layer.cornerCurve = .continuous
     layer.borderWidth = 1
-    layer.borderColor = UIColor.white.withAlphaComponent(0.20).cgColor
+    layer.borderColor = UIColor.white.cgColor
     clipsToBounds = true
     translatesAutoresizingMaskIntoConstraints = false
 
     accentBar.translatesAutoresizingMaskIntoConstraints = false
     addSubview(accentBar)
 
-    titleLabel.font = .systemFont(ofSize: 13, weight: .black)
+    titleLabel.font = ComicControls.lettering(13)
     titleLabel.textColor = .white
     titleLabel.adjustsFontSizeToFitWidth = true
     titleLabel.minimumScaleFactor = 0.72
@@ -167,17 +167,17 @@ final class RallyMissionOfferView: UIView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     isHidden = true
-    backgroundColor = UIColor(red: 0.03, green: 0.04, blue: 0.09, alpha: 0.94)
+    backgroundColor = ComicControls.ink.withAlphaComponent(0.95)
     layer.cornerRadius = 18
     layer.cornerCurve = .continuous
     layer.borderWidth = 1.5
-    layer.borderColor = UIColor.white.withAlphaComponent(0.32).cgColor
+    layer.borderColor = UIColor.white.cgColor
     layer.shadowColor = UIColor.black.cgColor
     layer.shadowOpacity = 0.55
     layer.shadowRadius = 12
     translatesAutoresizingMaskIntoConstraints = false
 
-    emblem.font = .systemFont(ofSize: 22, weight: .black)
+    emblem.font = ComicControls.lettering(22)
     emblem.textColor = .black
     emblem.textAlignment = .center
     emblem.layer.cornerRadius = 20
@@ -188,7 +188,7 @@ final class RallyMissionOfferView: UIView {
       emblem.heightAnchor.constraint(equalToConstant: 40),
     ])
 
-    giverLabel.font = .systemFont(ofSize: 14, weight: .black)
+    giverLabel.font = ComicControls.lettering(14)
     greetingLabel.font = .italicSystemFont(ofSize: 12)
     greetingLabel.textColor = UIColor.white.withAlphaComponent(0.86)
     greetingLabel.numberOfLines = 2
@@ -202,7 +202,7 @@ final class RallyMissionOfferView: UIView {
     header.alignment = .center
     header.spacing = 10
 
-    titleLabel.font = .systemFont(ofSize: 19, weight: .black)
+    titleLabel.font = ComicControls.lettering(19)
     titleLabel.textColor = .white
     titleLabel.adjustsFontSizeToFitWidth = true
     titleLabel.minimumScaleFactor = 0.72
@@ -225,9 +225,9 @@ final class RallyMissionOfferView: UIView {
     rampHintLabel.numberOfLines = 2
 
     acceptButton.setTitle("ANNEHMEN", for: .normal)
-    acceptButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .black)
+    acceptButton.titleLabel?.font = ComicControls.lettering(15)
     acceptButton.setTitleColor(.black, for: .normal)
-    acceptButton.layer.cornerRadius = 12
+    ComicControls.outline(acceptButton,radius:12,edge:.white)
     acceptButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     acceptButton.addTarget(self, action: #selector(handleAccept), for: .touchUpInside)
 
@@ -235,7 +235,7 @@ final class RallyMissionOfferView: UIView {
     laterButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
     laterButton.setTitleColor(.white, for: .normal)
     laterButton.backgroundColor = UIColor.white.withAlphaComponent(0.16)
-    laterButton.layer.cornerRadius = 12
+    ComicControls.outline(laterButton,radius:12,edge:.white)
     laterButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     laterButton.addTarget(self, action: #selector(handleLater), for: .touchUpInside)
 
@@ -328,16 +328,16 @@ final class RallyMissionResultView: UIView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     isHidden = true
-    backgroundColor = UIColor(red: 0.03, green: 0.04, blue: 0.09, alpha: 0.92)
+    backgroundColor = ComicControls.ink.withAlphaComponent(0.95)
     layer.cornerRadius = 16
     layer.cornerCurve = .continuous
     layer.borderWidth = 1.5
     translatesAutoresizingMaskIntoConstraints = false
 
-    statusLabel.font = .systemFont(ofSize: 13, weight: .black)
+    statusLabel.font = ComicControls.lettering(13)
     statusLabel.textAlignment = .center
 
-    titleLabel.font = .systemFont(ofSize: 19, weight: .black)
+    titleLabel.font = ComicControls.lettering(19)
     titleLabel.textColor = .white
     titleLabel.textAlignment = .center
 
@@ -351,10 +351,10 @@ final class RallyMissionResultView: UIView {
     totalLabel.textAlignment = .center
 
     retryButton.setTitle("ERNEUT VERSUCHEN", for: .normal)
-    retryButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .black)
+    retryButton.titleLabel?.font = ComicControls.lettering(13)
     retryButton.setTitleColor(.black, for: .normal)
     retryButton.backgroundColor = .systemTeal
-    retryButton.layer.cornerRadius = 10
+    ComicControls.outline(retryButton,radius:10,edge:.white)
     retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     retryButton.addTarget(self, action: #selector(handleRetry), for: .touchUpInside)
 
@@ -362,7 +362,7 @@ final class RallyMissionResultView: UIView {
     freeRoamButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
     freeRoamButton.setTitleColor(.white, for: .normal)
     freeRoamButton.backgroundColor = UIColor.white.withAlphaComponent(0.18)
-    freeRoamButton.layer.cornerRadius = 10
+    ComicControls.outline(freeRoamButton,radius:10,edge:.white)
     freeRoamButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     freeRoamButton.addTarget(self, action: #selector(handleFreeRoam), for: .touchUpInside)
 
@@ -453,12 +453,11 @@ final class RallyWorldEventToast: UIView {
     isUserInteractionEnabled = false
     isHidden = true
     backgroundColor = UIColor(red: 0.04, green: 0.06, blue: 0.11, alpha: 0.88)
-    layer.cornerRadius = 12
-    layer.borderWidth = 1.2
+    ComicControls.outline(self,radius:12,edge:.white)
     layer.borderColor = UIColor.systemTeal.cgColor
     translatesAutoresizingMaskIntoConstraints = false
 
-    heading.font = .systemFont(ofSize: 10, weight: .black)
+    heading.font = ComicControls.lettering(10)
     heading.textColor = .systemTeal
     heading.text = "SPONTANES EREIGNIS"
 

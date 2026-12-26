@@ -123,9 +123,16 @@ final class RallyScanGuide: UIView {
         startAngle:angle-0.34,endAngle:angle+0.34,clockwise:true).cgPath
       arc.fillColor = nil
       arc.strokeColor = UIColor.white.withAlphaComponent(0.55).cgColor
-      arc.lineWidth = 6
+      let outline = CAShapeLayer()
+      outline.path = arc.path
+      outline.fillColor = nil
+      outline.strokeColor = ComicControls.ink.cgColor
+      outline.lineWidth = 13
+      outline.lineCap = .round
+      layer.addSublayer(outline)
+      arc.lineWidth = 8
       arc.lineCap = .round
-      arc.shadowOpacity = 0.48
+      arc.shadowOpacity = 0
       arc.shadowOffset = .zero
       arc.shadowRadius = 2
       layer.addSublayer(arc)
@@ -133,9 +140,9 @@ final class RallyScanGuide: UIView {
     }
     symbol.frame = CGRect(x:51,y:51,width:48,height:48)
     symbol.contentMode = .center
-    symbol.backgroundColor = UIColor.black.withAlphaComponent(0.68)
+    symbol.backgroundColor = ComicControls.ink
     symbol.tintColor = .white
-    symbol.layer.cornerRadius = 24
+    ComicControls.outline(symbol,radius:24,edge:ComicControls.lemon)
     addSubview(symbol)
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -161,7 +168,7 @@ final class RallyScanGuide: UIView {
     for (i,arc) in segments.enumerated() {
       let highlight = sector ?? arrow
       let found = ready || (mask & (1 << i) != 0 && i != highlight)
-      arc.strokeColor = (found ? UIColor.systemMint : i == highlight ? .systemYellow : UIColor.white.withAlphaComponent(0.48)).cgColor
+      arc.strokeColor = (found ? ComicControls.mint : i == highlight ? ComicControls.lemon : UIColor.white.withAlphaComponent(0.55)).cgColor
     }
     CATransaction.commit()
     guard lastArrow != arrow else { return }
@@ -169,8 +176,9 @@ final class RallyScanGuide: UIView {
     symbol.layer.removeAllAnimations()
     let icons = ["arrow.right","arrow.down.right","arrow.down","arrow.down.left",
                  "arrow.left","arrow.up.left","arrow.up","arrow.up.right","scope","checkmark"]
-    symbol.image = UIImage(systemName:icons[arrow],withConfiguration:UIImage.SymbolConfiguration(pointSize:22,weight:.bold))
-    symbol.tintColor = ready ? .systemMint : .white
+    symbol.image = UIImage(systemName:icons[arrow],withConfiguration:UIImage.SymbolConfiguration(pointSize:23,weight:.black))
+    symbol.layer.borderColor = (ready ? ComicControls.mint : ComicControls.lemon).cgColor
+    symbol.tintColor = ready ? ComicControls.mint : ComicControls.lemon
     if arrow < 8 && !UIAccessibility.isReduceMotionEnabled {
       let pulse = CABasicAnimation(keyPath:"transform.scale")
       pulse.fromValue = 0.93

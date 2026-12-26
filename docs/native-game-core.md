@@ -1,5 +1,24 @@
 # Room Rallye · Native Game Core
 
+## Platzierung und Bodenverlust
+
+Das Spielerfahrzeug startet mit π Radiant in RealityKit und Jolt. Bei einer
+Übernahme gilt weiterhin der Winkel des übernommenen Autos. Die Lenkung
+startet pro Spielansicht invertiert. Die Empfindlichkeit bleibt gespeichert.
+
+Bei vier Radkontakten speichert die Ansicht die letzte unterstützte Pose und
+bis zu zwölf Punkte mit mindestens 4 cm Abstand. Ohne Radkontakt löst eine
+Abwärtsbewegung mehr als 7,5 cm unter der tieferen von Start- und letzter
+Kontaktfläche die Rettung aus. Zusätzlich bleibt die Prüfung auf Durchdringen
+einer Bodenplatte aktiv. Die letzte Pose bleibt während der Prüfung sichtbar.
+Jolt muss an der Ersatzposition wieder alle vier Räder am Boden bestätigen.
+Nach höchstens drei Suchdurchläufen folgt die manuelle Platzierung. Eine
+Sekunde stabile Fahrt gibt das Versuchslimit wieder frei.
+
+Auf dem iPhone beide Querformate, Scan bei hellem Boden, Abfahrt von einer
+Rampe, mehrfaches Überfahren der Scangrenze und einen Fahrzeugwechsel prüfen.
+Auch die Wiederaufnahme nach einem Trackingverlust am Rand testen.
+
 ## Freie Missionsflächen, Fahrhilfen und Effekte
 
 Die Missionsplanung prüft Treffpunkte, Ziele, Pylonen und Tore gegen Gebäude.
