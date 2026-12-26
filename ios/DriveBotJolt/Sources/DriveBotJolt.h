@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) simd_float3 spin;
 @property(nonatomic) float contactSpeed;
 @property(nonatomic) simd_float3 contactPoint;
+@property(nonatomic) BOOL grounded;
 @property(nonatomic) NSInteger wheelIndex; // -1 for the chassis
 @property(nonatomic) float positionX;
 @property(nonatomic) float positionY;
@@ -94,6 +95,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setThrottle:(float)throttle brake:(float)brake steering:(float)steering;
 - (void)setWingsInstalled:(BOOL)installed;
 - (void)setBoostEnabled:(BOOL)enabled;
+- (void)setHandbrakeEnabled:(BOOL)enabled;
 - (void)setPaused:(BOOL)paused;
 - (void)replaceStaticMesh:(NSUUID *)identifier
                   vertices:(NSData *)vertices

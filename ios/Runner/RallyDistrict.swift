@@ -457,8 +457,14 @@ final class RallyDistrict {
     scenery.indices.compactMap { index in
       guard !destroyed.contains(index) else { return nil }
       let lot = scenery[index]
-      let door = lot.parent.convert(position: [0, 0, lot.entryZ], to: nil)
-      return RallyReachableBuilding(index: index, entry: door, center: lot.center, isShop: rewards[index] != nil)
+      // Move only the mission meeting point. The real doorway and visit ID stay fixed.
+      for depth: Float in [0.048,0.062,0.08] {
+        let meeting = lot.parent.convert(position: [0, 0, lot.entryZ+depth], to: nil)
+        if clearForTraffic(meeting,radius:0.045) {
+          return RallyReachableBuilding(index:index,entry:meeting,center:lot.center,isShop:rewards[index] != nil)
+        }
+      }
+      return nil
     }
   }
   func isBuildingIntact(_ index: Int) -> Bool {
@@ -473,6 +479,7 @@ final class RallyDistrict {
   }
 
   var raceReservation: ((SIMD3<Float>)->Bool)?
+  var missionReservation: ((RallyObstacleBox)->Bool)?
   private(set) var roomDensity: RallyRoomDensity = .forCells(0)
   static func remainingLots(near focus: SIMD3<Float>, streets: [RallyNeighborhood], density: RallyRoomDensity? = nil,
                             connected: Set<RallyCell>? = nil) -> Int {
@@ -542,6 +549,7 @@ final class RallyDistrict {
     let occupied = fleet.cars.map { $0.position } + traffic.map { $0.entity.position(relativeTo:nil) }
     func available(_ p: SIMD3<Float>) -> Bool {
       raceReservation?(p) != true && Self.clearSite(p,player:player,car:car,occupied:occupied)
+        && !reservedForMission(p)
     }
     // A passing car can defer one address without blocking the rest of the row.
     for ordinal in neighborhoods.indices {
@@ -655,12 +663,18 @@ final class RallyDistrict {
     lot.addChild(display)
   }
 
+  private func reservedForMission(_ center:SIMD3<Float>) -> Bool {
+    let padding = SIMD3<Float>(0.045,0.15,0.045)
+    return missionReservation?(RallyObstacleBox(min:center-padding,max:center+padding)) == true
+  }
+
   func addLot(center: SIMD3<Float>, angle: Float, district: Int, kind: Int, item: RallyItem?,
               slot: Int = 0, floors: Int? = nil, in view: ARView,
               install: (UUID,[SIMD3<Float>],[UInt32])->Void) -> Bool {
     guard Self.houseStyles.indices.contains(kind), district >= 0, simd_length(center).isFinite,
           angle.isFinite else { return false }
     let height = floors ?? floorsForLot(kind)
+    guard !reservedForMission(center) else { return false }
     let model = item.map { storefront($0) } ?? residence(floors:height,kind:kind)
     let bounds = model.visualBounds(relativeTo:model)
     guard simd_length(bounds.extents).isFinite, simd_length(bounds.center).isFinite,

@@ -57,6 +57,12 @@ workflows:
 
           echo "=== Xcode ==="
           xcodebuild -version
+          # Both the simulator tests and the device archive compile the showroom shader.
+          if ! xcrun --sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun --kill-cache
+          fi
+          xcrun --sdk iphoneos metal -c ios/Runner/RallyShowroom.metal -o "${TMPDIR:-/tmp}/RallyShowroom.air"
           IOS_SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "iPhoneOS SDK: $IOS_SDK_VERSION"
           test "${IOS_SDK_VERSION%%.*}" -ge 27

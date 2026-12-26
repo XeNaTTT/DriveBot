@@ -35,8 +35,45 @@ final class RallyDestruction {
   private var nextLaunch = 0.0
   private lazy var sphere = MeshResource.generateSphere(radius:1)
   private let ash = SimpleMaterial(color: .darkGray, isMetallic:false)
+  private let exhaust = RallyTrail(smoke:true,capacity:56,lifetime:3)
+  private let tracks = RallyTrail(smoke:false,capacity:80,lifetime:5)
+  private var previousTyres: [SIMD3<Float>?] = [nil,nil]
+  private var nextTrack = 0.0
+  private var nextPuff = 0.0
+  private var lastPuff = SIMD3<Float>.zero
+
+  func breakTracks() {
+    previousTyres[0] = nil
+    previousTyres[1] = nil
+  }
+
+  func drawTracks(_ wheels:[RallyPose], in stage:Entity, time:Double) {
+    guard wheels.count == 4, time >= nextTrack else { return }
+    nextTrack = time + 0.05
+    for i in 0..<2 {
+      let wheel = wheels[i+2]
+      guard wheel.grounded, simd_length(wheel.contactPoint).isFinite else {
+        previousTyres[i] = nil
+        continue
+      }
+      let p = wheel.contactPoint + SIMD3<Float>(0,0.00035,0)
+      defer { previousTyres[i] = p }
+      guard let old = previousTyres[i] else { continue }
+      let delta = p-old
+      let length = simd_length(delta)
+      guard length > 0.0005, length < 0.085, abs(delta.y) < 0.008 else { continue }
+      let mark = tracks.emit(at:(old+p)*0.5, in:stage, time:time)
+      mark.scale = [0.0032,0.00018,length+0.0004]
+      mark.setOrientation(simd_quatf(from:SIMD3<Float>(0,0,1),to:delta/length),relativeTo:nil)
+    }
+  }
 
   func reset() {
+    exhaust.reset()
+    tracks.reset()
+    breakTracks()
+    nextPuff = 0
+    nextTrack = 0
     sparks.forEach { $0.removeFromParent() }; sparks.removeAll()
     projectile?.entity.removeFromParent()
     projectile = nil
@@ -54,6 +91,8 @@ final class RallyDestruction {
     let distance = simd_distance(start,end)
     guard projectile == nil, now >= nextLaunch, distance.isFinite, distance > 0 else { return }
     nextLaunch = now+0.85
+    lastPuff = start
+    nextPuff = now+0.05
     let rocket = ModelEntity(mesh:sphere,materials:[UnlitMaterial(color:.systemOrange)])
     stage.addChild(rocket)
     rocket.setPosition(start,relativeTo:nil)
@@ -130,6 +169,8 @@ final class RallyDestruction {
   }
 
   func tick(time: Double, onHit: (Int?,SIMD3<Float>)->Void) {
+    exhaust.tick(time)
+    tracks.tick(time)
     if sparks.first?.parent != nil {
       let age = Float(max(0,time-sparkStart))
       for spark in sparks {
@@ -140,7 +181,18 @@ final class RallyDestruction {
     }
     if let shot = projectile {
       let t = Float(min(1,max(0,(time-shot.born)/shot.duration)))
-      shot.entity.setPosition(shot.start+(shot.end-shot.start)*t,relativeTo:nil)
+      let p = shot.start+(shot.end-shot.start)*t
+      shot.entity.setPosition(p,relativeTo:nil)
+      if let stage = shot.entity.parent, time >= nextPuff || t >= 1 {
+        nextPuff = time+0.06
+        let length = simd_distance(lastPuff,p)
+        if length > 0.0001 {
+          let cloud = exhaust.emit(at:(lastPuff+p)*0.5,in:stage,time:time)
+          cloud.scale = [0.003,0.003,length*0.52]
+          cloud.setOrientation(shot.entity.orientation(relativeTo:nil),relativeTo:nil)
+          lastPuff = p
+        }
+      }
       if t >= 1 {
         projectile = nil
         shot.entity.removeFromParent()
@@ -186,6 +238,71 @@ final class RallyDestruction {
       floor?.removeFromParent()
       floor = nil
     }
+  }
+}
+
+/// Fixed capacity, no physics bodies. Material steps work on iOS 15 as well.
+@MainActor
+final class RallyTrail {
+  private struct Slot {
+    let node: ModelEntity
+    var born: Double
+    var level: Int
+  }
+  private let smoke: Bool
+  private let capacity: Int
+  private let lifetime: Double
+  private var slots: [Slot] = []
+  private var cursor = 0
+  private lazy var mesh = smoke ? MeshResource.generateSphere(radius:1) : MeshResource.generateBox(size:1)
+  private lazy var shades: [UnlitMaterial] = (0..<16).map { index in
+    var material = UnlitMaterial(color: UIColor(white:self.smoke ? 0.68 : 0.065,alpha:1))
+    let alpha = Float(16-index) / 16
+    material.blending = .transparent(opacity: .init(floatLiteral: alpha * 0.62))
+    return material
+  }
+
+  init(smoke:Bool, capacity:Int, lifetime:Double) {
+    self.smoke = smoke
+    self.capacity = capacity
+    self.lifetime = lifetime
+  }
+  @discardableResult func emit(at p:SIMD3<Float>, in parent:Entity, time:Double) -> ModelEntity {
+    if cursor == slots.count {
+      slots.append(Slot(node:ModelEntity(mesh:mesh,materials:[shades[0]]),born:time,level:0))
+    }
+    let node = slots[cursor].node
+    if node.parent !== parent { parent.addChild(node) }
+    node.setPosition(p,relativeTo:nil)
+    node.model?.materials = [shades[0]]
+    slots[cursor].born = time
+    slots[cursor].level = 0
+    cursor = (cursor+1)%capacity
+    return node
+  }
+  func tick(_ time:Double) {
+    for i in slots.indices where slots[i].level >= 0 {
+      let age = max(0,time-slots[i].born)/lifetime
+      let node = slots[i].node
+      if age >= 1 {
+        node.removeFromParent()
+        slots[i].level = -1
+        continue
+      }
+      let level = Int(age*16)
+      guard level != slots[i].level else { continue }
+      slots[i].level = level
+      node.model?.materials = [shades[level]]
+      if smoke {
+        let radius = 0.003 + Float(age)*0.012
+        node.scale = [radius,radius,node.scale.z]
+      }
+    }
+  }
+  func reset() {
+    for slot in slots { slot.node.removeFromParent() }
+    slots.removeAll()
+    cursor = 0
   }
 }
 

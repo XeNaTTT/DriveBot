@@ -14,6 +14,28 @@ struct RallyObstacleBox: Sendable, Equatable {
   }
 }
 
+// Use the same clearance for an existing facade and a lot proposed after a scan.
+extension RallyMissionOffer {
+  func overlaps(_ box: RallyObstacleBox) -> Bool {
+    if box.blocks(markerPosition,margin:0.026) { return true }
+    for point in targetPoints {
+      if box.blocks(point,margin:0.04) { return true }
+      if definition.kind == .roadsideAssistance, box.blocks(point+[0.032,0,0],margin:0.012) { return true }
+    }
+    if let layout = precisionLayout {
+      if box.blocks(layout.targetZone,margin:layout.zoneRadius+0.004) { return true }
+      if layout.cones.contains(where:{ box.blocks($0,margin:0.009) }) { return true }
+      if layout.gates.contains(where:{ box.blocks($0.center,margin:$0.halfWidth+0.006) }) { return true }
+    }
+    if let course = raceCourse {
+      for i in course.gates.indices where box.blocks(course.gates[i],margin:course.halfWidth(at:i)+0.005) {
+        return true
+      }
+    }
+    return false
+  }
+}
+
 struct RallySlopeSample: Sendable {
   let position: SIMD3<Float>
   let normal: SIMD3<Float>
@@ -456,7 +478,7 @@ enum RallyMissionPlacement {
           let cell = origin.offset(dx, dz)
           guard let y = map.floor(cell) else { continue }
           let candidate = cell.point(y)
-          guard isClear(candidate, obstacles: obstacles, margin: 0.025),
+          guard isClear(candidate, obstacles: obstacles, margin: 0.045),
                 isReachable(from: playerPosition, to: candidate, map: map, obstacles: obstacles, radius: 0.025) else {
             continue
           }
@@ -468,7 +490,8 @@ enum RallyMissionPlacement {
     for building in buildings.sorted(by: {
       simd_distance_squared($0.entry, lost) < simd_distance_squared($1.entry, lost)
     }) {
-      if isReachable(from: playerPosition, to: building.entry, map: map, obstacles: obstacles, radius: 0.025) {
+      if isClear(building.entry, obstacles: obstacles, margin: 0.045),
+         isReachable(from: playerPosition, to: building.entry, map: map, obstacles: obstacles, radius: 0.025) {
         return building.entry
       }
     }
@@ -484,7 +507,8 @@ enum RallyMissionPlacement {
   ) -> [(position: SIMD3<Float>, buildingIndex: Int?)] {
     var results: [(SIMD3<Float>, Int?)] = []
     func fits(_ p: SIMD3<Float>) -> Bool {
-      simd_distance(p, playerPosition) >= 0.14 &&
+      isClear(p, obstacles:profile.obstacles, margin:0.026) &&
+        simd_distance(p, playerPosition) >= 0.14 &&
         existing.allSatisfy({ simd_distance($0, p) >= minSpacing }) &&
         results.allSatisfy({ simd_distance($0.0, p) >= minSpacing })
     }

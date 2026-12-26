@@ -1,5 +1,28 @@
 # Room Rallye · Native Game Core
 
+## Freie Missionsflächen, Fahrhilfen und Effekte
+
+Die Missionsplanung prüft Treffpunkte, Ziele, Pylonen und Tore gegen Gebäude.
+Umgekehrt bleiben reservierte Flächen beim Ausbau der Straßen frei. Die
+Treffpunkte liegen vor der Fassade, die eigentlichen Türen bleiben unverändert.
+
+Bei anhaltendem Bewegungswunsch und weniger als 9 mm Bewegung sucht das Spiel
+nach 1,8 s zu Fuß, 2,6 s am Steuer oder 4,5 s im Verkehr eine nahe Ersatzfläche.
+Zeitlücken ab 320 ms unterbrechen die Messung. Die Suche prüft höchstens acht
+Kandidaten mit AR-Boden, Freiraum und Wandprüfung. Ohne bestätigte Fläche
+wartet sie auf einen weiteren Versuch. Jolt prüft beim Spieler zusätzlich den
+Radkontakt. Auf dem iPhone Stillstand ohne Eingabe, enge Ecken, Trackingpause,
+Rennstart und das Weiterfahren nach einem Versetzen prüfen.
+
+DRIFT steuert den Handbremseingang von Jolt. Nur belastete Hinterräder mit
+Seitenschlupf zeichnen Spuren. Maximal 80 Spursegmente und 56 Rauchsegmente
+werden wiederverwendet. Rauch verblasst innerhalb von drei Sekunden pro Segment.
+Auf dem Gerät mehrere Schüsse und Drifts hintereinander sowie Abbruch der
+Berührung beim Öffnen der Einstellungen prüfen.
+
+Codemagic prüft den Metal-Compiler, lädt bei Bedarf die Xcode-Komponente
+MetalToolchain und kompiliert RallyShowroom.metal vor dem Archivieren zur Probe.
+
 ## Ausgangspunkt und Messverfahren
 
 Rückfallstand ist 6dec41d. Die historische iPhone-Messung bei 7f119ea ergab 638 RealityKit-Entities, 28 Jolt-Bodies, 48 Collider-Publikationen im letzten Messintervall und 366 MiB residenten Speicher. Aktuelle Builds messen phys_footprint. Ein einzelner Messpunkt liefert weder ein Speicherlimit noch die Dauer einzelner Frames.

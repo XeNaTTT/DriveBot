@@ -8,6 +8,16 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  @MainActor func testRocketTrailRecyclesAndExpires() {
+    let parent = Entity()
+    let trail = RallyTrail(smoke:true,capacity:4,lifetime:3)
+    for _ in 0..<20 { trail.emit(at:.zero,in:parent,time:1) }
+    trail.tick(3.9)
+    XCTAssertEqual(parent.children.count,4)
+    trail.tick(4)
+    XCTAssertEqual(parent.children.count,0)
+  }
+
   func testRallyFloorClassification() {
     typealias Surface = ARPlaneAnchor.Classification
     XCTAssertTrue(Surface.floor.isRallyFloor(allowUnclassified: false))

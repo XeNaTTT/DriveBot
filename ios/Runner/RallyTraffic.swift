@@ -25,6 +25,7 @@ enum StreetControl { case parked, driving, waiting, reserved, vacant, player }
 
 @preconcurrency @MainActor
 final class StreetCar {
+  let stallMonitor = RallyStuckMonitor()
   let id = UUID()
   let pose: Entity
   var visual: RallyVehicleVisual

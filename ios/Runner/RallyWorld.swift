@@ -82,6 +82,34 @@ struct RallyFloorSlab {
   }
 }
 
+/// A held movement request must fail continuously. Clock gaps and free motion disarm it.
+final class RallyStuckMonitor {
+  private var reference: SIMD3<Float>?
+  private var since = 0.0
+  private var last = 0.0
+  private var nextAttempt = 0.0
+
+  func cancel() { reference = nil }
+
+  func sample(_ p:SIMD3<Float>, time:Double, requesting:Bool, delay:Double) -> Bool {
+    guard requesting, time.isFinite, time >= nextAttempt, simd_length(p).isFinite else {
+      cancel()
+      return false
+    }
+    defer { last = time }
+    guard let start = reference, time > last, time-last < 0.32,
+          simd_distance(start,p) < 0.009 else {
+      reference = p
+      since = time
+      return false
+    }
+    guard time-since >= delay else { return false }
+    cancel()
+    nextAttempt = time+4
+    return true
+  }
+}
+
 struct RallyCell: Hashable {
   let x, z: Int
   static let width: Float = 0.08

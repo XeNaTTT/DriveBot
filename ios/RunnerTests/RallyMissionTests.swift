@@ -4,6 +4,28 @@ import XCTest
 @testable import Runner
 
 final class RallyMissionTests: XCTestCase {
+  func testFacadeMustClearPickupAndDestination() throws {
+    let definition = try XCTUnwrap(RallyMissionCatalog.template(id:"maya.express.easy"))
+    let offer = makeOffer(definition:definition,targets:[[0.2,0,0],[-0.2,0,0]])
+    XCTAssertTrue(offer.overlaps(.init(min:[0.22,0,0],max:[0.26,0.1,0.04])))
+    XCTAssertTrue(offer.overlaps(.init(min:[-0.18,0,0],max:[-0.14,0.1,0.04])))
+    XCTAssertFalse(offer.overlaps(.init(min:[0,0,0],max:[0.04,0.1,0.04])))
+  }
+
+  func testStallRequiresContinuousBlockedInput() {
+    let monitor = RallyStuckMonitor()
+    for i in 0..<60 {
+      let point = SIMD3<Float>(Float(min(i,30))*0.01,0,0)
+      XCTAssertFalse(monitor.sample(point,time:Double(i)/10,requesting:i<30,delay:1.8))
+    }
+    XCTAssertFalse(monitor.sample(.zero,time:6,requesting:true,delay:1.8))
+    let rescues = (70...110).filter {
+      monitor.sample(.zero,time:Double($0)/10,requesting:true,delay:1.8)
+    }
+    XCTAssertEqual(rescues.count,1)
+    XCTAssertGreaterThanOrEqual(rescues.first ?? 0,88)
+  }
+
   func testDisconnectedRoomDoesNotIncreaseLocalOffersOrAttractPickup() throws {
     var map = makeMap(cellsX: -2...2, cellsZ: -2...2)
     for x in 4...20 {
