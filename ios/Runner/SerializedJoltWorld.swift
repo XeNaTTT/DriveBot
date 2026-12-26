@@ -68,7 +68,7 @@ final class SerializedJoltWorld {
   func wings(_ enabled: Bool) { queue.async { [world] in world.setWingsInstalled(enabled) } }
   func boost(_ enabled: Bool) { queue.async { [world] in world.setBoostEnabled(enabled) } }
   func setPaused(_ paused: Bool) { queue.async { [world] in world.setPaused(paused) } }
-  func step(_ elapsed: Double, input: SIMD3<Float> = .zero, opponents: [RaceDriverInput], traffic:[RallyTrafficInput] = [], stuntGeneration:UInt = 0, completion: @escaping @MainActor (Result<RallyPhysicsFrame, Error>) -> Void) {
+  func step(_ elapsed: Double, input: SIMD3<Float> = .zero, opponents: [RaceDriverInput], traffic:[RallyTrafficInput] = [], stuntGeneration:UInt = 0, handbrake:Bool = false, completion: @escaping @MainActor (Result<RallyPhysicsFrame, Error>) -> Void) {
     queue.async { [world] in
       world.useStuntGeneration(stuntGeneration)
       let next = Set(traffic.map(\.id))
@@ -79,6 +79,7 @@ final class SerializedJoltWorld {
                            spin:cmd.spin,profile:cmd.profile,input:cmd.input)
       }
       world.setThrottle(input.x,brake:input.y,steering:input.z)
+      world.setHandbrakeEnabled(handbrake)
       for cmd in opponents {
         world.driveOpponent(cmd.id,from:cmd.spawn,heading:cmd.heading,profile:cmd.profile,throttle:cmd.throttle,steering:cmd.steer,brake:cmd.brake)
       }
@@ -175,6 +176,7 @@ struct PhysicsFailure: LocalizedError {
 struct RallyPose: Sendable {
   let matrix: simd_float4x4?
   let wheelIndex: Int
+  let grounded: Bool
   let positionX,positionY,positionZ,speed,contactSpeed: Float
   let axles:[simd_float4x4]
   let velocity,spin,contactPoint: SIMD3<Float>
@@ -182,6 +184,7 @@ struct RallyPose: Sendable {
     axles = value.axles?.compactMap(\.matrix) ?? []
     matrix = value.matrix
     wheelIndex = value.wheelIndex
+    grounded = value.grounded
     positionX = value.positionX
     positionY = value.positionY
     positionZ = value.positionZ

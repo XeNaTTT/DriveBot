@@ -9,6 +9,26 @@ final class RallyWalkingSurface {
 
   init(view: ARView) { arView = view }
 
+  /// Validate the destination separately from walking out of an obstructed origin.
+  func confirmedFloor(_ candidate: SIMD3<Float>) -> SIMD3<Float>? {
+    let query = ARRaycastQuery(origin:candidate+[0,0.04,0],direction:[0,-1,0],
+                               allowing:.existingPlaneGeometry,alignment:.horizontal)
+    guard let hit = arView.session.raycast(query).first,
+          let plane = hit.anchor as? ARPlaneAnchor, plane.classification.isRallyFloor() else { return nil }
+    let y = hit.worldTransform.columns.3.y
+    guard abs(y-candidate.y) < 0.006 else { return nil }
+    return [candidate.x,y,candidate.z]
+  }
+
+  func supportsFootprint(_ point:SIMD3<Float>, radius:Float) -> Bool {
+    for dx in [-radius,radius] {
+      for dz in [-radius,radius] {
+        guard confirmedFloor(point+[dx,0,dz]) != nil else { return false }
+      }
+    }
+    return true
+  }
+
   func position(_ candidate: SIMD3<Float>, from start: SIMD3<Float>, vehiclePose: Entity?,
                 hasSceneReconstruction: Bool) -> SIMD3<Float>? {
     let up = SIMD3<Float>(0, 0.025, 0)

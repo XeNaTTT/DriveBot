@@ -410,6 +410,13 @@ final class RallyRace: NSObject {
     return true
   }
 
+  func relocateStalled(_ index:Int, to floor:Point) {
+    let car = cars[index]
+    commands[index] = RaceDriverInput(id:car.id,spawn:floor,heading:car.yaw,profile:car.profile)
+    drivers[index] = RallyRaceDriver(drivers[index].style)
+    previousPhysicsClock = nil
+  }
+
   func reserves(_ point: SIMD3<Float>) -> Bool {
     guard let course else { return false }
     if hypot(point.x-course.start.x,point.z-course.start.z)<0.23 { return true }

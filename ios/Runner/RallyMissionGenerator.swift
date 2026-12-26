@@ -339,7 +339,7 @@ final class RallyMissionGenerator {
       config: config
     )
 
-    return RallyMissionOffer(
+    let offer = RallyMissionOffer(
       id: UUID(),
       definition: definition,
       state: .offered,
@@ -359,5 +359,7 @@ final class RallyMissionGenerator {
       stuntTargetValue: stuntTarget,
       createdAtPlayTime: playTime
     )
+    guard !obstacles.contains(where: { offer.overlaps($0) }) else { return nil }
+    return offer
   }
 }

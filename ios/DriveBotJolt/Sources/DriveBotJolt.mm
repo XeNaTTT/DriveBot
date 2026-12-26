@@ -219,6 +219,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   std::unordered_map<std::string, RaceOpponent> _opponents;
   std::unordered_map<std::string, BodyID> _movingActors;
   float _throttle, _brake, _steering;
+  bool _handbrake;
   RallyTires::ServiceBrake _serviceBrake;
   double _accumulator;
   BOOL _paused;
@@ -308,6 +309,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
          _physics != nullptr;
 }
 - (void)removeVehicle {
+  _handbrake = false;
   _flight = {};
   _rocking = {};
   _serviceBrake = {};
@@ -378,7 +380,9 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   controller->GetEngine().mMaxTorque = _baseTorque * (enabled ? 1.6f : 1.f);
   controller->GetEngine().mMaxRPM = enabled ? 9000.f : 6000.f;
 }
+- (void)setHandbrakeEnabled:(BOOL)enabled { _handbrake = enabled; }
 - (void)setPaused:(BOOL)paused {
+  if (paused) _handbrake = false;
   _paused = paused;
   if (paused) { _driveDemand = 0; _serviceBrake = {}; _accumulator = 0; [self setThrottle:0 brake:0 steering:0]; }
 }
@@ -632,8 +636,8 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       }
       const float brake = _serviceBrake.step(_brake, _throttle, (float)timeStep);
       const RVec3 before = bodyInterface.GetPosition(_car);
-      controller->SetDriverInput(drive, _steering * steeringLimit, brake, 0.f);
-      if (_throttle != 0 || _steering != 0 || _brake != 0)
+      controller->SetDriverInput(drive, _steering * steeringLimit, brake, _handbrake ? 1.f : 0.f);
+      if (_throttle != 0 || _steering != 0 || _brake != 0 || _handbrake)
         _physics->GetBodyInterface().ActivateBody(_car);
       if (_wingsInstalled && _simulationStep > 0) {
         const auto &wheels = _vehicle->GetWheels();
@@ -831,7 +835,11 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
     }
     [wheelTransforms addObject:value];
     if (wheels[index]->HasContact() && wheels[index]->GetContactNormal().GetY() > .5f) {
-      state.supportHeight += wheels[index]->GetContactPosition().GetY();
+      const auto contact = wheels[index]->GetContactPosition();
+      value.contactPoint = simd_make_float3(contact.GetX(), contact.GetY(), contact.GetZ());
+      if (!IsFinite(value.contactPoint)) return failure(kInvalidTransform, @"Ungültiger Radkontakt");
+      value.grounded = YES;
+      state.supportHeight += contact.GetY();
       state.groundedWheelCount += 1;
     }
     outputWheelCount = wheelTransforms.count;

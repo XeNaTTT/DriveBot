@@ -31,6 +31,16 @@ final class RallyMissionDirector {
   private(set) var activeMissionVehicleID: UUID?
   private(set) var cleanupCount = 0
   private var lastAcceptedOffer: RallyMissionOffer?
+
+  func reserves(_ box: RallyObstacleBox) -> Bool {
+    if offers.contains(where: { $0.overlaps(box) }) { return true }
+    guard hasActiveMission, let mission = activeMission else { return false }
+    if lastAcceptedOffer?.overlaps(box) == true { return true }
+    return mission.objectives.contains { objective in
+      guard let p = objective.targetPoint else { return false }
+      return box.blocks(p,margin:0.046)
+    }
+  }
   private var resultSeed = 0
 
   /// Optional external hooks (wired by ArRacingView in Commit 9).
@@ -1163,14 +1173,15 @@ final class RallyMissionDirector {
   ) -> Bool {
     // Also prune offers whose marker became invalid.
     offers.removeAll { offer in
-      !RallyMissionPlacement.isClear(offer.markerPosition, obstacles: obstacles, margin: 0.01)
+      obstacles.contains { offer.overlaps($0) }
     }
 
     guard var mission = activeMission,
           mission.objectives.indices.contains(mission.currentObjectiveIndex),
           let target = mission.objectives[mission.currentObjectiveIndex].targetPoint else { return true }
 
-    if RallyMissionPlacement.isReachable(from: playerPosition, to: target, map: map, obstacles: obstacles, radius: 0.025) {
+    if RallyMissionPlacement.isClear(target,obstacles:obstacles,margin:0.04),
+       RallyMissionPlacement.isReachable(from: playerPosition, to: target, map: map, obstacles: obstacles, radius: 0.025) {
       return true
     }
 
