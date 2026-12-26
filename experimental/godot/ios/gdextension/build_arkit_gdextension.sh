@@ -17,7 +17,11 @@ fi
 echo "=== Preparing godot-cpp (${GODOT_VERSION}) ==="
 if [ ! -d "$GODOT_CPP_CACHE/.git" ]; then
   rm -rf "$GODOT_CPP_CACHE"
-  git clone --depth 1 --branch "${GODOT_VERSION}" https://github.com/godotengine/godot-cpp.git "$GODOT_CPP_CACHE"
+  if ! git clone --depth 1 --branch "godot-${GODOT_VERSION}-stable" https://github.com/godotengine/godot-cpp.git "$GODOT_CPP_CACHE"; then
+    echo "Tag godot-${GODOT_VERSION}-stable not found; cloning default branch (unified godot-cpp for 4.6+)..."
+    rm -rf "$GODOT_CPP_CACHE"
+    git clone --depth 1 https://github.com/godotengine/godot-cpp.git "$GODOT_CPP_CACHE"
+  fi
 fi
 
 API_JSON="$BUILD_TMP/extension_api.json"
@@ -29,19 +33,25 @@ mkdir -p "$BUILD_TMP" "$(dirname "$OUT_XCFW")"
   "$GODOT_BIN" --headless --dump-extension-api
 )
 
-GODOT_CPP_LIB="$GODOT_CPP_CACHE/bin/libgodot-cpp.ios.template_release.arm64.a"
-if [ ! -f "$GODOT_CPP_LIB" ]; then
+GODOT_CPP_LIB="$(find "$GODOT_CPP_CACHE/bin" -maxdepth 1 -name 'libgodot-cpp.ios.template_release*.a' 2>/dev/null | head -n 1 || true)"
+if [ -z "$GODOT_CPP_LIB" ] || [ ! -f "$GODOT_CPP_LIB" ]; then
   echo "=== Building libgodot-cpp.ios.template_release.arm64.a ==="
   if ! command -v scons >/dev/null 2>&1; then
     python3 -m pip install --quiet scons
   fi
   (
     cd "$GODOT_CPP_CACHE"
-    scons platform=ios target=template_release arch=arm64 ios_min_version=15.0 \
+    scons platform=ios target=template_release arch=arm64 \
       custom_api_file="$API_JSON" generate_bindings=yes -j"$(sysctl -n hw.ncpu)"
   )
+  GODOT_CPP_LIB="$(find "$GODOT_CPP_CACHE/bin" -maxdepth 1 -name 'libgodot-cpp.ios.template_release*.a' 2>/dev/null | head -n 1 || true)"
 fi
-test -f "$GODOT_CPP_LIB"
+if [ -z "$GODOT_CPP_LIB" ] || [ ! -f "$GODOT_CPP_LIB" ]; then
+  echo "ERROR: Built libgodot-cpp static archive not found under $GODOT_CPP_CACHE/bin" >&2
+  ls -la "$GODOT_CPP_CACHE/bin" || true
+  exit 1
+fi
+echo "Using godot-cpp archive: $GODOT_CPP_LIB"
 
 SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
 CLANGPP="$(xcrun --sdk iphoneos --find clang++)"
