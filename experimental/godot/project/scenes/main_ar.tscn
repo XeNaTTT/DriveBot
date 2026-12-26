@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/main_ar_controller.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/ar_world_sync.gd" id="2"]
@@ -6,9 +6,16 @@
 [ext_resource type="PackedScene" path="res://scenes/pilot_walker.tscn" id="4"]
 [ext_resource type="Shader" path="res://shaders/arkit_ycbcr_passthrough.gdshader" id="5"]
 [ext_resource type="Script" path="res://scripts/ar_camera_backdrop.gd" id="6"]
+[ext_resource type="Script" path="res://scripts/ar_lighting_rig.gd" id="7"]
+[ext_resource type="Script" path="res://scripts/ar_district_builder.gd" id="8"]
+[ext_resource type="Script" path="res://scripts/ar_game_elements.gd" id="9"]
+[ext_resource type="Shader" path="res://shaders/cinematic_ar_post.gdshader" id="10"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMat_cam"]
 shader = ExtResource("5")
+
+[sub_resource type="ShaderMaterial" id="ShaderMat_post"]
+shader = ExtResource("10")
 
 [node name="MainAR" type="Node3D"]
 script = ExtResource("1")
@@ -18,11 +25,23 @@ near = 0.01
 far = 25.0
 
 [node name="SunLight" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.9, 0.5, 0.0)
-light_energy = 1.4
+rotation = Vector3(-0.46, 0.74, 0.0)
+light_color = Color(1, 0.8, 0.52, 1)
+light_energy = 2.75
+light_cull_mask = 3
+shadow_enabled = true
+
+[node name="ARLightingRig" type="Node3D" parent="."]
+script = ExtResource("7")
 
 [node name="ARWorldSync" type="Node3D" parent="."]
 script = ExtResource("2")
+
+[node name="ARDistrict" type="Node3D" parent="."]
+script = ExtResource("8")
+
+[node name="ARGameElements" type="Node3D" parent="."]
+script = ExtResource("9")
 
 [node name="Caravan" parent="." instance=ExtResource("3")]
 
@@ -35,22 +54,65 @@ layer = -1
 material = SubResource("ShaderMat_cam")
 script = ExtResource("6")
 
+[node name="PostProcessLayer" type="CanvasLayer" parent="."]
+layer = 0
+
+[node name="CinematicPostRect" type="ColorRect" parent="PostProcessLayer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+material = SubResource("ShaderMat_post")
+
 [node name="HUD" type="CanvasLayer" parent="."]
 layer = 1
 
 [node name="StatusLabel" type="Label" parent="HUD"]
 offset_left = 18.0
-offset_top = 14.0
+offset_top = 12.0
 offset_right = 560.0
-offset_bottom = 44.0
+offset_bottom = 42.0
+theme_override_font_sizes/font_size = 22
 text = "Boden scannen..."
 
 [node name="DiagLabel" type="Label" parent="HUD"]
 offset_left = 18.0
 offset_top = 42.0
 offset_right = 760.0
-offset_bottom = 70.0
+offset_bottom = 68.0
+theme_override_font_sizes/font_size = 14
 text = "Godot Diagnostik"
+
+[node name="RaceLabel" type="Label" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -360.0
+offset_top = 14.0
+offset_right = -18.0
+offset_bottom = 44.0
+horizontal_alignment = 2
+theme_override_font_sizes/font_size = 18
+text = "TOR 0/3 · RUNDE 0"
+
+[node name="TopRightControls" type="HBoxContainer" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -360.0
+offset_top = 48.0
+offset_right = -18.0
+offset_bottom = 92.0
+alignment = 2
+theme_override_constants/separation = 10
+
+[node name="VehicleButton" type="Button" parent="HUD/TopRightControls"]
+theme_override_font_sizes/font_size = 15
+text = "FAHRZEUG"
+
+[node name="QualityButton" type="Button" parent="HUD/TopRightControls"]
+theme_override_font_sizes/font_size = 15
+text = "GRAFIK: ULTRA"
 
 [node name="Controls" type="HBoxContainer" parent="HUD"]
 anchors_preset = 3
@@ -58,22 +120,27 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -460.0
-offset_top = -76.0
+offset_left = -520.0
+offset_top = -82.0
 offset_right = -18.0
 offset_bottom = -18.0
+alignment = 2
 theme_override_constants/separation = 12
 
 [node name="ResetButton" type="Button" parent="HUD/Controls"]
+theme_override_font_sizes/font_size = 18
 text = "RESET"
 
 [node name="ModeButton" type="Button" parent="HUD/Controls"]
+theme_override_font_sizes/font_size = 18
 text = "AUSSTEIGEN"
 
 [node name="BrakeButton" type="Button" parent="HUD/Controls"]
+theme_override_font_sizes/font_size = 18
 text = "BREMSE"
 
 [node name="GasButton" type="Button" parent="HUD/Controls"]
+theme_override_font_sizes/font_size = 18
 text = "GAS"
 
 [node name="SafeModePanel" type="PanelContainer" parent="HUD"]
@@ -97,6 +164,8 @@ text = "Der experimentelle Spielmodus konnte nicht erfolgreich gestartet werden.
 [node name="RestoreClassicButton" type="Button" parent="HUD/SafeModePanel/VBox"]
 text = "CLASSIC-MODUS WIEDERHERSTELLEN"
 
+[connection signal="pressed" from="HUD/TopRightControls/VehicleButton" to="." method="_on_vehicle_pressed"]
+[connection signal="pressed" from="HUD/TopRightControls/QualityButton" to="." method="_on_quality_pressed"]
 [connection signal="pressed" from="HUD/Controls/ResetButton" to="." method="_on_reset_pressed"]
 [connection signal="pressed" from="HUD/Controls/ModeButton" to="." method="_on_mode_pressed"]
 [connection signal="button_down" from="HUD/Controls/BrakeButton" to="." method="_on_brake_down"]

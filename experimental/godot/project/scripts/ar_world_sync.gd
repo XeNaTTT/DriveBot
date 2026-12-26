@@ -41,6 +41,14 @@ func sync_planes(planes: Array) -> void:
 			col.name = "Box"
 			col.shape = BoxShape3D.new()
 			body.add_child(col)
+			# Layer 2 AR shadow catcher: catches long soft golden-hour shadows onto real surfaces.
+			var catcher := MeshInstance3D.new()
+			catcher.name = "ShadowCatcher"
+			catcher.mesh = PlaneMesh.new()
+			catcher.material_override = PBRMaterialLibrary.make_ar_shadow_catcher()
+			catcher.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			catcher.layers = 2
+			body.add_child(catcher)
 			add_child(body)
 			_plane_bodies[id] = body
 		body.global_transform = xform
@@ -48,6 +56,10 @@ func sync_planes(planes: Array) -> void:
 		var shape: BoxShape3D = box_node.shape as BoxShape3D
 		shape.size = Vector3(extent.x, SLAB_THICKNESS, extent.y)
 		box_node.position = Vector3(center.x, center.y - SLAB_THICKNESS * 0.5, center.z)
+		var catcher_node: MeshInstance3D = body.get_node("ShadowCatcher")
+		var plane_mesh: PlaneMesh = catcher_node.mesh as PlaneMesh
+		plane_mesh.size = extent
+		catcher_node.position = Vector3(center.x, center.y + 0.0002, center.z)
 
 	var stale := []
 	for id in _plane_bodies.keys():
