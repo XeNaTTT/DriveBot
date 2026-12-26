@@ -30,6 +30,7 @@
 		DB5200000000000000000001 /* RallyDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5200000000000000000101 /* RallyDiagnostics.swift */; };
 		DB5300000000000000000001 /* RallyDiagnosticUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5300000000000000000101 /* RallyDiagnosticUI.swift */; };
 		DBA30000000000000000000F /* RallyVehicleVisual.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA30000000000000000010F /* RallyVehicleVisual.swift */; };
+		C0A57000000000000000000F /* RallyShowroom.metal in Sources */ = {isa = PBXBuildFile; fileRef = C0A57000000000000000010F /* RallyShowroom.metal */; };
 		DBA40000000000000000000F /* RallyWalker.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA40000000000000000010F /* RallyWalker.swift */; };
 		DBF51100000000000000000F /* RallyPulseEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBF51100000000000000010F /* RallyPulseEffects.swift */; };
 		DFBA0000000000000000000F /* RallyDirectionHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFBA0000000000000000010F /* RallyDirectionHUD.swift */; };
@@ -121,6 +122,7 @@
 		DB5200000000000000000101 /* RallyDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyDiagnostics.swift; sourceTree = "<group>"; };
 		DB5300000000000000000101 /* RallyDiagnosticUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyDiagnosticUI.swift; sourceTree = "<group>"; };
 		DBA30000000000000000010F /* RallyVehicleVisual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyVehicleVisual.swift; sourceTree = "<group>"; };
+		C0A57000000000000000010F /* RallyShowroom.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = RallyShowroom.metal; sourceTree = "<group>"; };
 		DBA40000000000000000010F /* RallyWalker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyWalker.swift; sourceTree = "<group>"; };
 		DBF51100000000000000010F /* RallyPulseEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyPulseEffects.swift; sourceTree = "<group>"; };
 		DFBA0000000000000000010F /* RallyDirectionHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyDirectionHUD.swift; sourceTree = "<group>"; };
@@ -248,6 +250,7 @@
 				DB5200000000000000000101 /* RallyDiagnostics.swift */,
 				DB5300000000000000000101 /* RallyDiagnosticUI.swift */,
 				DBA30000000000000000010F /* RallyVehicleVisual.swift */,
+				C0A57000000000000000010F /* RallyShowroom.metal */,
 				DBA40000000000000000010F /* RallyWalker.swift */,
 				DBF51100000000000000010F /* RallyPulseEffects.swift */,
 				DFBA0000000000000000010F /* RallyDirectionHUD.swift */,
@@ -460,6 +463,7 @@
 				DB5200000000000000000001 /* RallyDiagnostics.swift in Sources */,
 				DB5300000000000000000001 /* RallyDiagnosticUI.swift in Sources */,
 				DBA30000000000000000000F /* RallyVehicleVisual.swift in Sources */,
+				C0A57000000000000000000F /* RallyShowroom.metal in Sources */,
 				DBA40000000000000000000F /* RallyWalker.swift in Sources */,
 				DBF51100000000000000000F /* RallyPulseEffects.swift in Sources */,
 				DFBA0000000000000000000F /* RallyDirectionHUD.swift in Sources */,

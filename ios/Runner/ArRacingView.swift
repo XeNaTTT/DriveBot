@@ -288,13 +288,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let config = ARWorldTrackingConfiguration()
     config.worldAlignment = .gravity
     config.planeDetection = [.horizontal, .vertical]
-    config.environmentTexturing = .automatic
+    config.environmentTexturing = .none
     if #available(iOS 13.4, *),
       RallyIsolation.enabled("reconstruction"), ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification)
     {
       config.sceneReconstruction = .meshWithClassification
       hasSceneReconstruction = true
-      arView.environment.sceneUnderstanding.options = [.occlusion, .receivesLighting, .collision]
+      arView.environment.sceneUnderstanding.options = [.occlusion, .collision]
     }
     scanGuide.reset()
     floors.reconstruction = hasSceneReconstruction && RallyIsolation.enabled("mesh")
@@ -940,6 +940,15 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     pose.position.y = 0.011
     pose.addChild(visualRoot)
     anchor.addChild(pose)
+    let sun = DirectionalLight()
+    sun.name = "coastal.sun"
+    sun.light.color = UIColor(red: 1, green: 0.76, blue: 0.53, alpha: 1)
+    sun.light.intensity = 1150
+    sun.look(at: .zero, from: [-1,0.64,0.36], relativeTo: nil)
+    sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 2.8, depthBias: 0.7)
+    sun.isEnabled = CACurrentMediaTime() >= pressureUntil && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    anchor.addChild(sun)
+    coastalSun = sun
     coordinator.mount(anchor,in:arView)
     carAnchor = anchor
     if !UIAccessibility.isReduceMotionEnabled { arrivalTime = CACurrentMediaTime() }
@@ -1085,6 +1094,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     sprintButton.setTitle("SPRINT",for:.normal)
     drops.reset()
     riflePickup.reset()
+    memoryGuard = RallyMemoryGuard()
+    pressureUntil = 0
+    district.pressureUntil = 0
+    if hasSceneReconstruction {
+      arView.environment.sceneUnderstanding.options = [.occlusion, .collision]
+    }
     arrivalTime = nil
     avatar?.stop()
     coordinator.remove(avatar?.root)
@@ -1110,17 +1125,25 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   var hasActiveDisplayLink: Bool { displayLink?.isPaused == false }
   var hasMotionLoop: Bool { motion.isDeviceMotionActive }
   var hasTrackingTimer: Bool { trackingGrace != nil }
+  private weak var coastalSun: DirectionalLight?
   private var pressureUntil: TimeInterval = 0
+  private var memoryGuard = RallyMemoryGuard()
 
   private var pressurePending = false
   @MainActor func memoryWarning() { pressurePending = true }
-  @MainActor private func reduceQuality(at now: Double) {
+  @MainActor private func reduceQuality(at now: Double, memoryWarning: Bool = false) {
+    coastalSun?.isEnabled = false
     let first = now >= pressureUntil
-    pressureUntil = now + 30
+    if memoryWarning { memoryGuard.recordMemoryWarning(now: now) }
+    pressureUntil = max(pressureUntil, now + 45)
     district.pressureUntil = pressureUntil
+    district.freezeCityGrowth = !memoryGuard.allowCityGrowth
+    if hasSceneReconstruction && !memoryGuard.allowOcclusion {
+      arView.environment.sceneUnderstanding.options = [.collision]
+    }
     checkpointRace.reduceResources(until:pressureUntil)
     missionVisuals.reduceResources()
-    guard first else { return }
+    guard first || memoryWarning else { return }
     previousTime = 0
     smokePool.removeAll()
     destruction.reset()
@@ -1132,6 +1155,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
     smoke.forEach { $0.entity.removeFromParent() }
     smoke.removeAll()
+    district.updateScenery(camera: arView.cameraTransform.translation, time: now)
   }
 
   @objc private func toggleSettings() {
@@ -1843,7 +1867,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   @MainActor private func frame(_ link: CADisplayLink) {
     if pressurePending {
       pressurePending = false
-      reduceQuality(at:CACurrentMediaTime())
+      reduceQuality(at:CACurrentMediaTime(), memoryWarning: true)
     }
     if let bar = lightBar, let car = currentCar {
       district.fleet.priorityLane = RallyPriorityLane(origin:car.position,yaw:car.yaw)
@@ -1919,6 +1943,21 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     if interval >= 1 {
       let thermal = ProcessInfo.processInfo.thermalState
       if thermal == .serious || thermal == .critical { reduceQuality(at:link.timestamp) }
+      let memAction = memoryGuard.observe(memoryMB: RallyLog.memoryMB, now: link.timestamp)
+      district.freezeCityGrowth = !memoryGuard.allowCityGrowth
+      switch memAction {
+      case .hardReduce:
+        reduceQuality(at: link.timestamp)
+      case .softThrottle:
+        pressureUntil = max(pressureUntil, link.timestamp + 15)
+        district.pressureUntil = pressureUntil
+      case .none:
+        if hasSceneReconstruction && memoryGuard.allowOcclusion {
+          arView.environment.sceneUnderstanding.options = [.occlusion, .collision]
+        }
+      }
+      let lightEnabled = link.timestamp >= pressureUntil && !ProcessInfo.processInfo.isLowPowerModeEnabled
+      if let sun = coastalSun, sun.isEnabled != lightEnabled { sun.isEnabled = lightEnabled }
       let running = phase == .ready && !trackingInterrupted && settingsPanel.isHidden
       var jobs = checkpointRace.diagnosticJobs
       if physicsStepPending { jobs.insert("Jolt-\(physicsRequest)") }
@@ -2363,7 +2402,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @MainActor private func blast(_ target: Int?, at point: SIMD3<Float>) {
     guard let stage = carAnchor else { return }
-    if let target {
+    if let target, CACurrentMediaTime() >= pressureUntil {
       _ = district.demolish(target,at:point,stage:stage,effects:destruction,
                             unload:physics.removeStaticMesh)
     }
@@ -2710,8 +2749,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       let p = mesh.transform.columns.3
       let center = SIMD3(p.x,p.y,p.z)
       let distance = interests.reduce(Float.infinity) { min($0,simd_distance($1,center)) }
-      return distance < 3 ? (mesh,distance) : nil
-    }.sorted { $0.1 < $1.1 }.prefix(48)
+      return distance < (pressured ? 1.8 : 2.4) ? (mesh,distance) : nil
+    }.sorted { $0.1 < $1.1 }.prefix(pressured ? 12 : 24)
     let selected = Set(nearest.map { $0.0.identifier })
     for id in localMeshes.subtracting(selected) {
       meshLastAttempt[id] = nil

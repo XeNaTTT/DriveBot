@@ -15,26 +15,31 @@ enum RallyItem: Int, CaseIterable {
     case .sword, .blaster: return 0
     }
   }
-  var symbol: String { ["bolt.fill","sparkles","scope","wind","flame.fill","light.beacon.max.fill","bicycle"][rawValue] }
-  var title: String { ["NOS-Booster", "Laserschwert", "Virtuelles Gewehr", "Cessna-Tragflächen","Raketenwerfer","Polizeisirene","Motorrad"][rawValue] }
+  var symbol: String { ["bolt.fill","knife","scope","wind","flame.fill","light.beacon.max.fill","bicycle"][rawValue] }
+  var title: String { ["NOS-Booster", "Messer", "Gewehr", "Cessna-Tragflächen","Raketenwerfer","Polizeisirene","Motorrad"][rawValue] }
   @MainActor func model() -> Entity? {
     if self == .siren { return RallyVehicleVisual.lightBar() }
     if self == .motorcycle { return RallyVehicleVisual.motorcycle().root }
+    // Keep the original melee slot so existing saves and controls still match.
+    if self == .sword {
+      let knife = Entity()
+      func part(_ name: String, _ size: SIMD3<Float>, _ y: Float, _ color: UIColor) {
+        let piece = ModelEntity(mesh: .generateBox(size: size, cornerRadius: 0.008),
+          materials: [SimpleMaterial(color: color, isMetallic: name == "blade")])
+        piece.name = name
+        piece.position.y = y
+        knife.addChild(piece)
+      }
+      part("grip", [0.062,0.18,0.053], 0, .darkGray)
+      part("guard", [0.14,0.03,0.068], 0.09, .systemOrange)
+      part("blade", [0.085,0.23,0.024], 0.22, .white)
+      part("tip", [0.056,0.056,0.024], 0.332, .white)
+      knife.findEntity(named:"tip")?.orientation = simd_quatf(angle: .pi / 4, axis: [0,0,1])
+      knife.scale = SIMD3(repeating: RallyScale.factor)
+      return knife
+    }
     guard let url = Bundle.main.url(forResource: "Item" + String(rawValue), withExtension: "usdz", subdirectory: "RallyAssets"),
           let model = try? Entity.load(contentsOf: url) else { return nil }
-    if self == .sword {
-      func illuminate(_ entity: Entity) {
-        if let blade = entity as? ModelEntity, entity.name.lowercased().contains("blade") {
-          var finish = PhysicallyBasedMaterial()
-          finish.baseColor = .init(tint: .cyan)
-          finish.emissiveColor = .init(color: .cyan)
-          finish.emissiveIntensity = 2.4
-          blade.model?.materials = [finish]
-        }
-        for child in entity.children { illuminate(child) }
-      }
-      illuminate(model)
-    }
     model.scale = SIMD3(repeating: RallyScale.factor)
     return model
   }

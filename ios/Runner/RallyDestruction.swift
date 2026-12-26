@@ -193,10 +193,15 @@ final class RallyDestruction {
 final class RallyCashDrops {
   private var bills: [Entity] = []
   private lazy var note: Entity = {
-    let paper = ModelEntity(mesh:.generateBox(size:[0.010,0.005,0.0005]),
-                            materials:[UnlitMaterial(color:.systemGreen)])
-    let band = ModelEntity(mesh:.generateBox(size:[0.002,0.0051,0.0006]),
-                           materials:[UnlitMaterial(color:.yellow)])
+    var paperStock = PhysicallyBasedMaterial()
+    paperStock.baseColor = .init(tint: .systemGreen)
+    paperStock.roughness = 0.81
+    paperStock.emissiveColor = .init(color: .systemGreen)
+    paperStock.emissiveIntensity = 0.34
+    let paper = ModelEntity(mesh:.generateBox(size:[0.010,0.005,0.0005],cornerRadius:0.00018),
+                            materials:[paperStock])
+    let band = ModelEntity(mesh:.generateBox(size:[0.002,0.0051,0.0006],cornerRadius:0.00012),
+                           materials:[SimpleMaterial(color:.systemYellow,roughness:0.28,isMetallic:true)])
     paper.addChild(band)
     return paper
   }()
@@ -304,9 +309,9 @@ final class RallyRiflePickup {
       return true
     }
 
-    if let stage, let floorY, map.stableCount >= 12,
-       entity == nil || time >= nextPlacementCheck {
+    if let stage, let floorY, time >= nextPlacementCheck {
       nextPlacementCheck = time + 0.65
+      guard entity != nil || map.stableCount >= 12 else { return false }
       let needsRelocate: Bool
       if entity == nil || placedCell == nil {
         needsRelocate = true

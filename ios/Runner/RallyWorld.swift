@@ -118,13 +118,13 @@ struct RallyRoomDensity: Equatable, Sendable {
     let cells = max(0, stableCells)
     let area = Float(cells) * 0.0064
     if cells < 65 {
-      let local = min(6, max(2, cells / 10))
+      let local = min(5, max(2, cells / 12))
       return RallyRoomDensity(
         tier: .compact,
         stableCells: cells,
         areaSqM: area,
         localLotCap: local,
-        totalLotCap: min(12, local * 2),
+        totalLotCap: min(10, local * 2),
         minBlockLots: 2,
         maxBlockLots: 3,
         streetCarCap: 2,
@@ -134,13 +134,13 @@ struct RallyRoomDensity: Equatable, Sendable {
       )
     }
     if cells < 140 {
-      let local = min(12, max(6, cells / 10))
+      let local = min(10, max(5, cells / 12))
       return RallyRoomDensity(
         tier: .small,
         stableCells: cells,
         areaSqM: area,
         localLotCap: local,
-        totalLotCap: min(24, local * 2),
+        totalLotCap: min(18, local * 2),
         minBlockLots: 2,
         maxBlockLots: 4,
         streetCarCap: 4,
@@ -150,13 +150,13 @@ struct RallyRoomDensity: Equatable, Sendable {
       )
     }
     if cells < 240 {
-      let local = min(22, max(12, cells / 10))
+      let local = min(16, max(10, cells / 13))
       return RallyRoomDensity(
         tier: .medium,
         stableCells: cells,
         areaSqM: area,
         localLotCap: local,
-        totalLotCap: min(54, local * 2 + 6),
+        totalLotCap: min(26, local * 2),
         minBlockLots: 3,
         maxBlockLots: 5,
         streetCarCap: 7,
@@ -165,13 +165,13 @@ struct RallyRoomDensity: Equatable, Sendable {
         minOfferSpacing: 0.26
       )
     }
-    let local = min(36, max(24, cells / 10))
+    let local = min(22, max(16, cells / 15))
     return RallyRoomDensity(
       tier: .large,
       stableCells: cells,
       areaSqM: area,
       localLotCap: local,
-      totalLotCap: min(108, max(54, cells / 4)),
+      totalLotCap: min(36, max(26, cells / 10)),
       minBlockLots: 3,
       maxBlockLots: 7,
       streetCarCap: min(12, max(9, cells / 30)),
@@ -179,6 +179,68 @@ struct RallyRoomDensity: Equatable, Sendable {
       maxMissionOffers: 3,
       minOfferSpacing: 0.30
     )
+  }
+}
+
+/// Footprint-based memory guardrail with hysteresis so the city never regrows into Jetsam OOM
+/// after an OS memory warning or sustained high resident footprint.
+struct RallyMemoryGuard: Equatable, Sendable {
+  enum Action: Equatable, Sendable {
+    case none, softThrottle, hardReduce
+  }
+
+  let softThresholdMB: UInt64
+  let hardThresholdMB: UInt64
+  let releaseThresholdMB: UInt64
+  let hardCooldown: TimeInterval
+
+  private(set) var warningsReceived = 0
+  private(set) var softActive = false
+  private(set) var hardActive = false
+  private(set) var lastHardReduce: TimeInterval = -.infinity
+
+  init(
+    softThresholdMB: UInt64 = 1200,
+    hardThresholdMB: UInt64 = 1500,
+    releaseThresholdMB: UInt64 = 1000,
+    hardCooldown: TimeInterval = 15
+  ) {
+    self.softThresholdMB = softThresholdMB
+    self.hardThresholdMB = hardThresholdMB
+    self.releaseThresholdMB = releaseThresholdMB
+    self.hardCooldown = hardCooldown
+  }
+
+  var allowCityGrowth: Bool { warningsReceived == 0 && !softActive && !hardActive }
+  var allowOcclusion: Bool { warningsReceived == 0 && !hardActive }
+
+  mutating func recordMemoryWarning(now: TimeInterval) {
+    warningsReceived += 1
+    softActive = true
+    hardActive = true
+    lastHardReduce = now
+  }
+
+  mutating func observe(memoryMB: UInt64, now: TimeInterval) -> Action {
+    if memoryMB >= hardThresholdMB {
+      softActive = true
+      hardActive = true
+      if now - lastHardReduce >= hardCooldown {
+        lastHardReduce = now
+        return .hardReduce
+      }
+      return .softThrottle
+    }
+    if memoryMB >= softThresholdMB {
+      softActive = true
+      return .softThrottle
+    }
+    if memoryMB < releaseThresholdMB {
+      softActive = false
+      if warningsReceived == 0 { hardActive = false }
+      return .none
+    }
+    return (softActive || hardActive) ? .softThrottle : .none
   }
 }
 
@@ -214,6 +276,31 @@ struct RallyFloorMap {
     return true
   }
 
+  // Only count the connected patch around the current room, never the whole session.
+  func localFloor(near center: RallyCell, height: Float, radius: Int = 10,
+                  passable: (SIMD3<Float>) -> Bool = { _ in true }) -> Set<RallyCell> {
+    guard height.isFinite else { return [] }
+    let seeds = [center, center.offset(1,0), center.offset(-1,0), center.offset(0,1), center.offset(0,-1)]
+    guard let seed = seeds.first(where: { cell in
+      floor(cell).map { abs($0 - height) < 0.055 } ?? false
+    }) else { return [] }
+    var seen: Set<RallyCell> = [seed]
+    var queue = [seed], head = 0
+    while head < queue.count {
+      let a = queue[head]
+      head += 1
+      guard let y = floor(a) else { continue }
+      for b in [a.offset(1,0), a.offset(-1,0), a.offset(0,1), a.offset(0,-1)] {
+        guard abs(b.x-center.x) <= radius, abs(b.z-center.z) <= radius,
+              !seen.contains(b), let h = floor(b), abs(h-y) < 0.022,
+              abs(h-height) < 0.055, passable(b.point(h)) else { continue }
+        seen.insert(b)
+        queue.append(b)
+      }
+    }
+    return seen
+  }
+
   func isEdgeCell(_ cell: RallyCell) -> Bool {
     guard floor(cell) != nil else { return false }
     let neighbors = [cell.offset(1,0), cell.offset(-1,0), cell.offset(0,1), cell.offset(0,-1)]
@@ -240,7 +327,14 @@ struct RallyFloorMap {
     permits: (SIMD3<Float>) -> Bool = { _ in true }
   ) -> (cell: RallyCell, point: SIMD3<Float>)? {
     guard [origin.x, origin.y, origin.z, floorY].allSatisfy(\.isFinite) else { return nil }
-    let candidates = edgeCells(floorY: floorY).filter { permits($0.point) }
+    guard abs(origin.x) < 1000, abs(origin.z) < 1000 else { return nil }
+    let nearby = localFloor(near: RallyCell(origin), height: floorY, radius: 15, passable: permits)
+    let candidates = nearby.compactMap { cell -> (cell: RallyCell, point: SIMD3<Float>)? in
+      guard isEdgeCell(cell), let y = floor(cell) else { return nil }
+      let p = cell.point(y)
+      guard permits(p) else { return nil }
+      return (cell, p)
+    }
     guard !candidates.isEmpty else { return nil }
     func distance(_ p: SIMD3<Float>) -> Float { hypot(p.x - origin.x, p.z - origin.z) }
     func farthest(in list: [(cell: RallyCell, point: SIMD3<Float>)]) -> (cell: RallyCell, point: SIMD3<Float>)? {
@@ -262,7 +356,7 @@ struct RallyFloorMap {
       return d >= 0.09 && d <= maxDistance
     }
     if let best = farthest(in: fallback) { return best }
-    return farthest(in: candidates)
+    return nil
   }
 
   // Search supported cells, then check the space between their centers.

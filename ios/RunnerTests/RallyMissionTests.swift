@@ -4,6 +4,36 @@ import XCTest
 @testable import Runner
 
 final class RallyMissionTests: XCTestCase {
+  func testDisconnectedRoomDoesNotIncreaseLocalOffersOrAttractPickup() throws {
+    var map = makeMap(cellsX: -2...2, cellsZ: -2...2)
+    for x in 4...20 {
+      for z in -8...8 {
+        let cell = RallyCell(x,z)
+        map.observe(cell, floor: 0, time: 0)
+        map.observe(cell, floor: 0, time: 0.4)
+      }
+    }
+    let profile = makeProfile(map: map)
+    XCTAssertEqual(profile.confirmedCells, 25)
+    XCTAssertEqual(RallyRoomDensity.forCells(profile.confirmedCells).maxMissionOffers, 1)
+    let edge = try XCTUnwrap(map.scanEdgePosition(near: .zero, floorY: 0))
+    XCTAssertTrue(map.isEdgeCell(edge.cell))
+    XCTAssertLessThanOrEqual(edge.cell.x, 2)
+    XCTAssertNil(map.scanEdgePosition(near: .zero, floorY: 0) { $0.x > 0.3 })
+  }
+
+  @MainActor func testStarterKnifeAndFreeRifle() throws {
+    var bag = RallyInventory.starter()
+    XCTAssertEqual(bag.weapons.map { $0.title }, ["Messer"])
+    let knife = try XCTUnwrap(bag.held?.model())
+    XCTAssertNotNil(knife.findEntity(named: "blade"))
+    let balance = bag.cash
+    XCTAssertTrue(bag.pick(.blaster))
+    XCTAssertFalse(bag.pick(.blaster))
+    XCTAssertEqual(bag.cash, balance)
+    XCTAssertEqual(bag.held, .blaster)
+  }
+
   // MARK: - Synthetic Floor Map Helpers
 
   private func makeMap(cellsX: ClosedRange<Int>, cellsZ: ClosedRange<Int>, floorY: Float = 0) -> RallyFloorMap {

@@ -284,6 +284,39 @@ class RunnerTests: XCTestCase {
     XCTAssertGreaterThan(RallyDistrict.remainingLots(near:.zero,streets:rows,density:large),0)
   }
 
+  func testMemoryGuardHysteresisAndPermanentGrowthFreezeAfterWarning() {
+    var guardState = RallyMemoryGuard()
+    XCTAssertTrue(guardState.allowCityGrowth)
+    XCTAssertTrue(guardState.allowOcclusion)
+    XCTAssertEqual(guardState.observe(memoryMB: 900, now: 10), .none)
+    XCTAssertTrue(guardState.allowCityGrowth)
+
+    XCTAssertEqual(guardState.observe(memoryMB: 1250, now: 11), .softThrottle)
+    XCTAssertFalse(guardState.allowCityGrowth)
+    XCTAssertTrue(guardState.allowOcclusion)
+
+    // Inside hysteresis band (1000..<1200) remains throttled
+    XCTAssertEqual(guardState.observe(memoryMB: 1100, now: 12), .softThrottle)
+    XCTAssertFalse(guardState.allowCityGrowth)
+
+    // Drops below releaseThresholdMB -> recovers
+    XCTAssertEqual(guardState.observe(memoryMB: 950, now: 13), .none)
+    XCTAssertTrue(guardState.allowCityGrowth)
+
+    // Hard threshold triggers reduction & disables occlusion; cooldown avoids spamming
+    XCTAssertEqual(guardState.observe(memoryMB: 1550, now: 20), .hardReduce)
+    XCTAssertFalse(guardState.allowOcclusion)
+    XCTAssertEqual(guardState.observe(memoryMB: 1560, now: 25), .softThrottle)
+    XCTAssertEqual(guardState.observe(memoryMB: 1560, now: 36), .hardReduce)
+
+    // OS memory warning permanently freezes city growth for the remainder of the session
+    guardState.recordMemoryWarning(now: 40)
+    XCTAssertEqual(guardState.warningsReceived, 1)
+    XCTAssertEqual(guardState.observe(memoryMB: 800, now: 60), .none)
+    XCTAssertFalse(guardState.allowCityGrowth)
+    XCTAssertFalse(guardState.allowOcclusion)
+  }
+
   func testFloorMapEdgeCellsFindScanBoundaryAndExcludeInterior() throws {
     var map = RallyFloorMap()
     for z in -3...3 {
