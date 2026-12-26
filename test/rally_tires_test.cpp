@@ -3,6 +3,31 @@
 
 int main() {
   using namespace RallyTires;
+  for (int sign : {-1,1}) for (int level : {1,2,3}) {
+    ArcadeDrift d;
+    float grip = 1;
+    for (int i=0;i<ArcadeDrift::chargeTicks[level-1];++i) {
+      assert(d.level()<level);
+      grip=d.tick(true,1,0,(i%2 ? -.4f : .4f)*sign,.55f,.08f*sign,true,false);
+    }
+    assert(d.level()==level && grip<.6f);
+    float release=d.tick(false,1,0,0,.55f,0,true,false);
+    assert(release>grip && release<1 && d.turbo==level);
+    assert(d.multiplier(true)==1.5f && d.multiplier(false)==1+level*.1f);
+    int ticks=0;
+    while(d.turbo && ++ticks<200) d.tick(false,1,0,0,.55f,0,true,false);
+    assert(ticks==ArcadeDrift::duration[level] && d.blend==0);
+  }
+  for(int scenario=0;scenario<7;++scenario) {
+    ArcadeDrift d;
+    for(int i=0;i<45;++i) d.tick(true,1,0,.6f,.5f,.09f,true,false);
+    for(int i=0;i<180;++i)
+      d.tick(true,scenario==0?-1:1,scenario==1?1:0,.6f,
+             scenario==2?0.f:scenario==3?-.5f:.5f,scenario==4?0.f:.1f,
+             scenario!=5,scenario==6);
+    d.tick(false,1,0,0,.5f,0,true,false);
+    assert(!d.turbo && !d.charge);
+  }
   ServiceBrake pedal;
   constexpr float dt = 1.f/60;
   assert(serviceTorque(.085f,.0045f) < .001f);

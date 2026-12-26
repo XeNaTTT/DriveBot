@@ -88,6 +88,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let brakeButton = UIButton(type: .system)
   private let driftButton = UIButton(type: .system)
   private var handbrake = false
+  private var driftSliding = false
+  private var driftDisplay = 0
   private let stuck = RallyStuckMonitor()
   private lazy var checkpointRace = RallyRace(root: root, telemetry: speed, coordinator:coordinator)
   private var trackingGrace: DispatchWorkItem?
@@ -399,7 +401,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     updatePedalLabel()
     style(brakeButton, title: "BREMSE")
     style(driftButton, title: "DRIFT")
-    driftButton.accessibilityLabel = "Handbremse halten"
+    driftButton.accessibilityLabel = "Für Drift halten, für Mini-Turbo loslassen"
     driftButton.layer.borderColor = ComicControls.lemon.cgColor
     driftButton.addTarget(self, action:#selector(driftDown), for:[.touchDown,.touchDragEnter])
     driftButton.addTarget(self, action:#selector(driftUp), for:[.touchUpInside,.touchUpOutside,.touchDragExit,.touchCancel])
@@ -1238,6 +1240,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @objc private func driftUp() {
     handbrake = false
+    driftSliding = false
     driftButton.backgroundColor = ComicControls.ink.withAlphaComponent(0.94)
   }
 
@@ -2441,6 +2444,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       let wasReverse = self.pedals.showsReverse
       self.pedals.observe(standstillHeld:state.standstillHeld)
       if wasReverse != self.pedals.showsReverse { self.updateBrakeButton() }
+      self.updateDriftFeedback(state)
       if state.collided { self.handleImpact(state) }
       let now = CACurrentMediaTime()
       if let stage = self.carAnchor, now >= self.pressureUntil, state.speedMetersPerSecond > 0.065,
@@ -2530,6 +2534,29 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.updateMessage()
     })
   }
+  @MainActor private func updateDriftFeedback(_ state: RallyPhysicsFrame) {
+    driftSliding = handbrake && state.driftSliding
+    let display = state.turboLevel > 0 ? -state.turboLevel : state.driftLevel
+    guard display != driftDisplay else { return }
+    let previous = driftDisplay
+    driftDisplay = display
+    let color: UIColor
+    switch abs(display) {
+    case 1: color = .systemBlue
+    case 2: color = .systemOrange
+    case 3: color = .systemPurple
+    default: color = ComicControls.lemon
+    }
+    driftButton.layer.borderColor = color.cgColor
+    driftButton.setTitle(display < 0 ? "TURBO" : display > 0 ? "DRIFT +\(display)" : "DRIFT", for: .normal)
+    guard display > max(0,previous), driftSliding, !driftButton.isHidden,
+          CACurrentMediaTime() >= pressureUntil else { return }
+    UIImpactFeedbackGenerator(style:.light).impactOccurred()
+    if let stage = carAnchor, let rear = wheels.last {
+      destruction.spark(at:rear.position(relativeTo:nil),stage:stage,color:color)
+    }
+  }
+
   @MainActor private func handleImpact(_ state: RallyPhysicsFrame) {
     guard let car = currentCar, let stage = carAnchor, state.impactSpeed.isFinite else { return }
     police.collision(state,car:car,traffic:district.fleet)
@@ -2586,7 +2613,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       smoke.append((puff,time,heavy ? 0.003 : 0.0018))
     }
     let heavy = world.damage.exhaust == 2
-    if time >= pressureUntil, world.damage.exhaust > 0, smoke.count < 8, time - smokeTime > (heavy ? 0.12 : 0.32) {
+    if time >= pressureUntil, (world.damage.exhaust > 0 || (driftSliding && !UIAccessibility.isReduceMotionEnabled)), smoke.count < 8, time - smokeTime > (heavy || driftSliding ? 0.12 : 0.32) {
       smokeTime = time
       emit(from:pose,length:vehicleVisualRoot?.scale.x ?? 0.05,heavy:heavy)
     }

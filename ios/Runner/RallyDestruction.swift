@@ -123,7 +123,7 @@ final class RallyDestruction {
   private var sparks: [ModelEntity] = []
   private var sparkOrigin = SIMD3<Float>.zero
   private var sparkStart = 0.0
-  func spark(at hit:SIMD3<Float>,stage:Entity) {
+  func spark(at hit:SIMD3<Float>,stage:Entity, color:UIColor = .systemYellow) {
     guard !UIAccessibility.isReduceMotionEnabled, simd_length(hit).isFinite else { return }
     sparkStart = CACurrentMediaTime()
     sparkOrigin = stage.convert(position:hit,from:nil)
@@ -131,7 +131,9 @@ final class RallyDestruction {
       let mesh = MeshResource.generateBox(size:[0.00045,0.00045,0.003])
       sparks = (0..<6).map { _ in ModelEntity(mesh:mesh,materials:[UnlitMaterial(color:.systemYellow)]) }
     }
+    let material = UnlitMaterial(color:color)
     for (i,spark) in sparks.enumerated() {
+      spark.model?.materials = [material]
       stage.addChild(spark)
       spark.setPosition(hit,relativeTo:nil)
       spark.orientation = simd_quatf(angle:Float(i)*2.4,axis:[0,1,0])

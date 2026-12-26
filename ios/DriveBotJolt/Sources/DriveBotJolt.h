@@ -51,6 +51,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) float speedMetersPerSecond;
 @property(nonatomic) float engineLimitRPM;
 @property(nonatomic) float appliedThrottle;
+@property(nonatomic) NSInteger driftLevel;
+@property(nonatomic) NSInteger turboLevel;
+@property(nonatomic) BOOL driftSliding;
 @property(nonatomic) float appliedBrake;
 @property(nonatomic) BOOL standstillHeld;
 @property(nonatomic) float appliedSteering;

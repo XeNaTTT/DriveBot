@@ -1,5 +1,7 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -63,7 +65,8 @@ inline Vec3 halfSize(const Profile &profile,bool bike) {
   return Vec3(profile.length*(bike ? .15f : .23f),.0035f,profile.length*.46f);
 }
 inline int create(PhysicsSystem *_physics, Vec3 p, float heading, std::string_view name,
-                              BodyID &_car, Ref<VehicleConstraint> &_vehicle, ObjectLayer moving, bool player = false) {
+                              BodyID &_car, Ref<VehicleConstraint> &_vehicle, ObjectLayer moving, bool player = false,
+                              std::shared_ptr<std::atomic<float>> rearGrip = {}) {
   const Profile profile = profileFor(name);
   // ARKit and Jolt both use metres and +Y up, with the car's longitudinal axis
   // on Z. Visible length is 0.050 m; the simpler collider is 0.046 m long.
@@ -157,7 +160,7 @@ inline int create(PhysicsSystem *_physics, Vec3 p, float heading, std::string_vi
   }
   const float grip = profile.grip;
   static_cast<WheeledVehicleController *>(_vehicle->GetController())->SetTireMaxImpulseCallback(
-    [grip, profile, constraint = _vehicle.GetPtr(), wheelbase = axleOffset * 2](uint wheel, float &forward, float &side, float load, float muForward, float muSide,
+    [rearGrip, grip, profile, constraint = _vehicle.GetPtr(), wheelbase = axleOffset * 2](uint wheel, float &forward, float &side, float load, float muForward, float muSide,
            float longitudinalSlip, float sideSlip, float) {
       if (!(std::isfinite(load) && load >= 0 && std::isfinite(muForward) && std::isfinite(muSide))) {
         forward = side = 0; return;
@@ -169,6 +172,7 @@ inline int create(PhysicsSystem *_physics, Vec3 p, float heading, std::string_vi
       const float steer = constraint->GetWheels()[0]->GetSteerAngle();
       side = load * muSide * grip * RallyTires::lateralFactor(speedSquared,steer,wheelbase,
         longitudinalSlip,sideSlip,wheel >= 2,profile.drift,load*(240.f*collisionSteps)/(profile.mass*9.81f));
+      if (wheel >= 2 && rearGrip) side *= rearGrip->load();
     });
   _vehicle->SetVehicleCollisionTester(
     new VehicleCollisionTesterCastSphere(moving, .002f));
