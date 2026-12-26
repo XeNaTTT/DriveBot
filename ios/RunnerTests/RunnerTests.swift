@@ -1242,14 +1242,31 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(closed)
   }
 
+  func testDropFromMappedEdgeAndRampLanding() {
+    XCTAssertTrue(RallyFloorBreach.offEdge(previous:-0.06,current:-0.09,support:0,base:0))
+    XCTAssertFalse(RallyFloorBreach.offEdge(previous:0.03,current:0.01,support:0.14,base:0))
+    XCTAssertFalse(RallyFloorBreach.offEdge(previous:-0.12,current:-0.09,support:0,base:0))
+  }
+
+  func testRescueTrailSkipsLipAndResetsBetweenCars() {
+    var trail = RallySupportTrail()
+    for i in 0...100 { trail.record([Float(i)*0.05,0,0]) }
+    let candidates = trail.candidates(near:[5,0,0])
+    XCTAssertEqual(candidates.first?.x ?? 0,4.95,accuracy:0.001)
+    XCTAssertLessThanOrEqual(candidates.count,7)
+    trail.reset()
+    XCTAssertTrue(trail.candidates(near:[5,0,0]).isEmpty)
+  }
+
   func testSteeringPreferencesSurviveRecreation() throws {
     let suite = UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let initial = RallySteeringPreferences(defaults: defaults)
     XCTAssertEqual(initial.sensitivity, 1)
+    XCTAssertTrue(initial.inverted)
+    initial.inverted = false
     XCTAssertFalse(initial.inverted)
-    initial.inverted = true
     initial.sensitivity = 1.5
     let restored = RallySteeringPreferences(defaults: defaults)
     XCTAssertTrue(restored.inverted)

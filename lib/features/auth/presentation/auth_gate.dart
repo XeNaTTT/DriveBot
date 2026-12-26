@@ -1,11 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../ar_racing/application/rally_diagnostics.dart';
 
 import '../application/auth_controller.dart';
 import 'login_screen.dart';
-import 'profile_screen.dart';
 
 typedef AuthenticatedChildBuilder =
     Widget Function(BuildContext context, AuthController controller);
@@ -39,80 +37,44 @@ final class AccountEntryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<_AccountMenuAction>(
+    return PopupMenuButton<String>(
       key: const Key('account-entry-button'),
-      tooltip: 'Nutzerkonto',
+      tooltip: 'Rekorde',
       position: PopupMenuPosition.under,
-      onSelected: (action) {
-        switch (action) {
-          case _AccountMenuAction.records:
-            showRallyRecords();
-          case _AccountMenuAction.openProfile:
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ProfileScreen(controller: controller),
+      color: const Color(0xff21162e),
+      elevation: 8,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Colors.white, width: 2),
+      ),
+      onSelected: (_) => showRallyRecords(),
+      itemBuilder: (_) => const [
+        PopupMenuItem(
+          value: 'records',
+          child: Row(
+            children: [
+              Icon(Icons.emoji_events, color: Color(0xffffdc45)),
+              SizedBox(width: 12),
+              Text(
+                'REKORDE',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                ),
               ),
-            );
-        }
-      },
-      itemBuilder: (context) => [
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
-          const PopupMenuItem<_AccountMenuAction>(
-            value: _AccountMenuAction.records,
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.emoji_events_outlined),
-              title: Text('REKORDE'),
-            ),
-          ),
-        if (!controller.isSupabaseConfigured)
-          const PopupMenuItem<_AccountMenuAction>(
-            enabled: false,
-            child: _SupabaseFallbackMenuNotice(),
-          ),
-        if (!controller.isSupabaseConfigured) const PopupMenuDivider(),
-        const PopupMenuItem<_AccountMenuAction>(
-          value: _AccountMenuAction.openProfile,
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.account_circle),
-            title: Text('Profil öffnen'),
+            ],
           ),
         ),
       ],
-      child: Semantics(
-        label: 'Nutzerkonto',
-        button: true,
-        child: Material(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          shape: const CircleBorder(),
-          child: const Padding(
-            padding: EdgeInsets.all(12),
-            child: Icon(Icons.account_circle),
-          ),
+      child: const Material(
+        color: Color(0xff21162e),
+        shape: CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
+        elevation: 5,
+        child: SizedBox.square(
+          dimension: 48,
+          child: Icon(Icons.account_circle, color: Colors.white),
         ),
-      ),
-    );
-  }
-}
-
-enum _AccountMenuAction { openProfile, records }
-
-final class _SupabaseFallbackMenuNotice extends StatelessWidget {
-  const _SupabaseFallbackMenuNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 280),
-      child: const ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(Icons.info_outline),
-        title: Text(
-          'Supabase nicht konfiguriert',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text('Die App läuft im Gastmodus.'),
       ),
     );
   }

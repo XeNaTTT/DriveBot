@@ -2,16 +2,13 @@ import UIKit
 
 final class RallySteeringPreferences {
   private let defaults: UserDefaults
-  var inverted: Bool {
-    didSet { defaults.set(inverted, forKey: "rally.inverted") }
-  }
+  var inverted = true
   var sensitivity: Float {
     didSet { defaults.set(sensitivity, forKey: "rally.sensitivity") }
   }
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
-    inverted = defaults.bool(forKey: "rally.inverted")
     let saved = defaults.object(forKey: "rally.sensitivity") as? NSNumber
     sensitivity = max(0.5, min(2, saved?.floatValue ?? 1))
   }
@@ -32,11 +29,14 @@ final class RallySteeringPanel: UIStackView {
     invert.addTarget(self, action: #selector(changeInversion(_:)), for: .valueChanged)
     let title = UILabel()
     title.text = "Steuerung"
-    title.font = .boldSystemFont(ofSize: 22)
+    title.font = ComicControls.lettering(22)
+    title.textColor = ComicControls.lemon
+    invert.onTintColor = ComicControls.mint
     let inversionLabel = UILabel()
     inversionLabel.text = "Lenkung invertieren"
     let row = UIStackView(arrangedSubviews: [inversionLabel, invert])
     let slider = UISlider()
+    slider.minimumTrackTintColor = ComicControls.mint
     slider.minimumValue = 0.5
     slider.maximumValue = 2
     slider.value = controls.sensitivity
@@ -49,21 +49,25 @@ final class RallySteeringPanel: UIStackView {
     let records = UIButton(type:.system)
     records.setTitle("REKORDE",for:.normal)
     records.setTitleColor(.systemYellow,for:.normal)
-    records.titleLabel?.font = .systemFont(ofSize:15,weight:.heavy)
+    records.titleLabel?.font = ComicControls.lettering(15)
     records.addAction(UIAction { _ in RallyDiagnosticUI.records() },for:.touchUpInside)
     let links = UIStackView(arrangedSubviews:[records,share])
     links.distribution = .fillEqually
     let close = UIButton(type: .system)
     close.setTitle("Fertig", for: .normal)
+    close.titleLabel?.font = ComicControls.lettering(16)
+    close.backgroundColor = ComicControls.mint
+    close.setTitleColor(ComicControls.ink,for:.normal)
+    ComicControls.outline(close,radius:12,edge:.white)
     close.addTarget(self, action: #selector(closePanel), for: .touchUpInside)
-    for label in [title, inversionLabel, sensitivityLabel] { label.textColor = .white }
+    for label in [inversionLabel, sensitivityLabel] { label.textColor = .white }
     for item in [title, row, sensitivityLabel, slider, links, close] as [UIView] {
       addArrangedSubview(item)
     }
     axis = .vertical
     spacing = 10
-    backgroundColor = UIColor(white: 0.08, alpha: 0.97)
-    layer.cornerRadius = 18
+    backgroundColor = ComicControls.ink.withAlphaComponent(0.97)
+    ComicControls.outline(self,radius:18,edge:.white)
     isLayoutMarginsRelativeArrangement = true
     layoutMargins = UIEdgeInsets(top: 16, left: 18, bottom: 12, right: 18)
     translatesAutoresizingMaskIntoConstraints = false

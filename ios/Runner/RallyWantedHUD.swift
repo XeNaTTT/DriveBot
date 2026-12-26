@@ -39,7 +39,7 @@ import simd
     }
     caption.frame=CGRect(x:4,y:23,width:130,height:17)
     caption.textAlignment = .center
-    caption.font = .systemFont(ofSize:12,weight:.heavy)
+    caption.font = ComicControls.lettering(12)
     caption.textColor = .white
     caption.adjustsFontSizeToFitWidth=true
     caption.minimumScaleFactor=0.65

@@ -20,6 +20,9 @@ void main() {
       findsOneWidget,
     );
     expect(tester.getSize(rcButton), const Size(48, 48));
+    final screen = tester.getRect(find.byType(ArRacingScreen));
+    expect(tester.getCenter(rcButton).dx, greaterThan(screen.center.dx));
+    expect(tester.getCenter(rcButton).dy, lessThan(screen.center.dy));
     final rcMaterial = tester.widget<Material>(rcButton);
     expect(rcMaterial.color, const Color(0xffff4ca6));
 

@@ -13,7 +13,8 @@ final class RallyDirectionHUD {
     init(icon: String, color: UIColor) {
       super.init(frame: CGRect(x: 0, y: 0, width: 36, height: 36))
       isUserInteractionEnabled = false
-      backgroundColor = UIColor.black.withAlphaComponent(0.63)
+      backgroundColor = ComicControls.ink.withAlphaComponent(0.92)
+      ComicControls.outline(self,radius:18,edge:.white)
       layer.cornerRadius = 18
       symbol.image = UIImage(systemName: icon)
       symbol.tintColor = color

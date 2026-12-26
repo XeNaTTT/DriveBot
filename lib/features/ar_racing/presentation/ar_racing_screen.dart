@@ -166,38 +166,49 @@ class _GarageViewState extends State<_GarageView> {
               return Stack(
                 children: [
                   Align(
-                    alignment: Alignment.topLeft,
-                    child: Semantics(
-                      button: true,
-                      label: 'Rally Customs',
-                      child: Tooltip(
-                        message: 'Rally Customs',
-                        child: Material(
-                          key: const Key('open-rally-garage-workshop'),
-                          color: pink,
-                          shape: const CircleBorder(),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => RallyGarageWorkshop(
-                                    initialVehicleId: model.id,
+                    alignment: Alignment.topRight,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        right: widget.accountEntryPoint == null ? 0 : 58,
+                      ),
+                      child: Semantics(
+                        button: true,
+                        label: 'Rally Customs',
+                        child: Tooltip(
+                          message: 'Rally Customs',
+                          child: Material(
+                            key: const Key('open-rally-garage-workshop'),
+                            color: pink,
+                            elevation: 5,
+                            shape: const CircleBorder(
+                              side: BorderSide(
+                                color: Color(0xff21162e),
+                                width: 2,
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => RallyGarageWorkshop(
+                                      initialVehicleId: model.id,
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
-                            child: const SizedBox.square(
-                              dimension: 48,
-                              child: Center(
-                                child: Text(
-                                  'RC',
-                                  style: TextStyle(
-                                    color: Color(0xff251021),
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w900,
-                                    fontStyle: FontStyle.italic,
-                                    letterSpacing: 0.5,
+                                );
+                              },
+                              child: const SizedBox.square(
+                                dimension: 48,
+                                child: Center(
+                                  child: Text(
+                                    'RC',
+                                    style: TextStyle(
+                                      color: Color(0xff251021),
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w900,
+                                      fontStyle: FontStyle.italic,
+                                      letterSpacing: 0.5,
+                                    ),
                                   ),
                                 ),
                               ),

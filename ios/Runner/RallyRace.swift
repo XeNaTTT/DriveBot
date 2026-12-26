@@ -249,8 +249,8 @@ final class RallyRace: NSObject {
     let buttonHeight = buttons.heightAnchor.constraint(greaterThanOrEqualToConstant:44)
     buttonHeight.priority = .defaultHigh; buttonHeight.isActive = true
     panel.axis = .vertical
-    panel.backgroundColor = UIColor.black.withAlphaComponent(0.7)
-    panel.layer.cornerRadius = 10
+    panel.backgroundColor = ComicControls.ink.withAlphaComponent(0.94)
+    ComicControls.outline(panel,radius:10,edge:ComicControls.lemon)
     panel.isLayoutMarginsRelativeArrangement = true
     panel.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
     label.textColor = .white
