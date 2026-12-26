@@ -198,6 +198,9 @@ for (const forbidden of ["sdfgi_enabled", "ssao_enabled", "ssil_enabled", "ssr_e
 // 8b. Regression guards for white-screen fix & floating 15cm wheels fix
 const projectCfg = fs.readFileSync(path.join(projRoot, "project.godot"), "utf8");
 check(projectCfg.includes("viewport/transparent_background=false"), "project.godot must set viewport/transparent_background=false to prevent white iOS UIView bleed");
+const caravanScene = fs.readFileSync(path.join(projRoot, "scenes/caravan.tscn"), "utf8");
+check((caravanScene.match(/wheel_rest_length = 0\.0045/g) || []).length === 4, "caravan.tscn must set wheel_rest_length = 0.0045 on all 4 wheels");
+
 // 9. Scene layer ordering, load_steps, ExtResource/SubResource consistency & res:// resolution
 check(mainScene.includes('[node name="CameraLayer" type="CanvasLayer" parent="."]\nlayer = -1'), "main_ar.tscn CameraLayer must be layer = -1");
 check(mainScene.includes('[node name="PostProcessLayer" type="CanvasLayer" parent="."]\nlayer = 0'), "main_ar.tscn PostProcessLayer must be layer = 0");

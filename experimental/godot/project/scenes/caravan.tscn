@@ -28,11 +28,16 @@ mesh = SubResource("BoxMesh_body")
 shape = SubResource("BoxShape3D_body")
 
 [node name="WheelFL" type="VehicleWheel3D" parent="."]
-position = Vector3(-0.013, -0.007, 0.015)
+position = Vector3(-0.013, -0.0042, 0.015)
 use_as_steering = true
 wheel_radius = 0.0055
-suspension_travel = 0.006
-suspension_stiffness = 45.0
+wheel_rest_length = 0.0045
+suspension_travel = 0.004
+suspension_stiffness = 32.0
+suspension_max_force = 6.0
+damping_compression = 1.2
+damping_relaxation = 1.6
+wheel_friction_slip = 3.2
 
 [node name="Mesh" type="MeshInstance3D" parent="WheelFL"]
 rotation = Vector3(0, 0, 1.5708)
@@ -41,11 +46,16 @@ mesh = SubResource("CylinderMesh_wheel")
 material_override = SubResource("Mat_tire")
 
 [node name="WheelFR" type="VehicleWheel3D" parent="."]
-position = Vector3(0.013, -0.007, 0.015)
+position = Vector3(0.013, -0.0042, 0.015)
 use_as_steering = true
 wheel_radius = 0.0055
-suspension_travel = 0.006
-suspension_stiffness = 45.0
+wheel_rest_length = 0.0045
+suspension_travel = 0.004
+suspension_stiffness = 32.0
+suspension_max_force = 6.0
+damping_compression = 1.2
+damping_relaxation = 1.6
+wheel_friction_slip = 3.2
 
 [node name="Mesh" type="MeshInstance3D" parent="WheelFR"]
 rotation = Vector3(0, 0, 1.5708)
@@ -54,11 +64,16 @@ mesh = SubResource("CylinderMesh_wheel")
 material_override = SubResource("Mat_tire")
 
 [node name="WheelRL" type="VehicleWheel3D" parent="."]
-position = Vector3(-0.013, -0.007, -0.015)
+position = Vector3(-0.013, -0.0042, -0.015)
 use_as_traction = true
 wheel_radius = 0.0055
-suspension_travel = 0.006
-suspension_stiffness = 45.0
+wheel_rest_length = 0.0045
+suspension_travel = 0.004
+suspension_stiffness = 32.0
+suspension_max_force = 6.0
+damping_compression = 1.2
+damping_relaxation = 1.6
+wheel_friction_slip = 3.2
 
 [node name="Mesh" type="MeshInstance3D" parent="WheelRL"]
 rotation = Vector3(0, 0, 1.5708)
@@ -67,11 +82,16 @@ mesh = SubResource("CylinderMesh_wheel")
 material_override = SubResource("Mat_tire")
 
 [node name="WheelRR" type="VehicleWheel3D" parent="."]
-position = Vector3(0.013, -0.007, -0.015)
+position = Vector3(0.013, -0.0042, -0.015)
 use_as_traction = true
 wheel_radius = 0.0055
-suspension_travel = 0.006
-suspension_stiffness = 45.0
+wheel_rest_length = 0.0045
+suspension_travel = 0.004
+suspension_stiffness = 32.0
+suspension_max_force = 6.0
+damping_compression = 1.2
+damping_relaxation = 1.6
+wheel_friction_slip = 3.2
 
 [node name="Mesh" type="MeshInstance3D" parent="WheelRR"]
 rotation = Vector3(0, 0, 1.5708)
