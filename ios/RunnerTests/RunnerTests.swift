@@ -8,6 +8,19 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  @MainActor func testFlutterSurfaceDoesNotMountUntilAttachedAndSized() {
+    XCTAssertFalse(RallySurfaceHost.usable(.zero))
+    XCTAssertFalse(RallySurfaceHost.usable(CGSize(width: CGFloat.nan,height: 100)))
+    XCTAssertFalse(RallySurfaceHost.usable(CGSize(width: 100,height: CGFloat.infinity)))
+    XCTAssertTrue(RallySurfaceHost.usable(CGSize(width: 840,height: 390)))
+    let host = RallySurfaceHost(frame:.zero) { _ in
+      preconditionFailure("Detached platform view started RealityKit")
+    }
+    host.frame = CGRect(x:0,y:0,width:840,height:390)
+    host.layoutIfNeeded()
+    XCTAssertTrue(host.subviews.isEmpty)
+  }
+
   @MainActor func testRocketTrailRecyclesAndExpires() {
     let parent = Entity()
     let trail = RallyTrail(smoke:true,capacity:4,lifetime:3)

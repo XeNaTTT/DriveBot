@@ -281,6 +281,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     NotificationCenter.default.addObserver(
       self, selector: #selector(resumeIfTracked), name: UIApplication.didBecomeActiveNotification,
       object: nil)
+    root.frame = frame
+  }
+
+  func startMountedSession() {
+    guard root.window != nil, displayLink == nil else { return }
+    root.layoutIfNeeded()
+    RallyDiagnostics.shared.event("RealityKit AR layout complete",critical:true)
     requestCameraAndStart()
     startMotionSteering()
   }

@@ -4,6 +4,68 @@ import RealityKit
 import Combine
 import Metal
 
+/// Flutter may create a platform view with CGRect.zero and discard it before
+/// the first layout. Never allocate a RealityKit renderer in that callback.
+@preconcurrency @MainActor
+final class RallySurfaceHost: UIView, FlutterPlatformView {
+  typealias Builder = @MainActor (CGRect) -> FlutterPlatformView
+  private var builder: Builder?
+  private var content: FlutterPlatformView?
+  private var scheduled = false
+
+  static func usable(_ size: CGSize) -> Bool {
+    size.width.isFinite && size.height.isFinite && size.width >= 1 && size.height >= 1
+  }
+
+  init(frame: CGRect, build: @escaping Builder) {
+    builder = build
+    super.init(frame: Self.usable(frame.size) ? frame : .zero)
+    backgroundColor = .black
+    NotificationCenter.default.addObserver(self, selector: #selector(scheduleMount),
+      name: UIApplication.didBecomeActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(scheduleMount),
+      name: UIScene.didActivateNotification, object: nil)
+  }
+
+  required init?(coder: NSCoder) { nil }
+  func view() -> UIView { self }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    scheduleMount()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard Self.usable(bounds.size) else { return }
+    if let content { content.view().frame = bounds }
+    else { scheduleMount() }
+  }
+
+  private var ready: Bool {
+    guard let window, Self.usable(bounds.size), UIApplication.shared.applicationState == .active else { return false }
+    return window.windowScene?.activationState == .foregroundActive
+  }
+
+  @objc private func scheduleMount() {
+    guard builder != nil, !scheduled, ready else { return }
+    scheduled = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.scheduled = false
+      guard self.ready, let build = self.builder else { return }
+      self.builder = nil
+      let child = build(self.bounds)
+      self.content = child
+      let surface = child.view()
+      surface.frame = self.bounds
+      self.addSubview(surface)
+      if let race = child as? ArRacingView { race.startMountedSession() }
+      if let showroom = child as? RallyShowroom { showroom.populate() }
+    }
+  }
+}
+
 final class ArRacingViewFactory: NSObject, FlutterPlatformViewFactory {
   let messenger: FlutterBinaryMessenger
   init(messenger: FlutterBinaryMessenger) { self.messenger = messenger }
@@ -20,11 +82,15 @@ final class ArRacingViewFactory: NSObject, FlutterPlatformViewFactory {
     let parameters = args as? [String: Any]
     let session = UUID()
     let vehicle = parameters?["vehicleID"] as? String ?? "compact"
-    RallyDiagnostics.shared.begin(session,vehicle:vehicle)
-    return MainActor.assumeIsolated { ArRacingView(
-      frame: frame,
-      viewIdentifier: viewId, messenger: messenger,
-      vehicleID:vehicle, diagnosticSession:session) }
+    let messenger = self.messenger
+    return MainActor.assumeIsolated {
+      RallySurfaceHost(frame: frame) { bounds in
+        RallyDiagnostics.shared.begin(session,vehicle:vehicle)
+        RallyDiagnostics.shared.event("RealityKit AR init " + NSStringFromCGRect(bounds),critical:true)
+        return ArRacingView(frame: bounds, viewIdentifier: viewId, messenger: messenger,
+                            vehicleID:vehicle, diagnosticSession:session)
+      }
+    }
   }
 }
 
@@ -36,17 +102,24 @@ final class RallyShowroomFactory: NSObject, FlutterPlatformViewFactory {
 
   func create(withFrame frame: CGRect, viewIdentifier: Int64, arguments args: Any?) -> FlutterPlatformView {
     let profile = (args as? [String: Any])?["vehicleID"] as? String ?? "compact"
-    return MainActor.assumeIsolated { RallyShowroom(frame: frame, profile: profile) }
+    return MainActor.assumeIsolated {
+      RallySurfaceHost(frame: frame) { RallyShowroom(frame: $0, profile: profile) }
+    }
   }
 }
 
 private final class RallyShowroom: NSObject, FlutterPlatformView {
+  private let profile: String
   private let stage: ARView
   private var rotation: Cancellable?
 
   @MainActor init(frame: CGRect, profile: String) {
+    self.profile = profile
     stage = ARView(frame: frame, cameraMode: .nonAR, automaticallyConfigureSession: false)
     super.init()
+  }
+
+  @MainActor func populate() {
     stage.environment.background = .color(UIColor(red: 0.04, green: 0.08, blue: 0.14, alpha: 1))
     let anchor = AnchorEntity(world: SIMD3<Float>.zero)
     let model = RallyVehicleVisual.build(profile: profile).root
@@ -75,11 +148,13 @@ private final class RallyShowroom: NSObject, FlutterPlatformView {
     fill.look(at: .zero, from: [2, 1.5, 1], relativeTo: nil)
     anchor.addChild(fill)
     stage.scene.addAnchor(anchor)
-    Self.installFinish(on: stage)
+    if !ProcessInfo.processInfo.isLowPowerModeEnabled {
+      Self.installFinish(on: stage)
+    }
     rotation = stage.scene.subscribe(to: SceneEvents.Update.self) { [weak model, weak anchor] tick in
       guard Thread.isMainThread, tick.deltaTime.isFinite, tick.deltaTime > 0 else { return }
       MainActor.assumeIsolated {
-        guard !UIAccessibility.isReduceMotionEnabled,
+        guard !UIAccessibility.isReduceMotionEnabled, tick.deltaTime < 1,
               let model, model.parent === anchor, model.scene != nil else { return }
         model.orientation = (model.orientation * simd_quatf(
           angle: Float(min(tick.deltaTime, 0.1)) * 0.38, axis: [0, 1, 0])).normalized
