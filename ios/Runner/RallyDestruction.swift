@@ -36,6 +36,51 @@ final class RallyDestruction {
   private lazy var sphere = MeshResource.generateSphere(radius:1)
   private let ash = SimpleMaterial(color: .darkGray, isMetallic:false)
   private let exhaust = RallyTrail(smoke:true,capacity:56,lifetime:3)
+  private var arcs = [ModelEntity]()
+  private var arcLevel = -1
+  private var lastArc = 0.0
+
+  func stopArcs() {
+    guard arcLevel >= 0 else { return }
+    for node in arcs { node.removeFromParent() }
+    arcLevel = -1
+  }
+
+  func driftArcs(_ wheels:[RallyPose], in stage:Entity, level:Int, color:UIColor, time:Double) {
+    guard wheels.count == 4, wheels[2].grounded, wheels[3].grounded else { stopArcs(); return }
+    let left=wheels[2].contactPoint, right=wheels[3].contactPoint
+    let axle=right-left
+    let width=simd_length(axle)
+    guard width>0.004, width<0.15, simd_length(left).isFinite else { stopArcs(); return }
+    let across=axle/width
+    let rear=simd_cross(SIMD3<Float>(0,1,0),across)
+    lastArc=time
+    if arcs.isEmpty {
+      let mesh=MeshResource.generateBox(size:1)
+      arcs=(0..<14).map { _ in ModelEntity(mesh:mesh,materials:[UnlitMaterial(color:color)]) }
+    }
+    if arcLevel != level {
+      let glow=UnlitMaterial(color:color), core=UnlitMaterial(color:.white)
+      for (i,node) in arcs.enumerated() { node.model?.materials=[i%4==0 ? core : glow] }
+      arcLevel=level
+    }
+    let phase=Float(time.truncatingRemainder(dividingBy:1))*6
+    for (i,node) in arcs.enumerated() {
+      if node.parent !== stage { stage.addChild(node) }
+      let side:Float=i<7 ? -1 : 1
+      let age=(phase+Float(i)*0.382).truncatingRemainder(dividingBy:1)
+      let spread=0.25+Float(i%3)*0.32
+      var path=rear+across*(side*spread)
+      path.y=0.34+Float(i%4)*0.24
+      let offset=path*(age*(0.012+Float(level)*0.003))
+      let start:SIMD3<Float> = i<7 ? left : right
+      node.setPosition(start+offset+[0,0.001,0],relativeTo:nil)
+      node.setOrientation(simd_quatf(from:SIMD3<Float>(0,0,1),to:simd_normalize(path)),relativeTo:nil)
+      let r=0.0015*(1-age)
+      node.scale=[r,r,4*r]
+    }
+  }
+
   private let tracks = RallyTrail(smoke:false,capacity:80,lifetime:5)
   private var previousTyres: [SIMD3<Float>?] = [nil,nil]
   private var nextTrack = 0.0
@@ -70,6 +115,7 @@ final class RallyDestruction {
 
   func reset() {
     exhaust.reset()
+    stopArcs()
     tracks.reset()
     breakTracks()
     nextPuff = 0
@@ -172,6 +218,7 @@ final class RallyDestruction {
 
   func tick(time: Double, onHit: (Int?,SIMD3<Float>)->Void) {
     exhaust.tick(time)
+    if time-lastArc>0.12 { stopArcs() }
     tracks.tick(time)
     if sparks.first?.parent != nil {
       let age = Float(max(0,time-sparkStart))

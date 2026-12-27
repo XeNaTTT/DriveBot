@@ -785,6 +785,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
           sample(n,r.body,r.half);
           n.contact = _physics->WereBodiesInContact(_car,r.body) || (_impacts.other == r.body && _impacts.speed > 0);
         }
+        s.arcadeSlide = _drift.sliding;
         _stunts.tick(s,report);
       }
       // A target velocity from MoveKinematic is valid for exactly one fixed step.
@@ -920,6 +921,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       NSMutableArray *batch = [NSMutableArray arrayWithCapacity:report.count];
       for (unsigned i=0;i<report.count;++i) {
         const auto &e=report.events[i];
+        if (std::string_view(e.kind)=="fast") continue; // Record via stuntPeak only.
         DBStuntEvent *event = [DBStuntEvent new];
         event.kind = [NSString stringWithUTF8String:e.kind];
         event.value = e.value; event.points = e.points;

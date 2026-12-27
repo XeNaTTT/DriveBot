@@ -39,6 +39,7 @@ workflows:
 
     cache: &dependency_cache
       cache_paths:
+        - ~/.cache/room-rallye/4.6.3
         - ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
         - ~/.pub-cache
         - ~/Library/Caches/CocoaPods
@@ -133,6 +134,8 @@ workflows:
           echo "Generated build number: $NEXT_BUILD_NUMBER"
           echo "NEXT_BUILD_NUMBER=$NEXT_BUILD_NUMBER" >> "$CM_ENV"
 
+      - name: Bundle offline Godot world
+        script: bash ios/scripts/build_world.sh
       - name: Build iOS IPA
         script: |
           set -e
@@ -155,6 +158,7 @@ workflows:
             --release \
             --build-number="$NEXT_BUILD_NUMBER" \
             --export-options-plist=/Users/builder/export_options.plist 2>&1 | tee build/native-logs/archive.log
+          test -s build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/RallyAssets/Digital/index.html
 
       - name: Archive UUID-matched release symbols
         script: |

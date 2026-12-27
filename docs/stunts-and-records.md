@@ -28,7 +28,7 @@ Alle Distanzen sind reale Meter im AR-Koordinatensystem. Ein Fahrzeug ist etwa 5
 | Zweiradfahrt | Nur linkes oder rechtes Radpaar, mindestens 0,35 s und 0,16 m/s, kein Motorrad | 700 pro Meter plus Ticks, 100–500 |
 | Beinaheunfall | Bewegter dynamischer NPC ab 0,035 m/s, Relativtempo ab 0,23 m/s, positive Boxlücke unter 1,6 cm, anschließend mindestens 5 cm vorbei, ohne erkannten Kontakt | 200 einmal je Begegnung |
 | Perfekte Landung | Sechs stabile Schritte, mindestens drei Räder, Ausrichtung zur Bodennormalen mit Skalarprodukt ab 0,95, unter 2,4 rad/s, über 0,07 m/s weiterfahren, Landegeschwindigkeit höchstens 1,05 m/s und normaler Treffer unter 0,12 m/s | 250 |
-| Vollgas | Mindestens 94 % des Profilziels, bei NOS vom 1,5-fachen Ziel. Gas über 70 %, mindestens drei Radkontakte. Erneut bereit unter 55 % des Normalziels | 50 |
+| Vollgas | Nur persönlicher Geschwindigkeitsrekord, auch mit NOS. Kein Combo-Start und keine Verlängerung. | 0 |
 
 Die kürzeste relative Quaternion-Drehung wird mit der Winkelgeschwindigkeit abgeglichen. Der dominierende Achsenanteil zählt pro Schritt einmal. Komplexe schräge Mischrotationen können dadurch konservativ bewertet werden. Kleine Unterbrechungen zählen nicht als Sprung. Die erste Berührung beendet die Streckenmessung, die Wertung wartet auf eine stabile Landung. Eine harte aufrechte Landung darf den Sprung behalten und den Perfekt-Bonus verlieren.
 
@@ -51,7 +51,7 @@ Die Generation entwertet ausstehende Resultate bei Spielmodus-, Session- und Tra
 ## Gerätetest
 
 1. Im Profilmenü als Gast REKORDE öffnen. Platzhalter prüfen. Raum scannen, Auto platzieren und normal geradeaus fahren. Stillstand, leichtes Anfahren und kleine Unebenheiten dürfen keine Combo auslösen.
-2. Vollgas halten, dann unter 55 % abbremsen und mit NOS beschleunigen. Pro Anlauf eine Wertung prüfen. Nach drei Sekunden ohne weiteren Trick müssen die Punkte genau einmal in der Übersicht stehen.
+2. Vollgas und NOS dürfen keine Combo starten. Zwei kontrollierte Handbremsdrifts mit Stabilisierung innerhalb von drei Sekunden müssen ×1,5 ergeben.
 3. Eine stabile, gut gescannte Rampe mit und ohne Flügel anfahren. Flugzeit, höchste Stelle und Landepunkt mit einer markierten Strecke vergleichen. Nach sauberer Landung mehrere Kategorien, eine gemeinsame Combo und höchstens eine Rekordmeldung prüfen.
 4. Eine schnelle Kurve mit Gegenlenken beenden, anschließend enge Kreise probieren. An einem fahrenden NPC knapp vorbeiziehen. Zum Vergleich anstoßen. Seitlich über eine niedrige Schräge fahren. Punkte für einen geparkten NPC oder Drehen auf der Stelle ausschließen.
 5. Mit laufender Combo eine Wand streifen und danach frontal treffen. Nur offene Punkte dürfen verloren gehen. Anschließend Reset, Fahrzeugwechsel, Aussteigen, App-Wechsel und Trackingverlust während eines Tricks testen. Technische Abbrüche müssen still bleiben.

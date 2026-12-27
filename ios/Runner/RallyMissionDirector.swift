@@ -344,8 +344,8 @@ final class RallyMissionDirector {
         ),
         RallyMissionObjective(
           kind: .dropOffPassenger,
-          instruction: "Bringe den Fahrgast ruhig und sicher ans Ziel.",
-          targetPoint: p1,
+          instruction: "Erkunde den nächsten Raum durch eine offene Tür.",
+          targetPoint: offer.targetPoints.count > 1 ? p1 : nil,
           requiredRadius: config.objectiveReachRadius,
           requireStop: true
         ),
@@ -608,7 +608,9 @@ final class RallyMissionDirector {
 
     // Advance monotonic active clock.
     let stepDT = max(0, min(0.25, telemetry.dt))
-    mission.elapsedActiveTime += stepDT
+    if !(mission.definition.kind == .taxiRide && mission.passengerBoarded && mission.currentObjective?.targetPoint == nil) {
+      mission.elapsedActiveTime += stepDT
+    }
 
     // Track vehicle switch accurately by real UUID.
     if let vid = telemetry.vehicleID {
@@ -783,9 +785,9 @@ final class RallyMissionDirector {
       }
 
     case .dropOffPassenger:
-      if !telemetry.isOnFoot, mission.passengerBoarded, let target = obj.targetPoint,
-         simd_distance(telemetry.position, target) <= obj.requiredRadius,
-         telemetry.speed <= config.taxiStopSpeed {
+      if let target = obj.targetPoint,
+         rrTaxiStop(!telemetry.isOnFoot,mission.passengerBoarded,simd_distance(telemetry.position,target),
+                    obj.requiredRadius,telemetry.speed,config.taxiStopSpeed) {
         mission.passengerBoarded = false
         advance = true
       }
@@ -1126,6 +1128,17 @@ final class RallyMissionDirector {
     activeMission = mission
   }
 
+  var exploringTaxi:Bool { activeMission?.definition.kind == .taxiRide && activeMission?.passengerBoarded == true }
+
+  func routeTaxi(to target:SIMD3<Float>?) {
+    guard exploringTaxi, var m=activeMission, m.currentObjective?.kind == .dropOffPassenger else { return }
+    let i=m.currentObjectiveIndex
+    guard m.objectives[i].targetPoint != target else { return }
+    m.objectives[i].targetPoint=target
+    m.objectives[i].instruction = target == nil ? "Erkunde den nächsten Raum durch eine offene Tür." : "Folge dem Pfeil und halte am Ziel."
+    activeMission=m
+  }
+
   func handleTrackingInterrupted() { pause(reason: .trackingLoss) }
   func handleTrackingResumed() { resume(reason: .trackingLoss) }
   func handleARSessionInterrupted() { pause(reason: .arSessionInterrupted) }
@@ -1180,6 +1193,7 @@ final class RallyMissionDirector {
           mission.objectives.indices.contains(mission.currentObjectiveIndex),
           let target = mission.objectives[mission.currentObjectiveIndex].targetPoint else { return true }
 
+    if exploringTaxi { return true }
     if RallyMissionPlacement.isClear(target,obstacles:obstacles,margin:0.04),
        RallyMissionPlacement.isReachable(from: playerPosition, to: target, map: map, obstacles: obstacles, radius: 0.025) {
       return true

@@ -18,7 +18,7 @@ struct Configuration {
   float passGap=.016f, relative=.23f, npcSpeed=.035f, top=.94f, rearm=.55f;
   int airtime=100,bigAir=250,megaAir=500,donut=150,flip=500,roll=600,doubleFlip=1200;
   int spins[4]={150,300,500,800};
-  int near=200,clean=250,fast=50;
+  int near=200,clean=250,fast=0;
   float distanceRate=540,heightRate=3100,driftRate=640,twoRate=700;
   int jumpCap=1000,heightCap=750,driftCap=1000,twoCap=500;
   float maxSpeed=8, maxSpin=100, stepSlack=.009f, maxDeltaV=3.5f;
@@ -34,7 +34,7 @@ struct Sample : Neighbor {
   Vec3 omega=Vec3::sZero(),normal=Vec3::sAxisY();
   unsigned mask=0;
   float slip=0,impact=0,landing=0,limit=1,gas=0;
-  bool supported=false,assist=false,nos=false,bike=false;
+  bool supported=false,assist=false,nos=false,bike=false,arcadeSlide=false;
   std::array<Neighbor,8> others{};
   unsigned count=0;
 };
@@ -158,7 +158,7 @@ struct Ground {
     if(leaning) { side=s.mask; ++two; twoLength+=moved; }
     Vec3 local=s.q.Conjugated()*s.v;
     float a=std::atan2(std::abs(local.GetX()),std::abs(local.GetZ()));
-    bool slide=bits(s.mask)>=2 && speed>=c.minSpeed && moved>.0008f && a>=c.angle && s.slip>=c.slip;
+    bool slide=bits(s.mask)>=2 && speed>=c.minSpeed && moved>.0008f && ((a>=c.angle && s.slip>=c.slip) || s.arcadeSlide);
     if(slide) {
       ++drifting; quiet=0; driftLength+=moved; angleSum+=a; speedSum+=speed;
       float yaw=(s.q*prev.q.Conjugated()).GetRotationAngle(Vec3::sAxisY());
@@ -289,6 +289,7 @@ struct Combo {
   }
   int total(const Configuration &c) const {return int(std::round(base*factor(c)));}
   void apply(unsigned first,bool busy,const Configuration &c,Output &out) {
+    bool scored=false;
     for(unsigned i=first;i<out.count;++i) {
       auto &e=out.events[i];
       if(std::string_view(e.kind)=="failed") {
@@ -301,12 +302,13 @@ struct Combo {
       }
       e.points=Scoring::score(e,c);
       if(e.points>0) {
+        scored=true;
         chain=std::min(1000000,chain+1);
         base=std::min(100000000,base+e.points);
         left=c.window;
       }
     }
-    if(chain && !busy && out.count==first && --left<=0) {
+    if(chain && !busy && !scored && --left<=0) {
       out.emit("bank",float(chain),total(c));
       out.bankedFactor=factor(c);
       *this={};

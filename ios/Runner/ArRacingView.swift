@@ -32,6 +32,38 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private enum PlacementPhysicsMode { case fullJolt, visualOnly }
   fileprivate static let logger = Logger(subsystem: "de.drivebot", category: "ARPlacement")
   private let root = UIView()
+  private let portal = RallyWorldPortal()
+  private var returningAfter:TimeInterval?
+
+  private func advancePortal(_ link:CADisplayLink) -> Bool {
+    guard phase == .ready, settingsPanel.isHidden, !trackingInterrupted, !physicsFailed,
+          let car=currentCar, let frame=arView.session.currentFrame, case .normal=frame.camera.trackingState,
+          simd_length(car.position)<1000 else { portal.interrupt(); return false }
+    let taxi=missionDirector.exploringTaxi
+    let pos=car.position
+    if mode == .driving && simd_length(arView.cameraTransform.translation)<1000 {
+      portal.atlas.update(district,player:pos,camera:arView.cameraTransform.translation,taxi:taxi,now:link.timestamp)
+      if taxi { missionDirector.routeTaxi(to:portal.atlas.target) }
+    }
+    let drive=mode == .driving && !checkpointRace.isActivelyRacing && lastSpeed.isFinite &&
+      lastSpeed>0.015 && (lastValidState?.groundedWheelCount ?? 0)>0 && world.damage.health>0
+    guard portal.tick(arView,district:district,coordinator:coordinator,car:pos,now:link.timestamp,
+                      epoch:stuntGeneration,driving:drive,notify:{ self.play("best",volume:0.6) }),
+          let gate=portal.position, let config=arView.session.configuration,
+          let map=portal.atlas.export(at:gate,points:RallyWorldPortal.score) else { return false }
+    portal.interrupt()
+    guard portal.digital.open(in:root,map:map,onReturn:{ [weak self] in
+      guard let self else { return }
+      self.previousTime=0
+      self.returningAfter=self.arView.session.currentFrame?.timestamp ?? 0
+      self.arView.isHidden=false
+      self.arView.session.run(config)
+    }) else { portal.message("Godot fehlt im Build"); return false }
+    interrupted()
+    arView.session.pause()
+    arView.isHidden=true
+    return true
+  }
   private let arView: ARView
   private let physics = SerializedJoltWorld()
   #if DEBUG
@@ -290,6 +322,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   private func startSession() {
+    portal.clear(coordinator)
+    portal.atlas=RallyRoomAtlas()
     invalidateStunts()
     guard ARWorldTrackingConfiguration.isSupported else {
       message.text = "AR World Tracking nicht unterstützt"
@@ -631,6 +665,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         self.world.inventory.awardMission(id: id, amount: amount)
       }
       if let record {
+        RallyRecords.shared.awardPursuit(result.totalReward)
         self.raceEvents.invokeMethod("missionReward", arguments: record.channelPayload())
       }
       self.missionResultView.show(result)
@@ -1241,6 +1276,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   @objc private func driftUp() {
     handbrake = false
     driftSliding = false
+    destruction.stopArcs()
     driftButton.backgroundColor = ComicControls.ink.withAlphaComponent(0.94)
   }
 
@@ -1294,6 +1330,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     sendInput()
   }
   @objc private func interrupted() {
+    portal.interrupt()
+    portal.atlas.save()
     wantedHUD.audio.silence()
     invalidateStunts()
     destruction.reset()
@@ -1894,6 +1932,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     displayLink = link
   }
   @MainActor private func frame(_ link: CADisplayLink) {
+    guard !portal.digital.active else { return }
+    if let stamp=returningAfter, let frame=arView.session.currentFrame,
+       frame.timestamp>stamp, case .normal=frame.camera.trackingState {
+      returningAfter=nil
+      resumeIfTracked()
+    }
     if pressurePending {
       pressurePending = false
       reduceQuality(at:CACurrentMediaTime(), memoryWarning: true)
@@ -2028,7 +2072,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       }
       return
     }
-    guard !recovering else { return }
+    if plan.hud { portal.hud(root,visible:phase == .ready && settingsPanel.isHidden) }
+    guard !recovering else { portal.interrupt(); return }
+    if advancePortal(link) { return }
     if phase != .ready || mode != .driving || world.damage.percent >= 100 || !settingsPanel.isHidden { checkpointRace.pause() }
     if plan.hud {
       let listener=avatar?.root.position(relativeTo:nil) ?? currentCar?.position ?? .zero
@@ -2044,7 +2090,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           guard rrTrackWalker(mode == .driving, true, model.root.isEnabled) else { return nil }
           return model.root.convert(position: [0,height/2,0], to: nil)
         }
-        let missionTarget = missionDirector.activeTargetPoint
+        let missionTarget = (missionDirector.exploringTaxi ? portal.atlas.waypoint : nil)
+          ?? missionDirector.activeTargetPoint ?? (checkpointRace.isActivelyRacing ? nil : portal.position)
         let missionColor = missionDirector.activeGiverColorHex.map { hex in
           UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         }
@@ -2096,7 +2143,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         let car = pose.position(relativeTo:nil)
         if district.raceReservation == nil { district.raceReservation = { [weak self] in self?.checkpointRace.reserves($0) ?? false } }
         if district.missionReservation == nil {
-          district.missionReservation = { [weak self] in self?.missionDirector.reserves($0) ?? false }
+          district.missionReservation = { [weak self] box in
+            guard let self else { return false }
+            return self.missionDirector.reserves(box) || (self.portal.position.map { box.blocks($0,margin:0.12) } ?? false)
+          }
         }
         RallyPerformance.measure("Explore district") {
           district.explore(in: arView,time:link.timestamp,floorY:floorY,player:avatar?.root.position(relativeTo:nil) ?? car,
@@ -2537,9 +2587,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   @MainActor private func updateDriftFeedback(_ state: RallyPhysicsFrame) {
     driftSliding = handbrake && state.driftSliding
     let display = state.turboLevel > 0 ? -state.turboLevel : state.driftLevel
-    guard display != driftDisplay else { return }
-    let previous = driftDisplay
-    driftDisplay = display
     let color: UIColor
     switch abs(display) {
     case 1: color = .systemBlue
@@ -2547,14 +2594,20 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     case 3: color = .systemPurple
     default: color = ComicControls.lemon
     }
+    let now=CACurrentMediaTime()
+    if driftSliding, !driftButton.isHidden, now>=pressureUntil, !UIAccessibility.isReduceMotionEnabled,
+       let stage=carAnchor {
+      destruction.driftArcs(state.wheels,in:stage,level:abs(display),color:color,time:now)
+    } else { destruction.stopArcs() }
+    guard display != driftDisplay else { return }
+    let previous = driftDisplay
+    driftDisplay = display
     driftButton.layer.borderColor = color.cgColor
     driftButton.setTitle(display < 0 ? "TURBO" : display > 0 ? "DRIFT +\(display)" : "DRIFT", for: .normal)
     guard display > max(0,previous), driftSliding, !driftButton.isHidden,
           CACurrentMediaTime() >= pressureUntil else { return }
     UIImpactFeedbackGenerator(style:.light).impactOccurred()
-    if let stage = carAnchor, let rear = wheels.last {
-      destruction.spark(at:rear.position(relativeTo:nil),stage:stage,color:color)
-    }
+
   }
 
   @MainActor private func handleImpact(_ state: RallyPhysicsFrame) {
@@ -2887,6 +2940,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resumeIfTracked() {
+    guard !portal.digital.active, returningAfter == nil else { return }
     guard UIApplication.shared.applicationState == .active,
           let frame = arView.session.currentFrame,
           case .normal = frame.camera.trackingState else { return }

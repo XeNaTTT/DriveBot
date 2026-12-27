@@ -41,6 +41,10 @@ struct Run {
     }
   }
   void land() {s.mask=15;s.v=Vec3(0,0,.4f);s.omega=Vec3::sZero();ticks(6);}
+  void drift() {
+    s.arcadeSlide=true;s.v=Vec3(.05f,0,.4f);ticks(32);
+    s.arcadeSlide=false;s.v=Vec3(0,0,.4f);ticks(8);
+  }
   void fast() {s.gas=1;s.v=Vec3(0,0,1);ticks(1);}
   void pass(bool contact=false) {
     s.count=1;auto &n=s.others[0];n.id=7;n.v=Vec3(0,0,-.25f);n.half=s.half;
@@ -88,9 +92,9 @@ int main() {
   air.ticks(179);expect(!air.number("bank"),"three seconds");air.launch(30);
   expect(!air.number("bank"),"air freezes chain");air.land();air.ticks(180);
   expect(air.number("perfect")==2 && air.number("bank")==1 && air.frame.chain==0,"bank once");
-  Run crash;crash.fast();crash.s.impact=.09f;crash.ticks(1);expect(crash.frame.chain==1,"light tap");
+  Run crash;crash.drift();crash.s.impact=.09f;crash.ticks(1);expect(crash.frame.chain==1,"light tap");
   crash.s.impact=.72f;crash.ticks(5);expect(crash.number("crash")==1 && !crash.frame.chain,"crash");
-  Run failed;failed.fast();failed.launch(24,Vec3::sAxisZ(),.5f);failed.s.supported=true;failed.ticks(1);
+  Run failed;failed.drift();failed.launch(24,Vec3::sAxisZ(),.5f);failed.s.supported=true;failed.ticks(1);
   expect(failed.number("crash")==1 && !failed.number("air"),"roof landing");
   Run reset;reset.launch();reset.engine={};reset.land();expect(!reset.count,"reset");
   Run lost;lost.launch();lost.s.p=Vec3(30,0,0);lost.ticks(1);expect(lost.frame.interrupted && !lost.count,"teleport");
@@ -109,11 +113,14 @@ int main() {
   Run full;full.launch(60);full.s.landing=2.9f;full.land();
   expect(full.number("mega")==1 && !full.number("perfect"),"long firm landing");
   Run change;change.launch();change.s.id++;change.land();expect(!change.count,"different chassis id");
-  Run stack;stack.fast();stack.s.mask=0;stack.launch(30,Vec3::sAxisZ(),1);stack.land();
+  expect(fast.frame.chain==0 && !fast.number("bank"),"speed does not start a combo");
+  Run arcade;arcade.drift();arcade.fast();arcade.drift();
+  expect(arcade.number("drift")==2 && arcade.frame.chain==2 && arcade.frame.factor==1.5f,"two slides, no speed multiplier");
+  Run stack;stack.drift();stack.s.mask=0;stack.launch(30,Vec3::sAxisZ(),1);stack.land();
   stack.launch(30,Vec3::sAxisZ(),1);stack.land();
   expect(stack.frame.chain>=9 && stack.frame.factor==5,"multiplier cap");
   stack.ticks(180);expect(stack.frame.bankedFactor==5,"committed factor");
-  Run tracked;tracked.fast();tracked.launch();tracked.engine={};tracked.land();tracked.ticks(200);
+  Run tracked;tracked.drift();tracked.launch();tracked.engine={};tracked.land();tracked.ticks(200);
   expect(!tracked.number("bank") && !tracked.number("crash"),"tracking invalidation");
   Run nos;nos.s.nos=true;nos.fast();expect(!nos.count,"higher boost threshold");
   nos.s.v=Vec3(0,0,1.45f);nos.ticks(60);expect(nos.number("fast")==1,"boost target once");

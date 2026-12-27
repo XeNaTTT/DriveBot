@@ -1,0 +1,122 @@
+import Foundation
+import simd
+
+/// One coordinate epoch. Only confirmed floor edges may connect two destinations.
+@MainActor final class RallyRoomAtlas {
+  typealias Cell = RallyCell
+  private var previous = [Cell:Cell]()
+  private var floor = [Cell:Float]()
+  private var doors = Set<Cell>()
+  private var walked = Set<Cell>()
+  private var pickup: Cell?
+  private var goal: Cell?
+  private var nextScan = 0.0, nextSave = 0.0
+  private let epoch = UUID().uuidString
+  // Never reuse another AR origin for guidance. Connect its saved streets only in Godot.
+  private let archive:[[Int]] = {
+    let saved=UserDefaults.standard.dictionary(forKey:"rally.rooms.v1")
+    return saved?["floors"] as? [[Int]] ?? []
+  }()
+  private(set) var waypoint: SIMD3<Float>?
+  var target: SIMD3<Float>? { goal.flatMap(point) }
+  func point(_ c:Cell) -> SIMD3<Float>? { floor[c].map { c.point($0) } }
+  private let directions = [(1,0),(-1,0),(0,1),(0,-1)]
+
+  func update(_ district:RallyDistrict, player:SIMD3<Float>, camera:SIMD3<Float>, taxi:Bool, now:Double) {
+    let eye=Cell(camera)
+    if walked.count < 4096 { walked.insert(eye) }
+    guard now >= nextScan || taxi != (pickup != nil) else { return }
+    nextScan = now + (taxi ? 0.45 : 1)
+    let map = district.map, start = Cell(player)
+    if !taxi { pickup = nil; goal = nil }
+    if taxi && pickup == nil { pickup = start }
+    waypoint = nil
+    previous.removeAll(keepingCapacity:true)
+    let obstacles = district.missionObstacles
+    func clear(_ c:Cell) -> Bool {
+      guard let y = map.floor(c), !district.wallCell(c) else { return false }
+      return !obstacles.contains { $0.blocks(c.point(y),margin:0.038) }
+    }
+    for c in Array(floor.keys) where district.wallCell(c) { floor.removeValue(forKey:c); doors.remove(c) }
+    guard clear(start), let base = map.floor(start), abs(base-player.y)<0.09 else { goal=nil; return }
+    var queue = [start], i = 0
+    previous[start] = start
+    var through = Set<Cell>()
+    while i < queue.count && queue.count < 3000 {
+      let c = queue[i]; i += 1
+      guard let y = map.floor(c) else { continue }
+      if floor.count < 8192 || floor[c] != nil { floor[c] = y }
+      // A doorway is a walked opening between two observed obstructions.
+      if walked.contains(c) && doors.count<256 {
+        for (u,v) in [(1,0),(0,1)] {
+          func jamb(_ sign:Int) -> Int? {
+            (2...10).first { step in district.wallCell(c.offset(u*step*sign,v*step*sign)) }
+          }
+          if let a=jamb(-1), let b=jamb(1), a+b<=15,
+             clear(c.offset(v*2,u*2)), clear(c.offset(-v*2,-u*2)) { doors.insert(c) }
+        }
+      }
+      for (u,v) in directions {
+        let n=c.offset(u,v)
+        guard previous[n]==nil, let h=map.floor(n), abs(h-y)<0.012, clear(n) else { continue }
+        previous[n]=c; queue.append(n)
+        if through.contains(c) || doors.contains(c) { through.insert(n) }
+      }
+    }
+    if taxi {
+      if let g=goal, previous[g]==nil || !clear(g) { goal=nil }
+      if goal==nil, let origin=pickup {
+        // Also allow discovering the far side after driving through an opening.
+        goal = queue.reversed().first { c in
+          guard let p=point(c), map.covers(p,radius:0.066),
+                simd_distance(origin.point(p.y),p)>0.88 else { return false }
+          return doors.contains { d in
+            let a=origin.point(0)-d.point(0), b=c.point(0)-d.point(0)
+            return (through.contains(c) || through.contains(origin) || simd_distance(start.point(0),d.point(0))<0.35)
+              && simd_dot(a,b)<0 && simd_length(b)>0.36 && simd_length(a)>0.24
+          }
+        }
+      }
+      var cursor = goal ?? queue.last!
+      for _ in 0..<queue.count {
+        guard let parent=previous[cursor], parent != cursor else { break }
+        if simd_distance(cursor.point(0),start.point(0))<0.23 { break }
+        cursor=parent
+      }
+      waypoint=point(cursor)
+    }
+    if now>=nextSave { save(); nextSave=now+5 }
+  }
+
+  func gate(_ district:RallyDistrict, near p:SIMD3<Float>) -> SIMD3<Float>? {
+    previous.keys.compactMap(point).filter { q in
+      let d=simd_distance(q,p)
+      return d>0.22 && d<0.85 && district.map.covers(q,radius:0.085)
+        && district.permits(q) && !district.fleet.cars.contains { simd_distance($0.position,q)<0.14 }
+    }.min { simd_distance($0,p)<simd_distance($1,p) }
+  }
+  func connected(_ p:SIMD3<Float>) -> Bool { previous[Cell(p)] != nil }
+  private func coords(_ c:Cell)->[Int] { [c.x,c.z] }
+  func save() {
+    guard !floor.isEmpty else { return }
+    let snapshot:[String:Any]=["epoch":epoch,"floors":floor.map { coords($0.key)+[Int($0.value*1000)] },
+      "doors":doors.map(coords),"target":goal.map(coords) ?? [],"pickup":pickup.map(coords) ?? []]
+    UserDefaults.standard.set(snapshot,forKey:"rally.rooms.v1")
+  }
+  func export(at p:SIMD3<Float>, points:Int) -> String? {
+    save()
+    let origin=Cell(p)
+    var cells=floor.keys.map { [$0.x-origin.x,$0.z-origin.z] }
+    if !floor.keys.contains(origin) { cells.insert([0,0],at:0) }
+    if cells.count+archive.count+2 <= 8192, !archive.isEmpty,
+       archive.allSatisfy({ $0.count==3 && (-50000...50000).contains($0[0]) && (-50000...50000).contains($0[1]) }),
+       let east=cells.max(by:{ $0[0]<$1[0] }), let west=archive.min(by:{ $0[0]<$1[0] }) {
+      cells.append([east[0]+1,east[1]])
+      cells.append([east[0]+2,east[1]])
+      let dx=east[0]+3-west[0], dz=east[1]-west[1]
+      for old in archive { cells.append([old[0]+dx,old[1]+dz]) }
+    }
+    guard !cells.isEmpty, let data=try? JSONSerialization.data(withJSONObject:["cells":cells,"points":points]) else { return nil }
+    return String(data:data,encoding:.utf8)
+  }
+}

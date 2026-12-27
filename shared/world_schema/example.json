@@ -1,0 +1,1 @@
+{"version":1,"id":"coast","chunks":[{"id":"pier","surfaces":[{"center":[0,-0.2,0],"size":[88,0.4,116],"material":"asphalt"}],"obstacles":[{"center":[6,0.6,4],"size":[1.2,1.2,1.2]},{"center":[6,0.6,6],"size":[1.2,1.2,1.2]}],"portals":[]}]}

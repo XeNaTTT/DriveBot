@@ -189,7 +189,10 @@ final class RallyMissionGenerator {
     var rampHint: String?
 
     switch definition.kind {
-    case .expressDelivery, .taxiRide:
+    case .taxiRide:
+      targets = [marker]
+      estimatedLength = 6
+    case .expressDelivery:
       guard profile.buildings.count >= 2 else { return nil }
       let startB = profile.buildings.first { $0.index == markerBuildingIndex } ?? profile.buildings[0]
       guard let destB = profile.buildings.first(where: {

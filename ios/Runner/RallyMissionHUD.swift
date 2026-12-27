@@ -389,6 +389,8 @@ final class RallyMissionResultView: UIView {
   required init?(coder: NSCoder) { nil }
 
   func show(_ result: RallyMissionResult) {
+    superview?.bringSubviewToFront(self)
+    freeRoamButton.setTitle(result.succeeded ? "WEITER  ›" : "FREIES SPIEL",for:.normal)
     let accent = result.succeeded ? result.giver.uiColor : .systemPink
     layer.borderColor = accent.cgColor
     statusLabel.textColor = accent
@@ -408,7 +410,8 @@ final class RallyMissionResultView: UIView {
       detailLabel.text = lines.joined(separator: "\n")
       totalLabel.isHidden = false
       totalLabel.text = "GESAMT           \(rallyMissionFormatDollars(result.totalReward))"
-      buttonRow.isHidden = true
+      buttonRow.isHidden = false
+      retryButton.isHidden = true
       haptic.notificationOccurred(.success)
     } else {
       detailLabel.text = "\(result.failureReason?.message ?? "Fehlgeschlagen")\n\(result.message)"
