@@ -28,3 +28,5 @@ node_modules/
 __pycache__/
 # Reproducibly fetched by the local DriveBotJolt pod / Codemagic.
 ios/DriveBotJolt/Vendor/
+
+/ios/Runner/RallyAssets/Digital/

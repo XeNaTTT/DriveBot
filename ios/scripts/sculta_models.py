@@ -14,12 +14,12 @@ class Scene:
     def box(self, color, xyz, size, bevel=0, angle=0, group="Body"):
         shape = f"box{size}"
         if bevel:
-            shape += f" | bevel(vertical,{bevel},segs=2)"
+            shape += f" | bevel(vertical,{bevel},segs=8)"
         if angle:
             shape += f" | rot({angle},0,0)"
         self.add(f"{shape} | move{xyz}", color, group)
 
-    def disc(self, color, xyz, r, depth, axis="y", group="Body", segs=16):
+    def disc(self, color, xyz, r, depth, axis="y", group="Body", segs=36):
         self.add(f"cyl({r},{depth},segs={segs},axis={axis},at={xyz})", color, group)
 
     def source(self):
@@ -62,7 +62,7 @@ def car(model):
     height = 9 if truck else 6
     hull = [deck(-12,43,-46.8,46.8,3), deck(-4,46,-49,49,4),
             deck(height-3,46,-48.5,48.5,4), deck(height,42,-46,46,5)]
-    arches = "cyl(10.3,56,segs=24,axis=x,at=[(0,-33,-13),(0,33,-13)])"
+    arches = "cyl(10.3,56,segs=56,axis=x,at=[(0,-33,-13),(0,33,-13)])"
     scene.add(f"loft({hull}) | cut({arches})",paint)
     box(INK,(0,0,-9),(38,45,2),1)
     box(CHROME,(0,-48,-4.8),(42,4,2.4),1.5)
@@ -287,6 +287,15 @@ def building(style, floors):
         for x in (-10,10):
             disc(CHROME,(x,1,h+3.9),4,1.5,"z")
             disc(INK,(x,1,h+4.75),3,.5,"z")
+    # Architectural service deck with raised condenser rings, vents and perimeter rails.
+    for sign in (-1,1):
+        disc(CHROME,(sign*21,6,h+1.3),3.3,2.4,"z")
+        disc(INK,(sign*21,6,h+2.55),2.85,.22,"z")
+        for blade in range(-2,3):
+            box(IVORY,(sign*21+blade,6,h+2.76),(.22,4,.2))
+        for x in (-24,-12,0,12,24):
+            disc(CHROME,(x,sign*10,h+1.4),.22,2.8,"z",segs=12)
+        disc(trim,(0,sign*10,h+2.8),.28,49,"x",segs=16)
     return scene
 
 
@@ -301,7 +310,18 @@ def storefront(i, distant=False):
     s.box(neon,(0,1-edge,20),(60,2,1))
     s.box(INK,(0,-21,9),(12,2,18))
     if distant:
+        for x in (-18,18):
+            s.box(IVORY,(x,-20.8,10),(1.2,.7,18))
+        for side in (-1,1):
+            s.box(GLASS,(side*31,2,12),(.5,35,10))
         return s
+    for side in (-1,1):
+        for z in (4,8,12,16):
+            s.disc(CHROME,(side*31.15,2,z),.38,34,"y",segs=20)
+        for x in (11,23):
+            s.disc(INK,(side*x,-21.5,18),1.25,2)
+            s.disc(neon,(side*x,-22.6,18),.93,.36)
+
     for side in (-1,1):
         s.box(AQUA,(side*2.7,-22.1,8),(5,.4,15))
         s.box(BRASS,(side*.8,-22.5,8),(.4,.5,4))

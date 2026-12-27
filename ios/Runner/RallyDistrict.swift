@@ -208,6 +208,10 @@ final class RallyDistrict {
   }
 
   func updateScenery(camera: SIMD3<Float>, time: TimeInterval) {
+    func range(_ point:SIMD3<Float>) -> Float {
+      let delta = camera - point
+      return simd_length(SIMD2(delta.x,delta.z))
+    }
     let expanded = scenery.count > 16
     let pressured = time < pressureUntil
     let detailedRange: Float = pressured ? 1.05 : expanded ? 1.85 : 2.35
@@ -215,8 +219,8 @@ final class RallyDistrict {
     let unloadRange: Float = pressured ? 1.65 : 3.1
     for i in scenery.indices {
       guard !destroyed.contains(i) else { continue }
-      let lot = scenery[i], distance = simd_distance(camera,lot.center)
-      if lot.front == nil && distance >= detailedRange && distance < unloadRange && lot.silhouette == nil {
+      let lot = scenery[i], distance = range(lot.center)
+      if (distance > detailedRange || (lot.front == nil && (distance >= reloadRange || pressured))) && distance < unloadRange && lot.silhouette == nil {
         let shell = facade(size:lot.facadeBounds.extents)
         shell.position = lot.facadeBounds.center
         lot.parent.addChild(shell)
@@ -235,8 +239,8 @@ final class RallyDistrict {
       } else if distance < reloadRange, lot.front == nil {
         let templateCached = rewards[i].map { shopTemplates[$0.storefrontID] != nil }
           ?? (residenceTemplates[lot.kind * 16 + lot.floors] != nil)
-        guard !pressured || templateCached else { continue }
-        coordinator.remove(lot.silhouette)
+        guard !pressured || templateCached || distance < 0.55 else { continue }
+        coordinator.remove(scenery[i].silhouette)
         scenery[i].silhouette = nil
         let model = rewards[i].map { storefront($0) } ?? residence(floors:lot.floors,kind:lot.kind)
         lot.parent.addChild(model)
@@ -253,7 +257,7 @@ final class RallyDistrict {
       }
     }
     for index in details.indices {
-      let visible = simd_distance(details[index].anchor.position(relativeTo: nil), camera) < (details[index].visible ? 0.95 : 0.82)
+      let visible = range(details[index].anchor.position(relativeTo: nil)) < (details[index].visible ? 0.95 : 0.82)
       if details[index].visible != visible {
         for part in details[index].parts { part.isEnabled = visible }
         details[index].visible = visible
@@ -449,6 +453,7 @@ final class RallyDistrict {
   func reward(_ index: Int) -> RallyItem? { rewards[index] }
 
   var missionFloorY: Float { lastFloor }
+  func wallCell(_ c:RallyCell) -> Bool { blockedCells.contains(c) }
   var blockedCellCount: Int { blockedCells.count }
   var missionObstacles: [RallyObstacleBox] {
     buildings.map { RallyObstacleBox(min: $0.min, max: $0.max) }

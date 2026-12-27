@@ -14,7 +14,7 @@ def camper(profile):
                      "offroad":("637459","efb664")}[profile]
     height = {"compact":26,"sport":30,"offroad":34}[profile]
     levels = [deck(-9,42,-46,47,3),deck(-3,45,-48,48,3),deck(6,43,-47,47,4)]
-    s.add(f"loft({levels}) | cut(cyl(10,55,axis=x,at=[(0,-33,-13),(0,33,-13)]))", paint)
+    s.add(f"loft({levels}) | cut(cyl(10,55,segs=56,axis=x,at=[(0,-33,-13),(0,33,-13)]))", paint)
     s.box(paint,(0,17,height/2),(45,60,height),2)
     s.box(IVORY,(0,17,height),(46,61,2),2)
     s.box(paint,(0,-22,13),(41,21,19),2)
@@ -146,6 +146,16 @@ def generate(folder, shops_only=False):
     for profile in ("compact","sport","offroad",*MODELS):
         prefix = "Car_"+profile+"_"
         scene = car(profile) if profile in MODELS else camper(profile)
+        # Separate lamp lenses and bezels, sill pipes, exhaust tips and grille.
+        for sign in (-1,1):
+            for x in (14.5,18):
+                scene.disc(CHROME,(sign*x,-48.7,1.7),1.62,1.45)
+                scene.disc(LAMP,(sign*x,-49.55,1.7),1.29,.43)
+            scene.disc(CHROME,(sign*21.2,0,-6.8),.94,43,"y")
+            scene.disc(CHROME,(sign*13,47,-7.2),1.4,5)
+            scene.disc(INK,(sign*13,49.58,-7.2),1.08,.22)
+            for x in range(3,12,2):
+                scene.box(INK,(sign*x,-48.6,1),(.38,.47,4),.13)
         scene.parts = [line for line in scene.parts if line.startswith("Body_") and
                        "move(0, -48, -4.8)" not in line]
         parts = export(prefix+"intact",scene)
