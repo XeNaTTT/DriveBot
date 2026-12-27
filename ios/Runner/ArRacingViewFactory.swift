@@ -2,7 +2,6 @@ import Flutter
 import UIKit
 import RealityKit
 import Combine
-import Metal
 
 /// Flutter may create a platform view with CGRect.zero and discard it before
 /// the first layout. Never allocate a RealityKit renderer in that callback.
@@ -61,9 +60,35 @@ final class RallySurfaceHost: UIView, FlutterPlatformView {
       surface.frame = self.bounds
       self.addSubview(surface)
       if let race = child as? ArRacingView { race.startMountedSession() }
-      if let showroom = child as? RallyShowroom { showroom.populate() }
+      if let showroom = child as? RallyShowroom {
+        showroom.populate()
+        // Keep the finish outside RealityKit. Registering a post-process
+        // callback on this non-AR surface trapped in build 20261227081336.
+        let tint = ShowroomTint(frame: self.bounds)
+        tint.isUserInteractionEnabled = false
+        tint.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.addSubview(tint)
+      }
     }
   }
+}
+
+private final class ShowroomTint: UIView {
+  override class var layerClass: AnyClass { CAGradientLayer.self }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    guard let gradient = layer as? CAGradientLayer else { return }
+    gradient.startPoint = CGPoint(x: 0, y: 0)
+    gradient.endPoint = CGPoint(x: 1, y: 1)
+    gradient.locations = [0, 0.38, 0.68, 1]
+    gradient.colors = [
+      UIColor.systemOrange.withAlphaComponent(0.13).cgColor, UIColor.clear.cgColor,
+      UIColor.clear.cgColor, UIColor.systemTeal.withAlphaComponent(0.12).cgColor
+    ]
+  }
+
+  required init?(coder: NSCoder) { nil }
 }
 
 final class ArRacingViewFactory: NSObject, FlutterPlatformViewFactory {
@@ -148,9 +173,6 @@ private final class RallyShowroom: NSObject, FlutterPlatformView {
     fill.look(at: .zero, from: [2, 1.5, 1], relativeTo: nil)
     anchor.addChild(fill)
     stage.scene.addAnchor(anchor)
-    if !ProcessInfo.processInfo.isLowPowerModeEnabled {
-      Self.installFinish(on: stage)
-    }
     rotation = stage.scene.subscribe(to: SceneEvents.Update.self) { [weak model, weak anchor] tick in
       guard Thread.isMainThread, tick.deltaTime.isFinite, tick.deltaTime > 0 else { return }
       MainActor.assumeIsolated {
@@ -159,29 +181,6 @@ private final class RallyShowroom: NSObject, FlutterPlatformView {
         model.orientation = (model.orientation * simd_quatf(
           angle: Float(min(tick.deltaTime, 0.1)) * 0.38, axis: [0, 1, 0])).normalized
       }
-    }
-  }
-
-  @MainActor private static func installFinish(on view: ARView) {
-    guard let device = MTLCreateSystemDefaultDevice(),
-          let function = device.makeDefaultLibrary()?.makeFunction(name:"rallyShowroomFinish"),
-          let pipeline = try? device.makeComputePipelineState(function:function) else { return }
-    let motion = !UIAccessibility.isReduceMotionEnabled
-    view.renderCallbacks.postProcess = { context in
-      let source = context.sourceColorTexture
-      let target = context.targetColorTexture
-      let thermal = ProcessInfo.processInfo.thermalState
-      let bypass = thermal == .serious || thermal == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled
-      guard let encoder = context.commandBuffer.makeComputeCommandEncoder() else { return }
-      var time = motion ? Float(CACurrentMediaTime().truncatingRemainder(dividingBy:120)) : 0
-      if bypass { time = -1 }
-      encoder.setComputePipelineState(pipeline)
-      encoder.setTexture(source,index:0)
-      encoder.setTexture(target,index:1)
-      encoder.setBytes(&time,length:MemoryLayout<Float>.size,index:0)
-      let groups = MTLSize(width:(target.width+7)/8,height:(target.height+7)/8,depth:1)
-      encoder.dispatchThreadgroups(groups,threadsPerThreadgroup:MTLSize(width:8,height:8,depth:1))
-      encoder.endEncoding()
     }
   }
 

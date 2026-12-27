@@ -5,6 +5,17 @@ class ArRacingIosCompatibilityTest < Minitest::Test
   SOURCE = %w[ArRacingView RallyMeshSnapshot SerializedJoltWorld RallyVehicleVisual].map { |name| File.read(File.expand_path("../ios/Runner/#{name}.swift", __dir__)) }.join("\n")
   VEHICLE = File.read(File.expand_path('../ios/Runner/RallyVehicleVisual.swift', __dir__))
 
+  def test_showroom_uses_standard_renderer_in_all_power_modes
+    source = File.read(File.expand_path('../ios/Runner/ArRacingViewFactory.swift', __dir__))
+    refute_includes source, 'renderCallbacks'
+    assert_includes source, 'stage.scene.addAnchor(anchor)'
+    assert_includes source, 'SceneEvents.Update.self'
+    assert_includes source, 'tint.isUserInteractionEnabled = false'
+    %w[ios/Runner.xcodeproj/project.pbxproj codemagic.yaml].each do |path|
+      refute_includes File.read(File.expand_path("../#{path}", __dir__)), 'RallyShowroom.metal'
+    end
+  end
+
   def test_building_visit_hud_and_walking_control_contract
     assert_includes SOURCE, 'let canUseShop = mode == .onFoot && shop != nil'
     assert_includes SOURCE, 'var shopTitle = "Betreten"'

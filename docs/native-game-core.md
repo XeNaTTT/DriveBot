@@ -39,8 +39,7 @@ werden wiederverwendet. Rauch verblasst innerhalb von drei Sekunden pro Segment.
 Auf dem Gerät mehrere Schüsse und Drifts hintereinander sowie Abbruch der
 Berührung beim Öffnen der Einstellungen prüfen.
 
-Codemagic prüft den Metal-Compiler, lädt bei Bedarf die Xcode-Komponente
-MetalToolchain und kompiliert RallyShowroom.metal vor dem Archivieren zur Probe.
+Die Garage nutzt RealityKit mit einem statischen Farbverlauf in UIKit. Der eigene Metal-Filter entfällt.
 
 ## Ausgangspunkt und Messverfahren
 

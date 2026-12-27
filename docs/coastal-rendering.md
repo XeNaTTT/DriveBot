@@ -12,10 +12,11 @@ The project bundles the RallyAssets folder. The offline pass uses Python, usd-co
 
 ## Showroom
 
-The rotating vehicle sits at tyre height above a static service deck. A low warm key casts directional shadows. Cyan fill and emissive surfaces approximate bounced light. This is raster lighting, without ray-traced global illumination. The window is an authored view. The showroom Metal pass uses bright samples for bloom and screen-space light shafts. It adds drifting dust, edge color separation and grain. Reduce Motion freezes animated effects. Low Power Mode and serious or critical thermal states bypass the effects. If pipeline creation fails, RealityKit retains its standard output.
+The rotating vehicle sits at tyre height above a static service deck. A low warm key casts directional shadows. Cyan fill and emissive surfaces approximate bounced light. This is raster lighting, without ray-traced global illumination. The window is an authored view. A non-interactive UIKit gradient adds warm and cool edge tones above the standard RealityKit output. TestFlight build 20261227081336 trapped during post-process registration in the showroom. Keep the renderer free of custom callbacks in all power modes.
+
 
 ## Acceptance on iPhone
 
-Build the Runner scheme with Metal validation enabled. Verify the default library contains `rallyShowroomFinish`, including in the archive. Open and close the showroom repeatedly, rotate each vehicle, inspect wheel contact, paint seams, deck reflections and neon clipping. Toggle Reduce Motion and Low Power Mode. Look for an empty or discolored drawable.
+Build the Runner scheme with Metal validation enabled. Open and close the showroom repeatedly, rotate each vehicle, inspect wheel contact, paint seams, deck reflections and neon clipping. Toggle Reduce Motion and Low Power Mode. Look for an empty or discolored drawable.
 
 In AR, inspect a close street, damaged vehicles, police lights, a fracture, cash and mission rings under bright and dim light. Check fine detail at oblique angles, color bleeding at distance and legibility of the existing HUD. Compare frame times, texture residency and physical memory with the same route on the previous build. Repeat after a simulated memory warning. No device performance or visual acceptance is implied by USD validation.
