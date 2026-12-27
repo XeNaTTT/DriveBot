@@ -111,7 +111,7 @@ final class ArRacingViewFactory: NSObject, FlutterPlatformViewFactory {
     return MainActor.assumeIsolated {
       RallySurfaceHost(frame: frame) { bounds in
         RallyDiagnostics.shared.begin(session,vehicle:vehicle)
-        RallyDiagnostics.shared.event("RealityKit AR init " + NSStringFromCGRect(bounds),critical:true)
+        RallyDiagnostics.shared.event("RealityKit AR init " + NSCoder.string(for: bounds),critical:true)
         return ArRacingView(frame: bounds, viewIdentifier: viewId, messenger: messenger,
                             vehicleID:vehicle, diagnosticSession:session)
       }

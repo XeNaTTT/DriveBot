@@ -504,11 +504,11 @@ final class RallyDistrict {
   func explore(in view: ARView, time: Double, floorY: Float, player: SIMD3<Float>, car: SIMD3<Float>,
                install: (UUID,[SIMD3<Float>],[UInt32])->Void) {
     let camera = view.cameraTransform.translation
-    guard time >= pressureUntil, RallyIsolation.enabled("city") else { return }
+    guard RallyIsolation.enabled("city") else { return }
     guard time >= nextSample, case .normal = view.session.currentFrame?.camera.trackingState,
           camera.x.isFinite, camera.z.isFinite, abs(camera.x)<1000, abs(camera.z)<1000, floorY.isFinite,
           simd_length(player).isFinite, simd_length(car).isFinite else { return }
-    nextSample = time + 0.045
+    nextSample = time + (time < pressureUntil ? 0.12 : 0.045)
     // Sample ahead of the camera even if the player vehicle was left in another room.
     let z = view.cameraTransform.matrix.columns.2
     guard camera.y.isFinite, z.x.isFinite, z.z.isFinite else { return }
@@ -547,7 +547,7 @@ final class RallyDistrict {
       blockedCells.remove(cell)
       map.observe(cell,floor: sampleFloor(p,in: view),time: time)
     }
-    guard time-lastAttempt >= 0.42 else { return }
+    guard time >= pressureUntil, time-lastAttempt >= 0.42 else { return }
     lastAttempt = time
     let connected = map.localFloor(near: center, height: sampleY)
     roomDensity = .forCells(connected.count)

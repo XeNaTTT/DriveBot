@@ -54,6 +54,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) NSInteger driftLevel;
 @property(nonatomic) NSInteger turboLevel;
 @property(nonatomic) BOOL driftSliding;
+@property(nonatomic) BOOL scanEdge;
 @property(nonatomic) float appliedBrake;
 @property(nonatomic) BOOL standstillHeld;
 @property(nonatomic) float appliedSteering;

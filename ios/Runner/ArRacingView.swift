@@ -233,6 +233,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var meshUpdates = 0
   private var dirtyMeshes: Set<UUID> = []
   private var nextMeshSelection: TimeInterval = 0
+  private var nextEdgeHint = 0.0
   private var meshRevisions: [UUID: UUID] = [:]
   private var meshWork: [UUID: DispatchWorkItem] = [:]
   private let meshQueue = DispatchQueue(label: "de.drivebot.mesh", qos: .utility)
@@ -2474,7 +2475,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       if !self.trackingInterrupted, self.settingsPanel.isHidden, !self.checkpointRace.holding,
          case .normal = self.arView.session.currentFrame?.camera.trackingState {
         let time = CACurrentMediaTime()
-        let wantsMotion = abs(self.drivingInput.x) > 0.1 && self.drivingInput.y == 0 &&
+        if state.scanEdge && time >= self.nextEdgeHint {
+          self.nextEdgeHint = time + 4
+          self.portal.message("  Boden voraus scannen  ")
+        }
+        let wantsMotion = !state.scanEdge && abs(self.drivingInput.x) > 0.1 && self.drivingInput.y == 0 &&
           !self.handbrake && self.world.damage.health > 0
         if let car = self.currentCar,
            self.stuck.sample(car.position,time:time,requesting:wantsMotion,delay:2.6),
@@ -3027,6 +3032,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   private func process(_ anchors: [ARAnchor]) {
+    if anchors.contains(where: { ($0 as? ARPlaneAnchor)?.alignment == .horizontal }) {
+      floors.discoveredPlane(at:CACurrentMediaTime())
+    }
     for anchor in anchors {
       if anchor is ARMeshAnchor, localMeshes.contains(anchor.identifier) { dirtyMeshes.insert(anchor.identifier) }
     }
@@ -3035,13 +3043,19 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard RallyIsolation.enabled("mesh"), hasSceneReconstruction,time >= nextMeshSelection,let frame = arView.session.currentFrame,
           case .normal = frame.camera.trackingState else { return }
     let pressured = time < pressureUntil
-    nextMeshSelection = time + (pressured ? 1.0 : 0.30)
+    nextMeshSelection = time + (pressured ? 0.55 : 0.18)
+    let eye = frame.camera.transform.columns.3
+    let back = frame.camera.transform.columns.2
+    let ahead = SIMD3<Float>(eye.x - back.x*0.65, district.missionFloorY, eye.z - back.z*0.65)
     let interests = [car] + checkpointRace.trafficObstacles + police.units.map { $0.car.position } + [avatar?.root.position(relativeTo:nil)].compactMap { $0 }
     let nearest = frame.anchors.compactMap { anchor -> (ARMeshAnchor,Float)? in
       guard let mesh = anchor as? ARMeshAnchor else { return nil }
       let p = mesh.transform.columns.3
       let center = SIMD3(p.x,p.y,p.z)
-      let distance = interests.reduce(Float.infinity) { min($0,simd_distance($1,center)) }
+      guard simd_length(center).isFinite else { return nil }
+      let primary = min(simd_distance(car,center),simd_distance(ahead,center))
+      let secondary = interests.dropFirst().reduce(Float.infinity) { min($0,simd_distance($1,center)) }
+      let distance = min(primary,secondary+0.45)
       return distance < (pressured ? 1.8 : 2.4) ? (mesh,distance) : nil
     }.sorted { $0.1 < $1.1 }.prefix(pressured ? 12 : 24)
     let selected = Set(nearest.map { $0.0.identifier })

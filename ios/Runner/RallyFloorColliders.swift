@@ -18,12 +18,26 @@ final class RallyFloorColliders {
   private var nextFloorSelection: TimeInterval = 0
   private(set) var batchPending = false
   private var floorCursor = 0
+  private var nextUrgent: TimeInterval = 0
   var reconstruction = false
   private var placementHeight: Float?
   private var footprints: [UUID:Int] = [:]
   var residentCount:Int { slabs.count + footprints.count }
 
   init(physics: SerializedJoltWorld) { self.physics = physics }
+
+  func discoveredPlane(at time:TimeInterval) {
+    guard time >= nextUrgent else { return }
+    nextUrgent = time + 0.12
+    nextFloorSelection = 0
+  }
+
+  static func accepts(_ classification:ARPlaneAnchor.Classification, height:Float, base:Float?) -> Bool {
+    guard height.isFinite, let base, base.isFinite else { return false }
+    // A classified floor is independent of the starting room. An unknown
+    // horizontal surface must remain close to the observed walking level.
+    return classification.isRallyFloor(allowUnclassified:abs(height-base)<0.055)
+  }
 
   func installSupport(_ plane: ARPlaneAnchor) {
     guard let slab = floorSlab(plane) else { return }
@@ -101,12 +115,14 @@ final class RallyFloorColliders {
     let interests = interests()
     var candidates: [(id:UUID,slab:RallyFloorSlab,distance:Float,plane:ARPlaneAnchor)] = []
     for case let plane as ARPlaneAnchor in frame.anchors where plane.alignment == .horizontal {
-      guard plane.extent.x > 0.3, plane.extent.z > 0.3, let slab = floorSlab(plane) else { continue }
+      guard plane.extent.x > 0.12, plane.extent.z > 0.12, let slab = floorSlab(plane) else { continue }
       guard plane.classification.isRallyFloor() else { continue }
       if reconstruction {
-        guard let y = placementHeight, abs(slab.center.y-y)<0.012 else { continue }
+        guard Self.accepts(plane.classification,height:slab.center.y,base:placementHeight) else { continue }
       }
-      let distance = interests.reduce(Float.infinity) { min($0,slab.distanceSquared(to:$1)) }
+      let player = interests.prefix(2).reduce(Float.infinity) { min($0,slab.distanceSquared(to:$1)) }
+      let nearby = interests.dropFirst(2).reduce(Float.infinity) { min($0,slab.distanceSquared(to:$1)) }
+      let distance = min(player, nearby + 0.5)
       if distance < 16 { candidates.append((plane.identifier,slab,distance,plane)) }
     }
     candidates.sort {
@@ -114,24 +130,29 @@ final class RallyFloorColliders {
     }
     let local = candidates.prefix(48)
     let removed = Set(slabs.keys).union(footprints.keys).subtracting(local.map { $0.id })
-    for id in removed {
-      footprints[id] = nil
-      slabs[id] = nil
-      physics.removeStaticMesh(id)
-    }
     var installed = 0
+    // Publish replacements before retiring old anchors. Check the nearest
+    // footprint every pass and rotate through the remaining work budget.
+    if reconstruction, let first=local.first, installFootprint(first.plane) { installed = 1 }
     for _ in local.indices.prefix(reconstruction ? 4 : 48) {
       floorCursor %= local.count
       let candidate = local[floorCursor]
       floorCursor += 1
       if reconstruction {
+        if candidate.id == local.first?.id { continue }
         if installFootprint(candidate.plane) { installed += 1 }
+        if installed == 4 { break }
         continue
       }
       guard slabs[candidate.id]?.matches(candidate.slab) != true else { continue }
       installFloor(candidate.slab,id:candidate.id)
       installed += 1
       if installed == 4 { break }
+    }
+    for id in removed {
+      footprints[id] = nil
+      slabs[id] = nil
+      physics.removeStaticMesh(id)
     }
     if installed > 0 || !removed.isEmpty {
       batchPending = true

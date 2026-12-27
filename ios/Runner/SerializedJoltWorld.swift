@@ -202,7 +202,7 @@ struct RallyPhysicsFrame: Sendable {
   let speedMetersPerSecond, supportHeight, impactSpeed: Float
   let motionPhase: Int
   let driftLevel, turboLevel: Int
-  let driftSliding: Bool
+  let driftSliding, scanEdge: Bool
   let landingSpeed,lateralSlip: Float
   let impactPoint: SIMD3<Float>
   let impactCollider: String?
@@ -224,6 +224,7 @@ struct RallyPhysicsFrame: Sendable {
     driftLevel = state.driftLevel
     turboLevel = state.turboLevel
     driftSliding = state.driftSliding
+    scanEdge = state.scanEdge
     landingSpeed = state.landingSpeed; lateralSlip = state.lateralSlip
     impactSpeed = state.impactSpeed
     impactPoint = state.impactPoint

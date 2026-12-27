@@ -33,6 +33,10 @@ class RunnerTests: XCTestCase {
 
   func testRallyFloorClassification() {
     typealias Surface = ARPlaneAnchor.Classification
+    XCTAssertTrue(RallyFloorColliders.accepts(.floor,height:0.08,base:0))
+    XCTAssertTrue(RallyFloorColliders.accepts(.none(.unknown),height:0.025,base:0))
+    XCTAssertFalse(RallyFloorColliders.accepts(.none(.unknown),height:0.3,base:0))
+    XCTAssertFalse(RallyFloorColliders.accepts(.table,height:0.01,base:0))
     XCTAssertTrue(Surface.floor.isRallyFloor(allowUnclassified: false))
     for surface in [Surface.none(.unknown), .none(.undetermined), .none(.notAvailable)] {
       XCTAssertTrue(surface.isRallyFloor())

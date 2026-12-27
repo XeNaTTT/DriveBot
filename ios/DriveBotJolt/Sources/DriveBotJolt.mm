@@ -6,6 +6,7 @@
 #define ENABLE_ARCADE_DRIFT 1
 #endif
 #include "RallyStunts.h"
+#include "RallyScanEdge.h"
 #import "DriveBotJolt.h"
 #import <os/log.h>
 #include <Jolt/RegisterTypes.h>
@@ -577,6 +578,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   static constexpr NSInteger kInvalidTransform = 13;
   static constexpr NSInteger kBridgeFailed = 14;
   __block NSString *operation = @"step.validate-world";
+  bool scanEdge = false;
   __block double integratedStep = 0;
   __block NSInteger outputWheelCount = 0;
   __block BOOL transformsFinite = YES;
@@ -662,8 +664,19 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
       } else {
         _driveDemand = 0;
       }
-      const float brake = _serviceBrake.step(_brake, _throttle, (float)timeStep);
+      float brake = _serviceBrake.step(_brake, _throttle, (float)timeStep);
       const RVec3 before = bodyInterface.GetPosition(_car);
+      if (onRoad && RallyScanEdge::stop(tires,linear,driftRotation * Vec3::sAxisZ(),
+          _throttle,float(timeStep),[&](RVec3Arg p) {
+            return RallyScanEdge::supported(_physics->GetNarrowPhaseQuery(),p,Layers::STATIC);
+          })) {
+        scanEdge = true;
+        drive = 0;
+        brake = 1;
+        _driveDemand = 0;
+        _drift = {};
+        _physics->GetBodyInterface().SetLinearVelocity(_car,Vec3(0,linear.GetY(),0));
+      }
       controller->SetDriverInput(drive, _steering * steeringLimit, brake, (!ENABLE_ARCADE_DRIFT && _handbrake) ? 1.f : 0.f);
       if (_throttle != 0 || _steering != 0 || _brake != 0 || _handbrake)
         _physics->GetBodyInterface().ActivateBody(_car);
@@ -822,6 +835,7 @@ static void DestroyOpponent(PhysicsSystem *world, RaceOpponent &racer) {
   state.driftLevel = _drift.level();
   state.turboLevel = _drift.turbo;
   state.driftSliding = _drift.sliding;
+  state.scanEdge = scanEdge;
   state.appliedBrake = _serviceBrake.pressure;
   state.standstillHeld = _serviceBrake.holding;
   const float steeringLimit = std::max(.45f, 1.f - state.speedMetersPerSecond / 2.f);
