@@ -10,7 +10,18 @@ RallyRoomAtlas verfolgt zusammenhängende bestätigte 8-cm-Zellen, gesperrte Fl�
 
 Die Karte speichert höchstens 8192 Bodenzellen und 256 Durchgänge sowie Abholung und Ziel lokal. Frühere Koordinaten werden nie als aktuelle AR-Ziele verwendet. Wenn Platz ist, wird der vorherige Scan in Godot als eigener angrenzender Bereich angeschlossen. Die digitale Welt interpretiert die Grundrisse als Straßen mit 12 m pro Zelle. Höhen und Möblierung werden nicht rekonstruiert. Ein vollständiger Neustart setzt keine laufende Fahrt fort. Die Godot-Welt nutzt einen eigenen Camper und Touch-Eingaben. Das AR-Inventar bleibt in der pausierten Sitzung.
 
+## Mitgeliefertes Wohnzimmer
+
+Im iOS-Profilmenü der Garage öffnet „Wohnzimmer“ ohne Anmeldung, AR-Scan oder Mindestpunktzahl eine mitgelieferte Godot-Welt. Der Raum misst 5 × 5 m. Ein Meter entspricht 30 Spieleinheiten, der Camper ist damit ein rund 19 cm langes Modellauto. Der Wagen kann auf dem Parkett um die Sitzgruppe und unter dem Couchtisch hindurchfahren. RESET bringt ihn an den Start, „‹ Menü“ zurück zur Garage. Das Wohnzimmer belegt keinen Speicherplatz in der Liste der eigenen Scans.
+
+## Gespeicherte Godot-Welten
+
+Nach der ersten Godot-Meldung `ready` speichert iOS die betretene Karte lokal in Application Support/RallyWorlds-v1. Gleiche Zellmengen teilen sich einen Eintrag. Die ursprüngliche Reihenfolge bleibt für die Gebäude erhalten. Die Welten sind wie die Rekorde gerätebezogen und auch für Gäste verfügbar. Im Profilmenü der Garage startet „Godot-Welt 1“ direkt am Portal mit aktuellem Punktestand. Rückportal und „‹ Menü“ führen zur Garage.
+
 ## Abnahme auf dem iPhone
+
+- Bei einer frischen Installation das Wohnzimmer über das Profil öffnen, fahren, zurückkehren und erneut öffnen. Die erste eigene Welt muss weiterhin „Godot-Welt 1“ heißen.
+- Vor dem ersten AR-Portaleintritt und nach abgebrochenem Laden darf kein neuer Scan-Eintrag erscheinen. Zwei verschiedene Welten betreten, App neu starten, beide über das Profil ohne AR öffnen und jeweils zur Garage zurückkehren.
 
 - Bei 9999 Punkten kontrollieren, dann eine Wertung sichern. Portal, Ton, Richtung und erneute Freischaltung nach Neustart prüfen. Seitlich vorbeifahren, anschließend mittig hindurchfahren.
 - Turbo auslösen, Rückportal durchfahren, Punktestand, AR-Ursprung, Sammelobjekte und Steuerung vergleichen. Zehn Übergänge mit Instruments prüfen.

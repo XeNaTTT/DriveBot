@@ -2034,3 +2034,33 @@ final class RallyRaceHUDTests: XCTestCase {
     }
   }
 }
+
+extension RunnerTests {
+  @MainActor func testBuiltInLivingRoomUsesCurrentPointsWithoutASavedMap() throws {
+    let source = try RallyWorldMenu.map(for: "living-room", points: 150)
+    let payload = try JSONSerialization.jsonObject(with: Data(source.utf8)) as? [String: Any]
+    XCTAssertEqual(payload?["preset"] as? String, "living-room")
+    XCTAssertEqual(payload?["points"] as? Int, 150)
+    XCTAssertNil(payload?["cells"])
+  }
+
+  func testSavedWorldsSurviveRestartAndIgnoreScoreAndCellOrder() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = RallyWorldStore(directory: directory)
+    XCTAssertTrue(try store.files().isEmpty)
+    XCTAssertThrowsError(try store.save(#"{"cells":[[1,2]],"points":0}"#))
+    try store.save(#"{"cells":[[0,0],[1,0]],"points":10000}"#)
+    try store.save(#"{"cells":[[1,0],[0,0]],"points":10150}"#)
+    try store.save(#"{"cells":[[0,0],[0,1]],"points":10150}"#)
+    let reopened = RallyWorldStore(directory: directory)
+    let files = try reopened.files()
+    XCTAssertEqual(files.count, 2)
+    let id = try XCTUnwrap(files.first?.lastPathComponent)
+    let map = try reopened.replay(id: id, points: 10300)
+    let data = try JSONSerialization.jsonObject(with: Data(map.utf8)) as? [String: Any]
+    XCTAssertEqual(data?["points"] as? Int, 10300)
+    XCTAssertEqual(data?["cells"] as? [[Int]], [[0,0],[1,0]])
+    XCTAssertThrowsError(try reopened.replay(id: "../missing", points: 0))
+  }
+}

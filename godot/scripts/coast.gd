@@ -125,7 +125,16 @@ func load_world(data: Dictionary, scan = null) -> bool:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 43
 	add_child(sun)
-	if scan and not scan.cells.is_empty():
+	if scan and scan.active():
+		if scan.living_room:
+			env.fog_enabled = false
+			env.ambient_light_color = Color("fff3e7")
+			env.ambient_light_energy = 0.73
+			env.tonemap_exposure = 0.95
+			sun.rotation_degrees = Vector3(-30, 103, 0)
+			sun.light_color = Color("fff2d6")
+			sun.light_energy = 0.28
+			sun.directional_shadow_max_distance = 185
 		scan.build(self)
 		return true
 	for chunk in data.chunks:

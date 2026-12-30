@@ -47,6 +47,7 @@ import UIKit
       return
     }
     RallyDiagnostics.shared.connect(registrar.messenger())
+    RallyWorldMenu.connect(registrar.messenger())
     registrar.register(
       ArKitViewFactory(messenger: registrar.messenger()),
       withId: "drivebot/arkit_view"
