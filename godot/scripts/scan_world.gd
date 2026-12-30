@@ -71,6 +71,9 @@ func build(city) -> void:
 			var index := decorated.size()-1
 			var id: String = "Shop"+str(index) if index<5 else "House_"+Models.HOUSES[(index-5)%Models.HOUSES.size()]
 			Models.building(city,id,center+out*WIDTH,9.0,atan2(-out.x,-out.z))
+			# Outside the navigable tile. Keep a gap beside the doorway.
+			if index%3==0 and index<36:
+				city.palm(center+out*6.66+Vector3(out.z,0,-out.x)*4.15,6.3+index%4)
 	var mid := Vector2(low+high)*WIDTH*0.5
 	city.collider(Vector3(mid.x,-0.25,mid.y),Vector3(high.x-low.x+1,0,high.y-low.y+1)*WIDTH+Vector3.UP*0.5)
 	for i in 56:

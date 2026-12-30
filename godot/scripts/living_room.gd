@@ -56,7 +56,8 @@ func _shell() -> void:
 	_box(Vector3(0,-0.05,0), Vector3(SIDE,0.1,SIDE), WALNUT, true)
 	room.paint(WALNUT).roughness = 0.88
 	var wood := [Color("c58555"), Color("d59964"), Color("bd7d4d"), Color("cd8b56")]
-	for shade in wood: room.paint(shade).roughness = 0.94
+	for shade in wood:
+		room.Miami.texture_finish(room.paint(shade),true)
 	for row in 40:
 		var x := -2.5
 		var board := 0
@@ -97,7 +98,9 @@ func _window() -> void:
 	glass.size = Vector3(0.02,1.58,2.44)*SCALE
 	pane.mesh = glass
 	pane.position = Vector3(2.52,1.51,0)*SCALE
-	pane.material_override = room.paint(Color("42637d"),true)
+	var sunset := ShaderMaterial.new()
+	sunset.shader = preload("res://shaders/window.gdshader")
+	pane.material_override = sunset
 	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	room.add_child(pane)
 	_box(Vector3(2.48,1.64,0), Vector3(0.06,0.06,2.44), LINEN)
@@ -108,9 +111,9 @@ func _window() -> void:
 func _cushion(p: Vector3, size: Vector3, color: Color, solid := false) -> void:
 	var box := BoxMesh.new()
 	box.size = size*SCALE
-	box.subdivide_width = 13
-	box.subdivide_height = 13
-	box.subdivide_depth = 13
+	box.subdivide_width = 22
+	box.subdivide_height = 22
+	box.subdivide_depth = 22
 	var arrays := box.get_mesh_arrays()
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -129,7 +132,10 @@ func _cushion(p: Vector3, size: Vector3, color: Color, solid := false) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	model.mesh = mesh
-	model.material_override = room.paint(color)
+	var cloth := room.paint(color) as StandardMaterial3D
+	room.Miami.texture_finish(cloth)
+	cloth.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	model.material_override = cloth
 	model.position = p*SCALE
 	room.add_child(model)
 	if solid: room.collider(model.position,box.size)
