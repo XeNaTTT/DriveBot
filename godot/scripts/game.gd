@@ -70,6 +70,7 @@ func _ready() -> void:
 	add_child(arm)
 	arm.add_child(camera)
 	camera.current = true
+	city.style.follow(camera,car)
 	camera.near = 0.22 if scan.living_room else 0.08
 	snap_camera()
 	controls()
@@ -116,10 +117,13 @@ func button(title:String, p:Vector2, size:Vector2) -> Button:
 	b.size = size
 	b.focus_mode = Control.FOCUS_NONE
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("201431dd")
-	style.set_corner_radius_all(16)
+	style.bg_color = Color("241834ed")
+	style.set_corner_radius_all(13)
 	style.set_border_width_all(2)
-	style.border_color = Color("65ffde")
+	style.border_color = Color("ffb746") if title in ["GAS","DRIFT","NOS"] else Color("58ead5")
+	style.shadow_color = Color("ae3251")
+	style.shadow_offset = Vector2(0,3)
+	b.add_theme_color_override("font_color",Color("fff0ce"))
 	style.shadow_size = 3
 	b.add_theme_stylebox_override("normal",style)
 	b.add_theme_font_size_override("font_size",18)

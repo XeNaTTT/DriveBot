@@ -46,6 +46,15 @@ func _ready() -> void:
 		var model := VAN.instantiate() as Node3D
 		add_child(model)
 		model.scale = Vector3(54,54,60)
+		for paint_id in ["body_paint","camper_shell","front_cab","lower_accent","surfboard"]:
+			var part := model.find_child(paint_id,true,false) as MeshInstance3D
+			if part and part.get_active_material(0) is StandardMaterial3D:
+				var lacquer := part.get_active_material(0).duplicate() as StandardMaterial3D
+				lacquer.clearcoat_enabled = true
+				lacquer.clearcoat = 0.84
+				lacquer.clearcoat_roughness = 0.17
+				lacquer.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+				part.material_override = lacquer
 		var board := model.find_child("surfboard",true,false) as MeshInstance3D
 		if board:
 			board.rotation.x = PI/2

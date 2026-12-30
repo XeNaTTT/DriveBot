@@ -41,6 +41,8 @@ static func parts(id: String) -> Array:
 		data[Mesh.ARRAY_INDEX] = file.get_buffer(4*indices).to_int32_array()
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+		if mat.normal_enabled:
+			mesh.regen_normal_maps()
 		mesh.surface_set_material(0,mat)
 		result.append(mesh)
 	meshes[id] = result
@@ -49,6 +51,12 @@ static func parts(id: String) -> Array:
 static func attach(parent: Node3D, id: String) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
 	part.mesh = parts(id)[0]
+	if id.begins_with("Car_"):
+		var lacquer := part.mesh.surface_get_material(0) as StandardMaterial3D
+		lacquer.clearcoat_enabled = true
+		lacquer.clearcoat = 0.82
+		lacquer.clearcoat_roughness = 0.19
+		lacquer.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	parent.add_child(part)
 	return part
 
@@ -73,14 +81,14 @@ static func wheel(offroad: bool) -> Node3D:
 	var tyre := SurfaceTool.new()
 	tyre.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for row in rings.size():
-		for i in 25:
-			var angle := TAU*i/24
+		for i in 49:
+			var angle := TAU*i/48
 			var r: float = rings[row][0]
 			if offroad and r==0.09 and i%2==0: r-=0.007
 			tyre.add_vertex(Vector3(r*cos(angle),rings[row][1],r*sin(angle)))
-			if i==24 or row==5: continue
-			var a := row*25+i
-			for index in [a,a+1,a+25,a+1,a+26,a+25]: tyre.add_index(index)
+			if i==48 or row==5: continue
+			var a := row*49+i
+			for index in [a,a+1,a+49,a+1,a+50,a+49]: tyre.add_index(index)
 	tyre.generate_normals()
 	var rubber := MeshInstance3D.new()
 	rubber.mesh = tyre.commit()
