@@ -52,7 +52,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           let gate=portal.position, let config=arView.session.configuration,
           let map=portal.atlas.export(at:gate,points:RallyWorldPortal.score) else { return false }
     portal.interrupt()
-    guard portal.digital.open(in:root,map:map,onReturn:{ [weak self] in
+    guard portal.digital.open(in:root,map:map,vehicle:car.profile,progress:missionProgress,
+      inventory:world.inventory,buy:{ [weak self] item in
+      self?.world.inventory.purchase(item) ?? false
+    },credit:{ [weak self] id, amount in
+      self?.world.inventory.awardMission(id:id,amount:amount) ?? false
+    },onReturn:{ [weak self] in
       guard let self else { return }
       self.previousTime=0
       self.returningAfter=self.arView.session.currentFrame?.timestamp ?? 0

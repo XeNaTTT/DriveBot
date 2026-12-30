@@ -2036,6 +2036,19 @@ final class RallyRaceHUDTests: XCTestCase {
 }
 
 extension RunnerTests {
+  @MainActor func testDigitalPayloadIncludesGarageAndMissionCatalog() throws {
+    var inventory = RallyInventory.starter()
+    XCTAssertTrue(inventory.pick(.siren))
+    let source = try XCTUnwrap(RallyDigitalView.payload(map: #"{"preset":"living-room","points":10}"#,
+      vehicle:"offroad", progress:RallyMissionProgressStore(), inventory:inventory))
+    let payload = try JSONSerialization.jsonObject(with: Data(source.utf8)) as? [String: Any]
+    XCTAssertEqual(payload?["vehicle"] as? String, "offroad")
+    XCTAssertEqual(payload?["gear"] as? [Int], [2])
+    XCTAssertEqual(payload?["points"] as? Int, 10)
+    let catalog = try XCTUnwrap(payload?["catalog"] as? [[String:Any]])
+    XCTAssertEqual(catalog.compactMap { $0["id"] as? String }, RallyMissionCatalog.all.map(\.id))
+  }
+
   @MainActor func testBuiltInLivingRoomUsesCurrentPointsWithoutASavedMap() throws {
     let source = try RallyWorldMenu.map(for: "living-room", points: 150)
     let payload = try JSONSerialization.jsonObject(with: Data(source.utf8)) as? [String: Any]

@@ -22,6 +22,9 @@ func run() -> void:
 	game.held[0] = "GAS"
 	for i in 110: await physics_frame
 	ok = ok and game.car.position.z > Room.SPAWN.z+5
+	# Isolate the sofa collision from moving traffic crossing the same lane.
+	for vehicle in game.driver.traffic.vehicles:
+		if vehicle.has_meta("next"): vehicle.collision_layer = 0
 	# Line up with the table. The van should pass underneath and stop at the sofa.
 	game.reset_player()
 	game.car.position = Vector3(-0.25*Room.SCALE,1.4,-0.6*Room.SCALE)
@@ -31,7 +34,7 @@ func run() -> void:
 	for i in 280:
 		await physics_frame
 		farthest = maxf(farthest, game.car.position.z/Room.SCALE)
-	ok = ok and farthest > 1.0 and farthest < 1.52
+	ok = ok and farthest > 1.35 and farthest < 1.52
 	ok = ok and not game.scan.returning and "WOHNZIMMER" in game.speed.text
 	game.reset_player()
 	ok = ok and game.car.position == Room.SPAWN

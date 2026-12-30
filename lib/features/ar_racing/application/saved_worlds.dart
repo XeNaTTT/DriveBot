@@ -14,9 +14,13 @@ abstract final class SavedWorlds {
     }
   }
 
-  static Future<bool> open(String id) async {
+  static Future<bool> open(String id, String? vehicle) async {
     try {
-      return await _channel.invokeMethod<bool>('open', id) ?? false;
+      return await _channel.invokeMethod<bool>(
+            'open',
+            vehicle == null ? id : {'id': id, 'vehicle': vehicle},
+          ) ??
+          false;
     } on PlatformException {
       return false;
     } on MissingPluginException {

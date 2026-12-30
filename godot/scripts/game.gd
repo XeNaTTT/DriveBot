@@ -21,10 +21,22 @@ var average := 0.016
 var flip_time := 0.0
 
 var scan := preload("res://scripts/scan_world.gd").new()
+var jobs
+var driver
 var display_points := 0
 var award_time := 0.0
 
+var effects := AudioStreamPlayer.new()
+var was_boosting := false
+
+func fx(id: String) -> void:
+	if DisplayServer.get_name()=="headless": return
+	effects.stream = load("res://data/ar/"+id+".wav")
+	effects.play()
+
 func _ready() -> void:
+	add_child(effects)
+	effects.volume_db = -9
 	add_child(hud)
 	if not session.initialize():
 		var retry := button(session.error,Vector2(120,180),Vector2(730,60))
@@ -41,6 +53,7 @@ func _ready() -> void:
 		push_error(session.error)
 		return
 	car = Camper.new()
+	if scan.active(): car.profile = scan.profile
 	add_child(car)
 	if car.wheels.size()!=4:
 		push_error("Camper requires four wheels")
@@ -60,6 +73,13 @@ func _ready() -> void:
 	camera.near = 0.22 if scan.living_room else 0.08
 	snap_camera()
 	controls()
+	if scan.active():
+		jobs = preload("res://scripts/rally_jobs.gd").new()
+		add_child(jobs)
+		jobs.setup(self)
+		driver = preload("res://scripts/rally_driver.gd").new()
+		add_child(driver)
+		driver.setup(self)
 	get_viewport().size_changed.connect(relayout)
 	session.start()
 	if scan.active(): scan.send("ready")
@@ -137,33 +157,50 @@ func controls() -> void:
 
 func _input(e:InputEvent) -> void:
 	if not session.running or get_tree().paused: return
+	if jobs and jobs.menu.visible: return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_R: reset_player()
 	if e is InputEventScreenTouch or e is InputEventScreenDrag:
 		held.erase(e.index)
 		if e is InputEventScreenTouch and not e.pressed: return
 		for k in buttons:
-			if buttons[k].get_global_rect().has_point(e.position):
+			if buttons[k].visible and buttons[k].get_global_rect().has_point(e.position):
 				held[e.index] = k
 				break
 
 func reset_player() -> void:
 	held.clear()
+	if driver and driver.walking: driver.enter()
+	if jobs and car.damage>0:
+		car.damage = 0
+		car.refresh_body()
 	car.reset_car()
 	snap_camera()
 
 func _physics_process(dt:float) -> void:
 	if not session.running: return
+	if jobs and jobs.menu.visible: return
 	var fingers := held.values()
 	var turn := float(Input.is_physical_key_pressed(KEY_A) or "<" in fingers)-float(Input.is_physical_key_pressed(KEY_D) or ">" in fingers)
 	if turn==0 and OS.has_feature("ios"):
 		var tilt := Input.get_gravity().x/4.5
 		if absf(tilt)>0.06: turn = tilt*sensitivity*(-1 if inverted else 1)
 	var boost := Input.is_physical_key_pressed(KEY_SHIFT) or "NOS" in fingers
+	if driver:
+		driver.cooldown -= dt
+		if driver.walking:
+			driver.walk(dt,turn,Input.is_physical_key_pressed(KEY_W) or "GAS" in fingers,Input.is_physical_key_pressed(KEY_S) or "BREMSE" in fingers,boost)
+			jobs.tick(dt,false)
+			return
+		driver.drive(dt)
 	var old_tier := car.tier
 	car.drive(dt,clampf(turn,-1,1),Input.is_physical_key_pressed(KEY_W) or "GAS" in fingers or boost,
 		Input.is_physical_key_pressed(KEY_S) or "BREMSE" in fingers,
 		Input.is_physical_key_pressed(KEY_SPACE) or "DRIFT" in fingers,boost)
 	if scan.active():
+		if car.boosting and not was_boosting: fx("boost")
+		was_boosting = car.boosting
+		if car.tier>old_tier: fx("trick")
+		jobs.tick(dt,car.tier>old_tier)
 		if not scan.supported(car.position):
 			scan.armed=false
 			reset_player()
@@ -198,8 +235,16 @@ func _process(dt:float) -> void:
 			award_time=1.6
 		display_points=mini(scan.points,display_points+25)
 		award_time-=0.12
+		if OS.has_feature("web"):
+			var cash = JavaScriptBridge.get_interface("window").rallyCash
+			if cash is float: scan.cash = int(cash)
+			var purchase = JavaScriptBridge.get_interface("window").rallyPurchase
+			if purchase is float and int(purchase)>=0:
+				driver.equip(int(purchase))
+				JavaScriptBridge.get_interface("window").rallyPurchase = -1
+		if driver.walking: speed.text = "ZU FUSS · Ausdauer %d%%" % int(driver.endurance*100)
 		var hint := "WOHNZIMMER" if scan.living_room else "AR  /  CYAN PORTAL"
-		speed.text+="\n%d PTS   %s" % [display_points,"+150" if award_time>0 else hint]
+		speed.text+="\n%d PTS · $%d · %s" % [display_points,scan.cash,hint]
 	speed.modulate = [Color.WHITE,Color("65dfff"),Color("ffb64a"),Color("ef81ff")][maxi(car.tier,car.level())]
 	for k in buttons: buttons[k].modulate = Color("ff60af") if k in held.values() else Color.WHITE
 	if stats.visible: stats.text = session.diagnostics(average)
@@ -213,7 +258,7 @@ func _notification(what:int) -> void:
 		session.save(car.export_vehicle_state())
 	elif what in [NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN]:
 		RenderingServer.render_loop_enabled = true
-		get_tree().paused = false
+		get_tree().paused = jobs!=null and (jobs.menu.visible or driver.weapon_wheel.visible)
 
 func _exit_tree() -> void:
 	if session.running and is_instance_valid(car): session.save(car.export_vehicle_state())

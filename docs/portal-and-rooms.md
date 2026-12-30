@@ -8,7 +8,7 @@ Der gemeinsame Zähler verwendet den lokalen Gesamtwert der Rekorde. Stunts, Ver
 
 RallyRoomAtlas verfolgt zusammenhängende bestätigte 8-cm-Zellen, gesperrte Flächen und Engstellen entlang des Kamerawegs. Eine offene Tür ist eine geometrische Schätzung. Bei fehlender Verbindung geht das Taxi in die zeitfreie Erkundung zurück. Der Pfeil führt zum nächsten Wegstück. Geschlossene Türen, die der Scan noch nicht erfasst hat, können nicht zuverlässig erkannt werden.
 
-Die Karte speichert höchstens 8192 Bodenzellen und 256 Durchgänge sowie Abholung und Ziel lokal. Frühere Koordinaten werden nie als aktuelle AR-Ziele verwendet. Wenn Platz ist, wird der vorherige Scan in Godot als eigener angrenzender Bereich angeschlossen. Die digitale Welt interpretiert die Grundrisse als Straßen mit 12 m pro Zelle. Höhen und Möblierung werden nicht rekonstruiert. Ein vollständiger Neustart setzt keine laufende Fahrt fort. Die Godot-Welt nutzt einen eigenen Camper und Touch-Eingaben. Das AR-Inventar bleibt in der pausierten Sitzung.
+Die Karte speichert höchstens 8192 Bodenzellen und 256 Durchgänge sowie Abholung und Ziel lokal. Frühere Koordinaten werden nie als aktuelle AR-Ziele verwendet. Wenn Platz ist, wird der vorherige Scan in Godot als eigener angrenzender Bereich angeschlossen. Die digitale Welt interpretiert die Grundrisse als Straßen mit 12 m pro Zelle. Höhen und Möblierung werden nicht rekonstruiert. Ein vollständiger Neustart setzt keine laufende Fahrt fort. Beim Portalstart übernimmt Godot das aktuelle Fahrzeugprofil, beim Start über das Profil die Auswahl in der Garage. Die Steuerung läuft über Touch.
 
 ## Mitgeliefertes Wohnzimmer
 
@@ -18,7 +18,24 @@ Im iOS-Profilmenü der Garage öffnet „Wohnzimmer“ ohne Anmeldung, AR-Scan o
 
 Nach der ersten Godot-Meldung `ready` speichert iOS die betretene Karte lokal in Application Support/RallyWorlds-v1. Gleiche Zellmengen teilen sich einen Eintrag. Die ursprüngliche Reihenfolge bleibt für die Gebäude erhalten. Die Welten sind wie die Rekorde gerätebezogen und auch für Gäste verfügbar. Im Profilmenü der Garage startet „Godot-Welt 1“ direkt am Portal mit aktuellem Punktestand. Rückportal und „‹ Menü“ führen zur Garage.
 
+## Fahrzeuge, Aufträge und Fortschritt
+
+Im Stand führt „Aussteigen“ in den Fußmodus. Über „Ausrüstung“ wählt man ein eingesammeltes Werkzeug. Nahe einem Fahrzeug wird „Übernehmen“ angeboten. Bei einem Laden erscheint der Artikel mit Preis. Die fünf Läden bieten NOS, Motorrad, Sirene, Flügel und Raketen an. Beim Start über die Garage gilt das Inventar für die aktuelle Fahrt. Beim Portalstart bucht die App Käufe im Inventar der laufenden AR-Sitzung. Geld, Punkte und Auftragsfortschritt bleiben lokal gespeichert.
+
+„JOBS“ öffnet die zehn Auftragsarten. Das iOS-Spiel übergibt die 30 Vorlagen aus RallyMissionCatalog mit Titel, Stufe, Prämie und Fahndungssternen. Die nächste Auswahl zeigt Varianten und gesperrte Stufen. Rampenaufgaben und Rennen mit vier Gegnern stehen im Wohnzimmer zur Verfügung. Beim Abschluss prüft iOS die Auftrags-ID und die Stufe und zahlt über RallyMissionRewards aus. Freie Fahrt kann nach 90–180 Sekunden eines von sechs zeitlich begrenzten Ereignissen auslösen.
+
+Godot nutzt eigene Fahrphysik, Wegpunkte, Verkehrs- und Verfolgungslogik. Insbesondere findet die Taxifahrt zwischen digitalen Zielpunkten statt. ARKit-Erkundung, die vollständige native Gegnerstrategie, alle Gebäudebesuche und die Jolt-Schadenssimulation sind nicht identisch abgebildet. Der Sprungrekord gilt in der digitalen Sitzung.
+
+## Modellimport und Tests
+
+Die Binärdateien in `godot/data/ar` werden mit `python3 tools/export_ar.py` aus den USDZ-Dateien unter `ios/Runner/RallyAssets` erzeugt. Dafür werden usd-core und numpy benötigt. Die erzeugten Dateien gehören ins Repository. Der iOS-Build verwendet sie offline. Die Positionsdaten und Normalen bleiben erhalten, die Dreiecksreihenfolge und UV-Achse werden an Godot angepasst. Zusammengefallene Texturkoordinaten der Fahrzeugenden werden innerhalb derselben Lackfläche neu projiziert. Räder, Motorrad und Polizeifahrzeuge folgen den prozeduralen Vorlagen aus Swift. Godot baut sie mit eigenen Meshes auf.
+
+Der Build führt zusätzlich `tests/gameplay.gd` aus. Dieser Test prüft Modelle, die zehn Auftragsabläufe mit simulierten Positionen, Abbruch, Zeitlimit, Ausrüstung, Hubschrauber, Fahrzeugwechsel und Trümmer. Die native WebKit-Kommunikation muss separat auf iOS geprüft werden.
+
 ## Abnahme auf dem iPhone
+
+- Je ein Fahrzeug über Garage und Portal starten, aussteigen, einen Shop nutzen und ein anderes Auto übernehmen. Nach der Rückkehr Geld und Ausrüstung kontrollieren.
+- Eine Lieferung abschließen, den App-Start wiederholen und die einmalige Auszahlung und Auftraggeberstufe prüfen. Ein Rennen und einen Auftrag abbrechen und die unveränderte Prämie kontrollieren.
 
 - Bei einer frischen Installation das Wohnzimmer über das Profil öffnen, fahren, zurückkehren und erneut öffnen. Die erste eigene Welt muss weiterhin „Godot-Welt 1“ heißen.
 - Vor dem ersten AR-Portaleintritt und nach abgebrochenem Laden darf kein neuer Scan-Eintrag erscheinen. Zwei verschiedene Welten betreten, App neu starten, beide über das Profil ohne AR öffnen und jeweils zur Garage zurückkehren.

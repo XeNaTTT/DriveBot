@@ -21,11 +21,11 @@ void main() {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     const channel = MethodChannel('drivebot/worlds');
     final messenger = tester.binding.defaultBinaryMessenger;
-    String? opened;
+    Object? opened;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'list') return <String>[];
       expect(call.method, 'open');
-      opened = call.arguments as String;
+      opened = call.arguments;
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -37,7 +37,9 @@ void main() {
     await controller.continueAsGuest();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: AccountEntryButton(controller: controller)),
+        home: Scaffold(
+          body: AccountEntryButton(controller: controller, vehicle: 'offroad'),
+        ),
       ),
     );
     await tester.tap(find.byKey(const Key('account-entry-button')));
@@ -45,7 +47,7 @@ void main() {
     expect(find.textContaining('Godot-Welt'), findsNothing);
     await tester.tap(find.text('Wohnzimmer'));
     await tester.pumpAndSettle();
-    expect(opened, 'living-room');
+    expect(opened, {'id': 'living-room', 'vehicle': 'offroad'});
   });
 
   testWidgets('profile opens the chosen saved world directly', (tester) async {

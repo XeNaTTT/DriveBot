@@ -14,6 +14,7 @@ class ArRacingScreen extends StatefulWidget {
   const ArRacingScreen({
     this.motionService = const MockMotionSteeringService(),
     this.accountEntryPoint,
+    this.accountBuilder,
     this.backgroundBuilder,
     this.onMissionReward,
     super.key,
@@ -21,6 +22,7 @@ class ArRacingScreen extends StatefulWidget {
 
   final MotionSteeringService motionService;
   final Widget? accountEntryPoint;
+  final Widget Function(String vehicle)? accountBuilder;
   final ArRaceBackgroundBuilder? backgroundBuilder;
   final ArMissionRewardCallback? onMissionReward;
 
@@ -70,7 +72,9 @@ class _ArRacingScreenState extends State<ArRacingScreen> {
               selected: _selected,
               onSelect: (value) => setState(() => _selected = value),
               onStart: _startRace,
-              accountEntryPoint: widget.accountEntryPoint,
+              accountEntryPoint:
+                  widget.accountBuilder?.call(caravanModels[_selected].id) ??
+                  widget.accountEntryPoint,
             ),
     ),
   );
