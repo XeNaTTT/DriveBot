@@ -78,6 +78,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       guard let self else { return }
       if self.story.finale { self.story.retry() }
       else if chapterCrossing { self.portal.clear(self.coordinator) }
+      self.calibrateSteering()
       self.previousTime=0
       self.returningAfter=self.arView.session.currentFrame?.timestamp ?? 0
       self.arView.isHidden=false
@@ -1264,7 +1265,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard motion.isDeviceMotionAvailable else { return }
     motion.deviceMotionUpdateInterval = 1.0 / 60.0
     motion.startDeviceMotionUpdates(to: .main) { [weak self] sample, _ in
-      guard let self, let sample, self.phase == .ready, self.settingsPanel.isHidden, self.mode == .driving else { return }
+      guard let self, let sample else { return }
+      if self.portal.digital.active { self.portal.digital.steer(sample.gravity); return }
+      guard self.phase == .ready, self.settingsPanel.isHidden, self.mode == .driving else { return }
       let rawTilt = self.landscapeTilt(gravity: sample.gravity)
       if self.neutralTilt == nil { self.neutralTilt = rawTilt }
       let target = SteeringInput.normalizedTilt(rawTilt - (self.neutralTilt ?? rawTilt))
@@ -1360,11 +1363,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
   private func calibrateSteering() { neutralTilt = nil }
   private func landscapeTilt(gravity: CMAcceleration) -> Double {
-    switch root.window?.windowScene?.interfaceOrientation {
-    case .landscapeLeft: return -gravity.y
-    case .landscapeRight: return gravity.y
-    default: return gravity.x
-    }
+    SteeringInput.landscape(gravity,orientation:root.window?.windowScene?.interfaceOrientation)
   }
   @objc private func sprintDown() { sprintHeld = mode == .onFoot && settingsPanel.isHidden }
   @objc private func sprintUp() { sprintHeld = false }
@@ -3311,6 +3310,14 @@ struct RacingPedals {
 }
 
 enum SteeringInput {
+  static func landscape(_ gravity:CMAcceleration, orientation:UIInterfaceOrientation?) -> Double {
+    switch orientation {
+    case .landscapeLeft: return -gravity.y
+    case .landscapeRight: return gravity.y
+    default: return gravity.x
+    }
+  }
+
   static let deadZone = sin(3.0 * .pi / 180.0)
 
   static func angle(_ input: Float, sensitivity: Float, inverted: Bool) -> Float {

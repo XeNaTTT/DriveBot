@@ -99,6 +99,10 @@ func setup(scene) -> void:
 		label.position.y = 1.4
 		pickup.add_child(label)
 
+func _supported(p: Vector3) -> bool:
+	if game.scan.active(): return game.scan.supported(p)
+	return absf(p.x)<43 and absf(p.z)<57 and p.y > -1
+
 func switch_mode() -> void:
 	if game.jobs.menu.visible: return
 	if walking:
@@ -113,7 +117,7 @@ func switch_mode() -> void:
 	for side in [-1,1]:
 		var p: Vector3 = car.position+side*car.basis.x*2.9
 		p.y = 0.25
-		if not game.scan.supported(p): continue
+		if not _supported(p): continue
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = SphereShape3D.new()
 		query.shape.radius = 1.05
@@ -130,10 +134,13 @@ func switch_mode() -> void:
 		gear.show()
 		attack.show()
 		action.text = "Einsteigen"
-		game.buttons["GAS"].text = "GEHEN"
+		game.pad.walking = true
+		game.buttons["GAS"].hide()
+		game.buttons["BREMSE"].hide()
+		game.buttons["NOS"].size.x = 118
 		game.buttons["NOS"].text = "RENNEN"
 		game.buttons["DRIFT"].hide()
-		game.held.clear()
+		game.release_input()
 		return
 	game.jobs.notify("Kein Platz zum Aussteigen")
 
@@ -147,10 +154,14 @@ func enter() -> void:
 	gear.hide()
 	attack.hide()
 	action.text = "Aussteigen"
-	game.buttons["GAS"].text = "GAS"
+	game.pad.walking = false
+	game.pad.calibrate()
+	game.buttons["GAS"].show()
+	game.buttons["BREMSE"].show()
 	game.buttons["NOS"].text = "NOS"
+	game.buttons["NOS"].size.x = 60
 	game.buttons["DRIFT"].show()
-	game.held.clear()
+	game.release_input()
 	game.snap_camera()
 
 func walk(dt: float, turn: float, forward: bool, back: bool, run: bool) -> void:
@@ -161,7 +172,7 @@ func walk(dt: float, turn: float, forward: bool, back: bool, run: bool) -> void:
 	walker.velocity = walker.basis.z.normalized()*speed+Vector3.DOWN*4
 	var last := walker.position
 	walker.move_and_slide()
-	if not game.scan.supported(walker.position): walker.position = last
+	if not _supported(walker.position): walker.position = last
 	if pickup and walker.position.distance_to(pickup.position)<3.0:
 		weapons.append("Gewehr")
 		game.jobs.notify("Gewehr eingesammelt")
@@ -245,12 +256,13 @@ func drive(dt: float) -> void:
 
 func show_gear() -> void:
 	if game.jobs.menu.visible or not walking: return
-	game.held.clear()
+	game.release_input()
 	for child in weapon_wheel.get_children(): child.queue_free()
 	var center := get_viewport().get_visible_rect().size/2
 	for i in weapons.size()+1:
 		var b := Button.new()
 		b.text = weapons[i] if i<weapons.size() else "Zurück"
+		game.pad.decorate(b)
 		b.size = Vector2(124,58)
 		b.position = center-b.size/2
 		if i<weapons.size(): b.position += Vector2.UP.rotated(TAU*i/weapons.size())*132

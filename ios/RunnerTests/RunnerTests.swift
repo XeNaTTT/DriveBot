@@ -1,4 +1,5 @@
 import ARKit
+import CoreMotion
 import Flutter
 import DriveBotJolt
 import RealityKit
@@ -1298,6 +1299,9 @@ class RunnerTests: XCTestCase {
   }
 
   func testSteeringMappingDeadZoneAndBothLandscapeSigns() {
+    let gravity = CMAcceleration(x:0.1,y:0.35,z:-0.8)
+    XCTAssertEqual(SteeringInput.landscape(gravity,orientation:.landscapeLeft),-0.35)
+    XCTAssertEqual(SteeringInput.landscape(gravity,orientation:.landscapeRight),0.35)
     XCTAssertEqual(SteeringInput.normalizedTilt(0), 0)
     XCTAssertEqual(SteeringInput.normalizedTilt(SteeringInput.deadZone * 0.5), 0)
     XCTAssertLessThan(SteeringInput.normalizedTilt(-0.3), 0)

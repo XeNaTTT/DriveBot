@@ -1,9 +1,46 @@
 import CryptoKit
+import CoreMotion
 import Flutter
 import UIKit
 import WebKit
 
 @MainActor final class RallyDigitalView: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+  // Portal runs reuse the AR motion stream. Only garage launches need a sensor owner.
+  private var garageMotion: CMMotionManager?
+  private var neutral: Double?
+  private var orientation: UIInterfaceOrientation = .unknown
+  private var sending = false
+  private var sequence = 0
+
+  func steer(_ gravity: CMAcceleration) {
+    guard let web = browser, pendingMap == nil, !sending,
+          let scene = web.window?.windowScene, scene.activationState == .foregroundActive else { return }
+    if orientation != scene.interfaceOrientation {
+      orientation = scene.interfaceOrientation
+      neutral = nil
+    }
+    let raw = SteeringInput.landscape(gravity, orientation:orientation)
+    guard raw.isFinite else { return }
+    if neutral == nil { neutral = raw }
+    let value = SteeringInput.normalizedTilt(raw - (neutral ?? raw))
+    sequence += 1
+    sending = true
+    web.evaluateJavaScript("window.rallyTilt=\(value);window.rallyMotionFrame=\(sequence)") { [weak self,weak web] _,_ in
+      guard let self, let web, self.browser === web else { return }
+      self.sending = false
+    }
+  }
+
+  private func startGarageMotion() {
+    let source = CMMotionManager()
+    guard source.isDeviceMotionAvailable else { return }
+    garageMotion = source
+    source.deviceMotionUpdateInterval = 1.0/60
+    source.startDeviceMotionUpdates(to:.main) { [weak self] sample,_ in
+      if let sample { self?.steer(sample.gravity) }
+    }
+  }
+
   private weak var browser:WKWebView?
   private var finish:(()->Void)?
   private var crossing=RallyStoryCrossing()
@@ -55,8 +92,9 @@ import WebKit
     let exit=UIButton(type:.system)
     exit.setTitle(replay ? "‹ Menü" : "‹ AR",for:.normal)
     exit.tintColor = .white
-    exit.backgroundColor=UIColor.black.withAlphaComponent(0.65)
-    exit.layer.cornerRadius=14
+    exit.titleLabel?.font = ComicControls.lettering(14)
+    exit.backgroundColor = ComicControls.ink.withAlphaComponent(0.94)
+    ComicControls.outline(exit, radius:16, edge:.white)
     exit.translatesAutoresizingMaskIntoConstraints=false
     web.addSubview(exit)
     NSLayoutConstraint.activate([exit.trailingAnchor.constraint(equalTo:web.safeAreaLayoutGuide.trailingAnchor,constant:-8),
@@ -149,12 +187,13 @@ import WebKit
       return
     }
     switch event {
+    case "calibrate": neutral = nil
     case "ready":
       timeout?.cancel(); timeout=nil
       crossing.ready()
       guard let map = pendingMap else { return }
       pendingMap = nil
-      guard saving else { return }
+      guard saving else { startGarageMotion(); return }
       do { try RallyWorldStore.local().save(map) } catch {
         let notice = UILabel()
         notice.text = " Welt konnte nicht gespeichert werden "
@@ -183,6 +222,8 @@ import WebKit
   @objc func close() {
     guard let web=browser else { return }
     timeout?.cancel(); timeout=nil; crossing.close()
+    garageMotion?.stopDeviceMotionUpdates()
+    garageMotion=nil; sending=false; neutral=nil
     browser=nil
     credit=nil
     progress=nil

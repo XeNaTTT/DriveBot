@@ -11,6 +11,7 @@ var hud := CanvasLayer.new()
 var speed := Label.new()
 var stats := Label.new()
 var held := {}
+var pad := preload("res://scripts/rally_controls.gd").new()
 var buttons := {}
 var inverted := true
 var sensitivity := 1.0
@@ -74,13 +75,13 @@ func _ready() -> void:
 	camera.near = 0.22 if scan.living_room else 0.08
 	snap_camera()
 	controls()
-	if scan.active():
-		jobs = preload("res://scripts/rally_jobs.gd").new()
-		add_child(jobs)
-		jobs.setup(self)
-		driver = preload("res://scripts/rally_driver.gd").new()
-		add_child(driver)
-		driver.setup(self)
+	jobs = preload("res://scripts/rally_jobs.gd").new()
+	add_child(jobs)
+	jobs.setup(self)
+	driver = preload("res://scripts/rally_driver.gd").new()
+	add_child(driver)
+	driver.setup(self)
+	relayout()
 	get_viewport().size_changed.connect(relayout)
 	session.start()
 	if scan.arrival_speed>0:
@@ -97,10 +98,15 @@ func _ready() -> void:
 
 func relayout() -> void:
 	var size := get_viewport().get_visible_rect().size
-	for title in buttons:
-		var b:Button=buttons[title]
-		b.position.y=size.y-94-(82 if title in ["NOS","DRIFT"] else 0)
-		if title in ["BREMSE","GAS","NOS"]: b.position.x=size.x-(266 if title=="BREMSE" else 158)
+	pad.position = Vector2(56,size.y-105)
+	var base := size.y-94
+	buttons["DRIFT"].position = Vector2(56,base-100)
+	buttons["BREMSE"].position = Vector2(size.x-276,base)
+	buttons["NOS"].position = Vector2(size.x-164,base)
+	buttons["GAS"].position = Vector2(size.x-106,base)
+	if driver:
+		driver.attack.position.y = base-96
+		driver.attack.position.x = size.x-182
 	speed.size.x=size.x-320
 	stats.size.x=size.x
 
@@ -116,35 +122,28 @@ func button(title:String, p:Vector2, size:Vector2) -> Button:
 	b.position = p
 	b.size = size
 	b.focus_mode = Control.FOCUS_NONE
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("241834ed")
-	style.set_corner_radius_all(13)
-	style.set_border_width_all(2)
-	style.border_color = Color("ffb746") if title in ["GAS","DRIFT","NOS"] else Color("58ead5")
-	style.shadow_color = Color("ae3251")
-	style.shadow_offset = Vector2(0,3)
-	b.add_theme_color_override("font_color",Color("fff0ce"))
-	style.shadow_size = 3
-	b.add_theme_stylebox_override("normal",style)
-	b.add_theme_font_size_override("font_size",18)
+	pad.decorate(b)
 	hud.add_child(b)
 	return b
 
 func controls() -> void:
 	var prefs := ConfigFile.new()
 	if prefs.load("user://controls.cfg")==OK:
+		inverted = bool(prefs.get_value("steering","inverted",true))
 		sensitivity = clampf(float(prefs.get_value("steering","gain",1.0)),0.5,2.0)
 	var size := get_viewport().get_visible_rect().size
-	var y := size.y-94
-	for item in [["DRIFT",56,y-82],["<",56,y],[">",164,y],["BREMSE",size.x-266,y],["GAS",size.x-158,y],["NOS",size.x-158,y-82]]:
-		var b := button(item[0],Vector2(item[1],item[2]),Vector2(102,72))
+	hud.add_child(pad)
+	for item in [["DRIFT",120],["BREMSE",102],["GAS",60],["NOS",60]]:
+		var b := button(item[0],Vector2.ZERO,Vector2(item[1],72))
 		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		buttons[item[0]] = b
 	var reset := button("RESET",Vector2(56,16),Vector2(90,44))
 	reset.pressed.connect(reset_player)
-	var inv := button("INV ON",Vector2(154,16),Vector2(86,44))
+	var inv := button("INV ON" if inverted else "INV –",Vector2(154,16),Vector2(86,44))
 	inv.pressed.connect(func():
 		inverted = not inverted
+		prefs.set_value("steering","inverted",inverted)
+		prefs.save("user://controls.cfg")
 		inv.text = "INV ON" if inverted else "INV –")
 	var sense := button("%.1f×" % sensitivity,Vector2(248,16),Vector2(70,44))
 	sense.pressed.connect(func():
@@ -172,17 +171,25 @@ func controls() -> void:
 func _input(e:InputEvent) -> void:
 	if not session.running or get_tree().paused: return
 	if jobs and jobs.menu.visible: return
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_R: reset_player()
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_R: reset_player()
+		if e.keycode==KEY_E: driver.switch_mode()
 	if e is InputEventScreenTouch or e is InputEventScreenDrag:
 		held.erase(e.index)
+		if pad.touch(e): return
 		if e is InputEventScreenTouch and not e.pressed: return
 		for k in buttons:
 			if buttons[k].visible and buttons[k].get_global_rect().has_point(e.position):
 				held[e.index] = k
 				break
 
-func reset_player() -> void:
+func release_input() -> void:
 	held.clear()
+	pad.release()
+
+func reset_player() -> void:
+	release_input()
+	pad.calibrate()
 	if driver and driver.walking: driver.enter()
 	if jobs and car.damage>0:
 		car.damage = 0
@@ -194,15 +201,14 @@ func _physics_process(dt:float) -> void:
 	if not session.running: return
 	if jobs and jobs.menu.visible: return
 	var fingers := held.values()
-	var turn := float(Input.is_physical_key_pressed(KEY_A) or "<" in fingers)-float(Input.is_physical_key_pressed(KEY_D) or ">" in fingers)
-	if turn==0 and OS.has_feature("ios"):
-		var tilt := Input.get_gravity().x/4.5
-		if absf(tilt)>0.06: turn = tilt*sensitivity*(-1 if inverted else 1)
+	var turn := float(Input.is_physical_key_pressed(KEY_A))-float(Input.is_physical_key_pressed(KEY_D))
+	var tilt := pad.steering(dt,sensitivity,inverted)
+	if turn==0: turn = tilt
 	var boost := Input.is_physical_key_pressed(KEY_SHIFT) or "NOS" in fingers
 	if driver:
 		driver.cooldown -= dt
 		if driver.walking:
-			driver.walk(dt,turn,Input.is_physical_key_pressed(KEY_W) or "GAS" in fingers,Input.is_physical_key_pressed(KEY_S) or "BREMSE" in fingers,boost)
+			driver.walk(dt,turn,Input.is_physical_key_pressed(KEY_W) or pad.stick.y < -0.18,Input.is_physical_key_pressed(KEY_S) or pad.stick.y > 0.18,boost)
 			jobs.tick(dt,false)
 			return
 		driver.drive(dt)
@@ -210,11 +216,12 @@ func _physics_process(dt:float) -> void:
 	car.drive(dt,clampf(turn,-1,1),Input.is_physical_key_pressed(KEY_W) or "GAS" in fingers or boost,
 		Input.is_physical_key_pressed(KEY_S) or "BREMSE" in fingers,
 		Input.is_physical_key_pressed(KEY_SPACE) or "DRIFT" in fingers,boost)
+	jobs.tick(dt,car.tier>old_tier)
 	if scan.active():
 		if car.boosting and not was_boosting: fx("boost")
 		was_boosting = car.boosting
 		if car.tier>old_tier: fx("trick")
-		jobs.tick(dt,car.tier>old_tier)
+
 		if not scan.supported(car.position):
 			scan.armed=false
 			reset_player()
@@ -242,6 +249,7 @@ func _process(dt:float) -> void:
 	if elapsed<0.12: return
 	elapsed = 0
 	speed.text = "%d km/h   NOS %d%%   %s %d" % [car.linear_velocity.length()*3.6,car.nos*100,"TURBO" if car.tier else "DRIFT",maxi(car.tier,car.level())]
+	if driver.walking: speed.text = "ZU FUSS · Ausdauer %d%%" % int(driver.endurance*100)
 	if scan.active():
 		var score = JavaScriptBridge.get_interface("window").rallyScore if OS.has_feature("web") else null
 		if score is float and int(score)>scan.points:
@@ -256,7 +264,6 @@ func _process(dt:float) -> void:
 			if purchase is float and int(purchase)>=0:
 				driver.equip(int(purchase))
 				JavaScriptBridge.get_interface("window").rallyPurchase = -1
-		if driver.walking: speed.text = "ZU FUSS · Ausdauer %d%%" % int(driver.endurance*100)
 		var hint := "WOHNZIMMER" if scan.living_room else "AR  /  CYAN PORTAL"
 		speed.text+="\n%d PTS · $%d · %s" % [display_points,scan.cash,hint]
 	speed.modulate = [Color.WHITE,Color("65dfff"),Color("ffb64a"),Color("ef81ff")][maxi(car.tier,car.level())]
@@ -266,11 +273,12 @@ func _process(dt:float) -> void:
 func _notification(what:int) -> void:
 	if not session or not session.running: return
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT]:
-		held.clear()
+		release_input()
 		get_tree().paused = true
 		RenderingServer.render_loop_enabled = false
 		session.save(car.export_vehicle_state())
 	elif what in [NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN]:
+		pad.calibrate()
 		RenderingServer.render_loop_enabled = true
 		get_tree().paused = jobs!=null and (jobs.menu.visible or driver.weapon_wheel.visible)
 
