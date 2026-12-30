@@ -349,7 +349,7 @@ final class RallyMissionGenerator {
       markerPosition: marker,
       buildingIndex: markerBuildingIndex,
       estimatedDistance: estimatedLength,
-      timeLimit: timeLimit,
+      timeLimit: definition.kind == .taxiRide ? timeLimit + config.taxiExtraSeconds : timeLimit,
       targetPoints: targets,
       targetBuildingIndex: targetBuilding,
       targetVehicleID: targetVehicleID,

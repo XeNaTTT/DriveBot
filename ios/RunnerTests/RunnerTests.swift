@@ -1705,46 +1705,80 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(state.appliedBrake,0)
   }
 
-  func testRoomSweepNeedsMappedSlowPanBeforeFloor() {
-    var sweep = RallyRoomSweep()
-    var time = 0.0
-    func sample(_ degrees: Float, mapped: Bool = true) -> RallyRoomSweep.Cue {
-      time += 0.12
-      // Cross the ±pi boundary midway through the sweep.
-      let a = (179 + degrees) * Float.pi / 180
-      return sweep.sample(time:time,forward:[sin(a),0,-cos(a)],mapped:mapped)
+  func testScanBarNeedsStableCoverageAndNoPan() {
+    var scan = RallyScanCoverage()
+    XCTAssertEqual(scan.progress(span:0,mask:0),0)
+    for _ in 0..<2 {
+      XCTAssertFalse(scan.sample(center:.zero,mask:0x3f))
+      XCTAssertTrue(scan.progress(span:0.4,mask:0x3f)<1)
     }
-    XCTAssertEqual(sample(0),.left)
-    XCTAssertEqual(sample(-35),.slower)
-    for _ in 0..<10 { XCTAssertEqual(sample(-35,mapped:false),.mapping) }
-    XCTAssertEqual(sweep.sectors,0)
-    XCTAssertEqual(sweep.sample(time:time,forward:[0,-1,0],mapped:true),.raise)
-    for i in 0..<8 {
-      let target = Float(i*10-35)
-      for _ in 0..<4 { _ = sample(target) }
-      sweep.pause()
-      time += 3
-      _ = sample(target)
-      XCTAssertEqual(sweep.sectors,i)
-      for _ in 0..<7 { _ = sample(target) }
-      XCTAssertEqual(sweep.sectors,i+1)
-    }
-    XCTAssertEqual(sweep.mask,UInt8.max)
-    XCTAssertEqual(sample(35),.floor)
+    XCTAssertTrue(scan.sample(center:.zero,mask:0x3f))
+    XCTAssertEqual(scan.progress(span:0.4,mask:0x3f),1)
+    XCTAssertFalse(scan.sample(center:nil,mask:0))
+    XCTAssertEqual(scan.progress(span:0,mask:0),0)
   }
 
-  func testContinuousRoomPanAfterLeftTurn() {
-    for speed: Float in [6,10,14,40] {
-      var sweep = RallyRoomSweep()
-      for tick in 0...160 {
-        let t = Float(tick) / 8
-        let turn = 35/speed
-        let degrees = t <= turn+0.75 ? max(-35,-t*speed) : min(35,-35+(t-turn-0.75)*speed)
-        let a = degrees * Float.pi / 180
-        _ = sweep.sample(time:Double(t),forward:[sin(a),0,-cos(a)],mapped:true)
-      }
-      XCTAssertEqual(sweep.complete,speed < 20)
-    }
+  @MainActor func testStoryStartsInFreeDriveOnlyWhenAnswering() {
+    let booth = RallyPhoneBooth()
+    let story = RallyStoryDirector()
+    XCTAssertFalse(story.active)
+    XCTAssertTrue(booth.answer.isHidden)
+    let root = UIView(frame:CGRect(x:0,y:0,width:900,height:420))
+    booth.show(in:root) { _ in XCTFail("No call away from the booth") }
+    XCTAssertFalse(booth.presenting)
+    booth.answer.isHidden=false
+    booth.show(in:root) { _ in }
+    XCTAssertTrue(booth.presenting)
+    XCTAssertEqual(root.subviews.count,1)
+  }
+
+  @MainActor func testPortalBadgeChangesAtUnlock() {
+    let label = UILabel()
+    RallyWorldPortal.formatScore(label,value:3500,open:false)
+    XCTAssertTrue(label.text?.contains("10.000") == true)
+    XCTAssertTrue(label.attributedText?.attribute(.attachment,at:(label.attributedText?.length ?? 1)-1,
+      effectiveRange:nil) is NSTextAttachment)
+    RallyWorldPortal.formatScore(label,value:9500,open:true)
+    XCTAssertEqual(label.accessibilityLabel,"Portal geöffnet")
+  }
+
+  func testArrestRemovesPurchasesButKeepsFreeGear() {
+    let key="room_rallye.native.cash.v1"
+    let cash=UserDefaults.standard.object(forKey:key)
+    defer { UserDefaults.standard.set(cash,forKey:key) }
+    var bag=RallyInventory()
+    XCTAssertTrue(bag.pick(.sword))
+    XCTAssertTrue(bag.pick(.blaster))
+    for item in RallyItem.allCases where item.price>0 { XCTAssertTrue(bag.purchase(item)) }
+    bag.enterVehicle()
+    bag.boosting=true
+    bag.confiscate()
+    XCTAssertEqual(bag.cash,0)
+    XCTAssertEqual(RallyInventory.starter().cash,0)
+    XCTAssertEqual(bag.weapons,[.sword,.blaster])
+    XCTAssertEqual(bag.collected.count,2)
+    XCTAssertFalse(bag.wings || bag.sirenActive || bag.boosting)
+    XCTAssertEqual(bag.remaining,0)
+    XCTAssertFalse(bag.purchase(.nos))
+  }
+
+  @MainActor func testArrestKeepsStoryAndPermanentUnlock() {
+    let name="arrest."+UUID().uuidString
+    let defaults=UserDefaults(suiteName:name)!
+    defer { defaults.removePersistentDomain(forName:name) }
+    let records=RallyRecords(defaults:defaults)
+    records.advanceStory(.start)
+    records.advanceStory(.signal)
+    records.awardPursuit(130)
+    XCTAssertEqual(records.deductArrestPenalty(),130)
+    XCTAssertEqual(records.best["total"]?.value,0)
+    XCTAssertEqual(records.deductArrestPenalty(),0)
+    records.awardPursuit(10000)
+    XCTAssertEqual(records.deductArrestPenalty(),500)
+    let saved=RallyRecords(defaults:defaults)
+    XCTAssertEqual(saved.best["total"]?.value,9500)
+    XCTAssertEqual(saved.chapter.signals,1)
+    XCTAssertTrue(defaults.bool(forKey:"rally.portal"))
   }
 
   func testRaceUsesShortVerifiedStripWhenDistantGateIsMissing() throws {

@@ -60,11 +60,6 @@ struct RallyStoryCrossing {
 }
 
 @MainActor enum RallyStoryChapter {
-  static var requested = false
-  static func consume() -> Bool {
-    defer { requested = false }
-    return requested && !RallyRecords.shared.chapter.arrived
-  }
   static let art: UIImage? = {
     guard let url = Bundle.main.url(forResource:"Story",withExtension:"png",subdirectory:"RallyAssets") else { return nil }
     return UIImage(contentsOfFile:url.path)
@@ -85,7 +80,7 @@ struct RallyStoryCrossing {
     v.adjustsFontSizeToFitWidth=true; v.minimumScaleFactor=0.58
     return v
   }
-  static func show(in window:UIWindow, completion:@escaping (Bool)->Void) {
+  static func show(in window:UIView, completion:@escaping (Bool)->Void) {
     let p=RallyRecords.shared.chapter
     let panel=UIView(frame:window.bounds)
     panel.autoresizingMask=[.flexibleWidth,.flexibleHeight]
@@ -153,8 +148,6 @@ struct RallyStoryCrossing {
       play.titleLabel?.font = .boldSystemFont(ofSize:16)
       play.heightAnchor.constraint(equalToConstant:40).isActive=true
       play.addAction(UIAction { [weak panel] _ in
-        requested=true
-        RallyRecords.shared.advanceStory(.start)
         panel?.removeFromSuperview(); completion(true)
       },for:.touchUpInside)
       card.addArrangedSubview(play)
@@ -194,7 +187,7 @@ struct RallyStoryCrossing {
     mission.isHidden=false; score.isHidden=false
     mission.text=text
     let total=RallyWorldPortal.score
-    score.text="★ "+String(total.formatted(.number.locale(Locale(identifier:"de_DE"))))+" / 10.000"
+    RallyWorldPortal.formatScore(score,value:total,open:RallyWorldPortal.unlocked,star:true)
     left-=dt
     if left<=0 && !lines.isEmpty {
       let (line,index,duration)=lines.removeFirst()
@@ -260,7 +253,12 @@ struct RallyStoryCrossing {
   private var particles=[Entity]()
   private var pulseUntil=0.0, hintAfter=0.0
   private(set) var guide:Point?
-  private(set) var active=RallyStoryChapter.consume()
+  private(set) var active=false
+  func start() {
+    guard !progress.arrived else { return }
+    RallyRecords.shared.advanceStory(.start)
+    active=true
+  }
   private var progress:RallyStoryProgress { RallyRecords.shared.chapter }
   var taxi:Bool { active && progress.mission==1 && progress.boarded }
   var finale:Bool { active && progress.open }
@@ -394,7 +392,7 @@ struct RallyStoryCrossing {
         var q:Point?
         if taxi { q=atlas.target }
         if q==nil && p.mayPlaceLocal(after:explore) {
-          q=atlas.storyPoint(district,from:car,excluding:m==1 ? [] : visited,passenger:m==1 && !p.boarded,gate:m==2)
+          q=atlas.storyPoint(district,from:car,excluding:m==1 ? [] : visited,passenger:m==1 && !p.boarded,gate:m==2,taxi:taxi)
           if q==nil && m==2 {
             q=atlas.storyPoint(district,from:car,excluding:[],passenger:false,gate:true)
           }
@@ -465,5 +463,91 @@ struct RallyStoryCrossing {
     flash.alpha=0.19+CGFloat(p.gates)*0.04; flash.isUserInteractionEnabled=false
     root.addSubview(flash)
     UIView.animate(withDuration:0.32,animations:{ flash.alpha=0 }) { _ in flash.removeFromSuperview() }
+  }
+}
+
+/// A single landmark per free-drive session. Its anchor never survives a rescan.
+@MainActor final class RallyPhoneBooth {
+  private var anchor: AnchorEntity?
+  private var beacon: Entity?
+  private var nextCheck = 0.0
+  private(set) var point: SIMD3<Float>?
+  let answer = UIButton(type:.system)
+  private(set) var presenting = false
+
+  init() {
+    answer.isHidden = true
+    answer.setTitle("  ☎  STORY  ",for:.normal)
+    answer.titleLabel?.font = ComicControls.lettering(18)
+    answer.backgroundColor = ComicControls.ink
+    answer.tintColor = ComicControls.lemon
+    ComicControls.outline(answer,radius:14,edge:ComicControls.mint)
+    answer.accessibilityLabel = "Telefonzelle – Story öffnen"
+  }
+
+  func clear(_ coordinator:RallySceneCoordinator) {
+    coordinator.remove(anchor)
+    anchor=nil; beacon=nil; point=nil; nextCheck=0
+    answer.isHidden=true
+  }
+
+  func show(in root:UIView, completion:@escaping (Bool)->Void) {
+    guard !presenting, !answer.isHidden else { return }
+    presenting=true
+    answer.isHidden=true
+    RallyStoryChapter.show(in:root) { [weak self] play in
+      self?.presenting=false
+      completion(play)
+    }
+  }
+
+  func update(_ view:ARView, district:RallyDistrict, portal:RallyWorldPortal,
+              coordinator:RallySceneCoordinator, player:SIMD3<Float>, now:Double) {
+    if now>=nextCheck {
+      nextCheck=now+1
+      if let p=point, !portal.atlas.connected(p) || !district.map.covers(p,radius:0.04) || district.wallCell(RallyCell(p)) {
+        clear(coordinator)
+      }
+      if point==nil, let p=portal.atlas.booth(district,from:player,portal:portal.position) {
+        let a=AnchorEntity(world:p)
+        a.orientation=simd_quatf(angle:atan2(player.x-p.x,player.z-p.z),axis:[0,1,0])
+        let part=RallyStoryArt.piece
+        let red=UIColor.systemPink
+        _=part(a,[0.043,0.004,0.04],[0,0.002,0],ComicControls.ink)
+        _=part(a,[0.038,0.071,0.003],[0,0.038,-0.017],.systemIndigo)
+        for side:Float in [-1,1] {
+          for z:Float in [-0.017,0.017] {
+            _=part(a,[0.004,0.071,0.004],[side*0.018,0.038,z],red)
+          }
+          for y:Float in [0.016,0.034,0.052] {
+            _=part(a,[0.003,0.002,0.034],[side*0.018,y,0],ComicControls.mint)
+          }
+        }
+        _=part(a,[0.046,0.009,0.044],[0,0.076,0],red)
+        _=part(a,[0.027,0.032,0.012],[0,0.04,-0.01],ComicControls.ink)
+        _=part(a,[0.005,0.024,0.006],[-0.009,0.04,0],ComicControls.lemon)
+        for y:Float in [0.029,0.051] {
+          _=part(a,[0.009,0.006,0.008],[-0.007,y,0],ComicControls.lemon)
+        }
+        for i in 0..<9 {
+          _=part(a,[0.002,0.002,0.002],[0.001+Float(i%3)*0.004,0.034+Float(i/3)*0.004,-0.003],.white)
+        }
+        let sign=Entity()
+        let mesh=MeshResource.generateText("STORY",extrusionDepth:0.01,font:.systemFont(ofSize:1,weight:.black))
+        let text=ModelEntity(mesh:mesh,materials:[UnlitMaterial(color:ComicControls.lemon)])
+        text.position = -text.visualBounds(relativeTo:text).center
+        sign.addChild(text)
+        sign.scale=SIMD3(repeating:0.019)
+        a.addChild(sign)
+        coordinator.mount(a,in:view)
+        anchor=a; point=p; beacon=sign
+        portal.message("  ☎ STORY · Zur Telefonzelle  ")
+      }
+    }
+    guard let p=point else { return }
+    beacon?.position.y=0.105+0.004*sin(Float(now.truncatingRemainder(dividingBy:20))*3)
+    let eye=view.cameraTransform.translation
+    beacon?.setOrientation(simd_quatf(angle:atan2(eye.x-p.x,eye.z-p.z),axis:[0,1,0]),relativeTo:nil)
+    answer.isHidden = simd_distance(player,p)>0.135
   }
 }

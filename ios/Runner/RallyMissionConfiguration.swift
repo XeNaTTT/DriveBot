@@ -31,6 +31,7 @@ struct RallyMissionConfiguration: Sendable {
   var expressDeliveryBase = 750
   var expressDeliveryFastBonus = 250
 
+  var taxiExtraSeconds: TimeInterval = 20
   var taxiBase = 500
   var taxiMaxTip = 300
 

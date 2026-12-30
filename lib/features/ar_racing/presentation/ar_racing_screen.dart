@@ -222,58 +222,6 @@ class _GarageViewState extends State<_GarageView> {
                       ),
                     ),
                   ),
-                  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
-                    Align(
-                      alignment: Alignment.topLeft,
-                      child: FilledButton.icon(
-                        key: const Key('story-chapter'),
-                        icon: const Icon(Icons.bolt, color: Colors.amber),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xf02a144b),
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(144, 48),
-                          side: const BorderSide(color: Colors.cyanAccent),
-                        ),
-                        label: const Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'STORY',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w900,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
-                            Text(
-                              'THE OTHER SIDE',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: Colors.cyanAccent,
-                              ),
-                            ),
-                          ],
-                        ),
-                        onPressed: () async {
-                          try {
-                            final startStory = await const MethodChannel(
-                              'drivebot/worlds',
-                            ).invokeMethod<bool>('story');
-                            if (mounted && startStory == true) widget.onStart();
-                          } on PlatformException {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Story konnte nicht geöffnet werden.',
-                                  ),
-                                ),
-                              );
-                            }
-                          }
-                        },
-                      ),
-                    ),
                   if (widget.accountEntryPoint != null)
                     Align(
                       alignment: Alignment.topRight,

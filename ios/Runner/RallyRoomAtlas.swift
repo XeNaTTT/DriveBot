@@ -9,6 +9,9 @@ import simd
   private var doors = Set<Cell>()
   private var walked = Set<Cell>()
   private var pickup: Cell?
+  private var preferLongTripUntil = 0.0
+  var pickupPosition:SIMD3<Float>? { pickup.flatMap(point) }
+  var phone: SIMD3<Float>?
   private var goal: Cell?
   private var nextScan = 0.0, nextSave = 0.0
   private let epoch = UUID().uuidString
@@ -29,7 +32,10 @@ import simd
     nextScan = now + (taxi ? 0.45 : 1)
     let map = district.map, start = Cell(player)
     if !taxi { pickup = nil; goal = nil }
-    if taxi && pickup == nil { pickup = start }
+    if taxi && pickup == nil {
+      pickup = start
+      preferLongTripUntil = now + 8
+    }
     waypoint = nil
     previous.removeAll(keepingCapacity:true)
     let obstacles = district.missionObstacles
@@ -65,11 +71,14 @@ import simd
     }
     if taxi {
       if let g=goal, previous[g]==nil || !clear(g) { goal=nil }
-      if goal==nil, let origin=pickup {
+      if goal==nil, !doors.isEmpty, let origin=pickup {
         // Also allow discovering the far side after driving through an opening.
-        goal = queue.reversed().first { c in
+        let minimum: Float = now < preferLongTripUntil ? 1.6 : 0.88
+        let originPoint=origin.point(0)
+        let candidates=queue.sorted { simd_distance_squared(originPoint,$0.point(0)) > simd_distance_squared(originPoint,$1.point(0)) }
+        goal = candidates.first { c in
           guard let p=point(c), map.covers(p,radius:0.066),
-                simd_distance(origin.point(p.y),p)>0.88 else { return false }
+                simd_distance(origin.point(p.y),p)>minimum, district.permits(p) else { return false }
           return doors.contains { d in
             let a=origin.point(0)-d.point(0), b=c.point(0)-d.point(0)
             return (through.contains(c) || through.contains(origin) || simd_distance(start.point(0),d.point(0))<0.35)
@@ -94,7 +103,7 @@ import simd
     }
     return previous.keys.compactMap(point).filter { q in
       let d=simd_distance(q,p)
-      return d>0.22 && d<0.85 && district.map.covers(q,radius:0.085)
+      return d>0.22 && d<0.85 && (phone.map { simd_distance(q,$0)>0.21 } ?? true) && district.map.covers(q,radius:0.085)
         && district.permits(q) && !district.fleet.cars.contains { simd_distance($0.position,q)<0.14 }
     }.min { simd_distance($0,p)<simd_distance($1,p) }
   }
@@ -126,7 +135,7 @@ import simd
 
 extension RallyRoomAtlas {
   func storyPoint(_ district:RallyDistrict, from car:SIMD3<Float>, excluding:[SIMD3<Float>],
-                  passenger:Bool, gate:Bool) -> SIMD3<Float>? {
+                  passenger:Bool, gate:Bool, taxi:Bool=false) -> SIMD3<Float>? {
     func valid(_ p:SIMD3<Float>) -> Bool {
       guard connected(p), district.map.covers(p,radius:0.055), district.permits(p) else { return false }
       if gate {
@@ -137,7 +146,12 @@ extension RallyRoomAtlas {
     }
     if passenger, let entry=RallyStoryProgress.destination(district.missionBuildings.map({$0.entry}),
       from:car,excluding:excluding,valid:valid) { return entry }
-    return RallyStoryProgress.destination(previous.keys.compactMap(point),from:car,excluding:excluding,valid:valid)
+    let cells=previous.keys.compactMap(point)
+    if taxi, let pickup=pickupPosition,
+       let far=RallyStoryProgress.destination(cells,from:pickup,excluding:excluding,valid:valid) {
+      return far
+    }
+    return RallyStoryProgress.destination(cells,from:car,excluding:excluding,valid:valid)
   }
 
   func guide(to target:SIMD3<Float>, from car:SIMD3<Float>) -> SIMD3<Float> {
@@ -148,5 +162,15 @@ extension RallyRoomAtlas {
       cursor=parent
     }
     return target
+  }
+}
+
+extension RallyRoomAtlas {
+  func booth(_ district:RallyDistrict, from car:SIMD3<Float>, portal:SIMD3<Float>?) -> SIMD3<Float>? {
+    previous.keys.compactMap(point).filter { p in
+      let d=simd_distance(car,p)
+      return d>0.18 && d<0.85 && district.map.covers(p,radius:0.055) &&
+        (portal.map { simd_distance($0,p)>0.22 } ?? true) && district.permits(p)
+    }.min { abs(simd_distance($0,car)-0.45)<abs(simd_distance($1,car)-0.45) }
   }
 }
