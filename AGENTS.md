@@ -26,3 +26,10 @@ These instructions apply to the full repository.
 - Summarize architecture impact.
 - List checks run (`flutter analyze`, `flutter test`, etc.).
 - Call out known limitations clearly.
+
+## Code navigation
+
+Use SpannerCG for cross-file questions when available. Start with
+`spannercg_explore` or the CLI examples in README.md. Check the source
+before editing, especially across Swift, Dart and JavaScript bridges.
+Search `godot/scripts` and `godot/tests` directly for GDScript.

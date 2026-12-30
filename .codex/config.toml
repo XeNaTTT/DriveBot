@@ -1,0 +1,4 @@
+[mcp_servers.spannercg]
+command = "npx"
+args = ["-y", "@google-cloud/spannercg@0.1.19", "serve", "--mcp", "--path", "."]
+startup_timeout_sec = 120

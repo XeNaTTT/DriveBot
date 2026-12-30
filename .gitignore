@@ -30,3 +30,6 @@ __pycache__/
 ios/DriveBotJolt/Vendor/
 
 /ios/Runner/RallyAssets/Digital/
+
+# Per-checkout SpannerCG graph, daemon and logs
+/.spannercg/
