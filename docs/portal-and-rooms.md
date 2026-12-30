@@ -72,3 +72,13 @@ Nur das erste lokale WebKit-Ereignis `ready` nach Initialisierung der Steuerung 
 4. Über das Rückportal weiterfahren und die gespeicherte Karte aus dem Profil öffnen. Spielzeit in mehreren Wohnungsgrößen und Speicherverbrauch auf dem Zielgerät messen.
 
 Die automatischen Prüfungen ergänzen RunnerTests, den Flutter-Garagentest und `godot/tests/story.gd`. Das iOS-Buildskript führt den Godot-Test vor dem Webexport aus.
+
+## Lenken und zu Fuß gehen in Godot
+
+Das iPhone beim Einstieg im Querformat in der gewünschten Neutralstellung halten. **RESET** setzt das Fahrzeug zurück und kalibriert die Lenkung neu. **INV** kehrt die Lenkrichtung um. Die Taste **1.0×** ändert die Empfindlichkeit. Die beiden Bereiche rechts unten geben Gas mit oder ohne NOS.
+
+Beim Portaldurchgang nutzt die Webansicht die laufenden CoreMotion-Daten aus AR. Beim Start aus der Garage startet sie nach `ready` eine eigene Messung bis zum Schließen. Die native Seite verwendet dieselbe Orientierung und Totzone wie die AR-Lenkung. Es wartet höchstens eine JavaScript-Aktualisierung auf WebKit. Nach 300 ms ohne neue Messung geht die Lenkung auf neutral und der linke Analogstick erscheint. Tastatursteuerung bleibt verfügbar.
+
+Im Stand **Aussteigen** oder **E** drücken. Den Stick links nach oben oder unten ziehen, um zu gehen, und seitlich ziehen, um sich zu drehen. **RENNEN** verbraucht Ausdauer. In Fahrzeugnähe mit **Einsteigen** oder **E** zurückwechseln. Das funktioniert in gescannten Räumen, im Wohnzimmer und an der Küste.
+
+Geräteprüfung für beide Querformate und beide Einstiege durchführen. Neutralstellung, Sperrbildschirm, gleichzeitiges Gasgeben und Neigen, Fußmodus und Rückkehr nach AR prüfen. Der Godot-Test `tests/controls.gd` verwendet simulierte Messwerte.

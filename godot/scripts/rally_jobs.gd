@@ -104,6 +104,9 @@ func setup(scene) -> void:
 	_option(grid,"Auftrag abbrechen").pressed.connect(cancel)
 	_option(grid,"Weiter").pressed.connect(toggle)
 	menu.hide()
+	if not game.scan.active():
+		job_button.hide()
+		return
 	car.contact_monitor = true
 	car.max_contacts_reported = 8
 	car.body_entered.connect(_collision)
@@ -113,12 +116,7 @@ func _option(grid: GridContainer, title: String) -> Button:
 	b.text = title
 	b.custom_minimum_size = Vector2(259,49)
 	b.add_theme_font_size_override("font_size",18)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("272038")
-	style.set_corner_radius_all(12)
-	style.set_border_width_all(2)
-	style.border_color = Color("65ffde")
-	b.add_theme_stylebox_override("normal",style)
+	game.pad.decorate(b)
 	grid.add_child(b)
 	return b
 
@@ -193,7 +191,7 @@ func _choose(kind: int) -> void:
 func toggle() -> void:
 	_categories()
 	menu.visible = not menu.visible
-	game.held.clear()
+	game.release_input()
 	game.driver.action.visible = not menu.visible
 	game.driver.interact.hide()
 	game.driver.gear.visible = game.driver.walking and not menu.visible
