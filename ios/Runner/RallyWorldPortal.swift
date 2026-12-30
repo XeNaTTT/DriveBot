@@ -16,7 +16,7 @@ import UIKit
         let arc = UIBezierPath(arcCenter:CGPoint(x:11.5,y:17),radius:layer==0 ? 9 : 6,
           startAngle:.pi,endAngle:2 * .pi,clockwise:true)
         arc.lineWidth=2
-        arc.lineCap = .round
+        arc.lineCapStyle = .round
         (layer==0 ? UIColor.systemPink : ComicControls.mint).setStroke()
         arc.stroke()
       }
