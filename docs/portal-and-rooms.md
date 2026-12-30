@@ -8,7 +8,17 @@ Der gemeinsame Zähler verwendet den lokalen Gesamtwert der Rekorde. Stunts, Ver
 
 RallyRoomAtlas verfolgt zusammenhängende bestätigte 8-cm-Zellen, gesperrte Flächen und Engstellen entlang des Kamerawegs. Eine offene Tür ist eine geometrische Schätzung. Bei fehlender Verbindung geht das Taxi in die zeitfreie Erkundung zurück. Der Pfeil führt zum nächsten Wegstück. Geschlossene Türen, die der Scan noch nicht erfasst hat, können nicht zuverlässig erkannt werden.
 
-Die Karte speichert höchstens 8192 Bodenzellen und 256 Durchgänge sowie Abholung und Ziel lokal. Frühere Koordinaten werden nie als aktuelle AR-Ziele verwendet. Wenn Platz ist, wird der vorherige Scan in Godot als eigener angrenzender Bereich angeschlossen. Die digitale Welt interpretiert die Grundrisse als Straßen mit 12 m pro Zelle. Höhen und Möblierung werden nicht rekonstruiert. Ein vollständiger Neustart setzt keine laufende Fahrt fort. Beim Portalstart übernimmt Godot das aktuelle Fahrzeugprofil, beim Start über das Profil die Auswahl in der Garage. Die Steuerung läuft über Touch.
+Die Karte speichert höchstens 8192 Bodenzellen und 256 Durchgänge sowie Abholung und Ziel lokal. Frühere Koordinaten werden nie als aktuelle AR-Ziele verwendet. Beim Durchfahren übergibt die App die aktuelle Wohnung ohne künstliche Verbindung zu älteren Scans. Das Fahrzeug behält im Nachbau seine Spielzeuggröße. Acht Zentimeter in AR entsprechen zwölf Spieleinheiten in Godot.
+
+### Wohnungsnachbau und Ladebild
+
+RallyRoomAtlas wertet beim Durchfahren bis zu 128 nahe ARKit-Flächen aus. Position, Drehung und Maße werden relativ zur Portalzelle in Metern gespeichert. Kamerabilder werden weder gespeichert noch übertragen. Godot baut aus den Daten Holzböden, Wände, Fenster, Tische, Sitzmöbel und Schränke. Bei fehlender Klassifizierung schätzt die App den Möbeltyp aus der Höhe. Form, Farbe und Details sind stilisiert. Nicht gescannte oder verdeckte Möbel können fehlen. Die Höhe der Tischplatte ermöglicht das Durchfahren, die Beine sind Hindernisse. Die Routenplanung überspringt blockierte Zellen. Die Story behält ihre tropische Einfahrt. Ältere Karten ohne Flächendaten öffnen weiterhin ihre Straßenwelt.
+
+Beim Laden zeigt RallyDigitalView das Sonnenuntergangsbild der Garage. Der Balken folgt den gelesenen Bytes von WebAssembly und Spielpaket bis 95 %. Erst Godots Meldung `ready` schließt ihn ab. Mit ‹ AR lässt sich der Ladevorgang abbrechen.
+
+### Drift in Godot
+
+Bei Vorwärtsfahrt DRIFT gedrückt halten, im kleinen Sprung einlenken und den Bogen mit der Neigung steuern. Gegenlenken öffnet den Bogen. Lenken nach innen lädt schneller. Das Motorrad fährt eine engere Linie. Die Hinterräder zeigen bei 42, 90 und 150 Ladungseinheiten blaue, orange und violette Funken. Beim Loslassen am Boden startet ein Turbo für 0,7, 1,2 oder 1,8 Sekunden. Bremsen bricht den Drift ab.
 
 ## Mitgeliefertes Wohnzimmer
 
@@ -85,6 +95,6 @@ Das iPhone beim Einstieg im Querformat in der gewünschten Neutralstellung halte
 
 Beim Portaldurchgang nutzt die Webansicht die laufenden CoreMotion-Daten aus AR. Beim Start aus der Garage startet sie nach `ready` eine eigene Messung bis zum Schließen. Die native Seite verwendet dieselbe Orientierung und Totzone wie die AR-Lenkung. Es wartet höchstens eine JavaScript-Aktualisierung auf WebKit. Nach 300 ms ohne neue Messung geht die Lenkung auf neutral und der linke Analogstick erscheint. Tastatursteuerung bleibt verfügbar.
 
-Im Stand **Aussteigen** oder **E** drücken. Den Stick links nach oben oder unten ziehen, um zu gehen, und seitlich ziehen, um sich zu drehen. **RENNEN** verbraucht Ausdauer. In Fahrzeugnähe mit **Einsteigen** oder **E** zurückwechseln. Das funktioniert in gescannten Räumen, im Wohnzimmer und an der Küste.
+Im Stand **Aussteigen** oder **E** drücken. Den linken Stick in die gewünschte Richtung ziehen. Die Figur bewegt sich relativ zur Kamera und dreht sich in Laufrichtung. Der Ausschlag bestimmt das Tempo. **RENNEN** verbraucht Ausdauer. In Fahrzeugnähe mit **Einsteigen** oder **E** zurückwechseln. Das funktioniert in gescannten Räumen, im Wohnzimmer und an der Küste.
 
 Geräteprüfung für beide Querformate und beide Einstiege durchführen. Neutralstellung, Sperrbildschirm, gleichzeitiges Gasgeben und Neigen, Fußmodus und Rückkehr nach AR prüfen. Der Godot-Test `tests/controls.gd` verwendet simulierte Messwerte.

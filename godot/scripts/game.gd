@@ -98,7 +98,7 @@ func _ready() -> void:
 
 func relayout() -> void:
 	var size := get_viewport().get_visible_rect().size
-	pad.position = Vector2(56,size.y-105)
+	pad.position = Vector2(56,size.y-pad.size.y-17)
 	var base := size.y-94
 	buttons["DRIFT"].position = Vector2(56,base-100)
 	buttons["BREMSE"].position = Vector2(size.x-276,base)
@@ -174,14 +174,22 @@ func _input(e:InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_R: reset_player()
 		if e.keycode==KEY_E: driver.switch_mode()
-	if e is InputEventScreenTouch or e is InputEventScreenDrag:
-		held.erase(e.index)
-		if pad.touch(e): return
-		if e is InputEventScreenTouch and not e.pressed: return
-		for k in buttons:
-			if buttons[k].visible and buttons[k].get_global_rect().has_point(e.position):
-				held[e.index] = k
-				break
+	if e is InputEventScreenTouch:
+		_pointer(e.index,e.position,e.pressed,not e.pressed or e.canceled)
+	elif e is InputEventScreenDrag:
+		_pointer(e.index,e.position,false,false)
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		_pointer(1000,e.position,e.pressed,not e.pressed)
+	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		_pointer(1000,e.position,false,false)
+
+func _pointer(id: int, pos: Vector2, down: bool, up: bool) -> void:
+	held.erase(id)
+	if pad.pointer(id,pos,down,up) or up: return
+	for k in buttons:
+		if buttons[k].visible and buttons[k].get_global_rect().has_point(pos):
+			held[id] = k
+			break
 
 func release_input() -> void:
 	held.clear()

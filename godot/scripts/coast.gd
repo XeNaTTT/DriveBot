@@ -28,7 +28,9 @@ func paint(color: Color, glow := false) -> StandardMaterial3D:
 	return materials[key]
 
 func box(pos: Vector3, size: Vector3, color: Color, solid := false, angle := 0.0, glow := false) -> Node3D:
-	var basis3 := Basis(Vector3.RIGHT,angle)
+	return oriented_box(pos,size,color,Basis(Vector3.RIGHT,angle),solid,glow)
+
+func oriented_box(pos: Vector3, size: Vector3, color: Color, basis3: Basis, solid := false, glow := false) -> Node3D:
 	var mat := paint(color,glow)
 	if not batches.has(mat): batches[mat] = []
 	batches[mat].append(Transform3D(basis3.scaled_local(size),pos))
@@ -176,7 +178,7 @@ func load_world(data: Dictionary, scan = null) -> bool:
 	add_child(sun)
 	style.setup(env,sun,scan != null and scan.living_room)
 	if scan and scan.active():
-		if scan.living_room:
+		if scan.living_room or scan.apartment!=null:
 			env.fog_enabled = false
 			env.ambient_light_color = Color("fff3e7")
 			env.ambient_light_energy = 0.73

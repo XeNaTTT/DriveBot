@@ -135,6 +135,8 @@ func switch_mode() -> void:
 		attack.show()
 		action.text = "Einsteigen"
 		game.pad.walking = true
+		game.relayout()
+		car.clear_drift()
 		game.buttons["GAS"].hide()
 		game.buttons["BREMSE"].hide()
 		game.buttons["NOS"].size.x = 118
@@ -155,6 +157,7 @@ func enter() -> void:
 	attack.hide()
 	action.text = "Aussteigen"
 	game.pad.walking = false
+	game.relayout()
 	game.pad.calibrate()
 	game.buttons["GAS"].show()
 	game.buttons["BREMSE"].show()
@@ -165,11 +168,20 @@ func enter() -> void:
 	game.snap_camera()
 
 func walk(dt: float, turn: float, forward: bool, back: bool, run: bool) -> void:
-	walker.rotate_y(turn*dt*2.5)
-	var sprint := run and endurance>0
-	endurance = clampf(endurance+dt*(-0.15 if run else 0.12),0,1)
-	var speed := (12.0 if sprint else 6.0)*(int(forward or run)-int(back))
-	walker.velocity = walker.basis.z.normalized()*speed+Vector3.DOWN*4
+	# Keep the camera frame stable while the avatar turns towards the stick.
+	var input: Vector2 = game.pad.stick
+	if input.length()>0.12:
+		input = input.normalized()*inverse_lerp(0.12,1.0,input.length())
+	else:
+		input = Vector2(-turn if absf(turn)>0.12 else 0.0,int(back)-int(forward)).limit_length()
+	var moving := input.length_squared()>0.001
+	var sprint := moving and run and endurance>0
+	endurance = clampf(endurance+dt*(-0.15 if run and moving else 0.12),0,1)
+	var speed := (12.0 if sprint else 6.0)*input.length()
+	var direction := Vector3(input.x,0,input.y).rotated(Vector3.UP,game.yaw).normalized()
+	if moving:
+		walker.rotation.y = lerp_angle(walker.rotation.y,atan2(direction.x,direction.z),1-exp(-20*dt))
+	walker.velocity = direction*speed+Vector3.DOWN*4
 	var last := walker.position
 	walker.move_and_slide()
 	if not _supported(walker.position): walker.position = last
@@ -182,7 +194,6 @@ func walk(dt: float, turn: float, forward: bool, back: bool, run: bool) -> void:
 	phase += speed*dt*1.6
 	for i in limbs.size():
 		limbs[i].rotation.x = sin(phase)*0.54*([1,-1,-1,1][i]) if speed!=0 else 0
-	game.yaw = walker.rotation.y+PI
 	game.arm.rotation = Vector3(-0.2,game.yaw,0)
 	game.arm.position = walker.position+Vector3.UP*2.8
 	game.arm.spring_length = 7

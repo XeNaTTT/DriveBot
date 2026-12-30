@@ -2095,6 +2095,21 @@ extension RunnerTests {
     XCTAssertNil(payload?["cells"])
   }
 
+  func testApartmentReplacesLegacyGeometryWithoutDuplicatingSave() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = RallyWorldStore(directory: directory)
+    try store.save(#"{"cells":[[0,0]],"points":10000}"#)
+    try store.save(#"{"cells":[[0,0]],"points":10000,"surfaces":[{"kind":"table","x":1,"z":2,"width":0.8,"depth":1.1,"height":0.75,"yaw":0.6}]}"#)
+    let files = try store.files()
+    XCTAssertEqual(files.count,1)
+    let replay = try store.replay(id:files[0].lastPathComponent,points:13000)
+    let map = try JSONDecoder().decode(RallyWorldStore.MapData.self,from:Data(replay.utf8))
+    XCTAssertEqual(map.points,13000)
+    XCTAssertEqual(map.surfaces?.first?.kind,"table")
+    XCTAssertEqual(map.surfaces?.first?.yaw,0.6)
+  }
+
   func testSavedWorldsSurviveRestartAndIgnoreScoreAndCellOrder() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

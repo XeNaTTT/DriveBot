@@ -2,6 +2,8 @@
 // blocks from the signed bundle, in order, and return a normal Fetch Response.
 (() => {
   const files = WORLD_FILES;
+  const total = Object.values(files).reduce((sum, [size]) => sum + size, 0);
+  const loaded = new Map();
   let queue = Promise.resolve();
   const original = window.fetch;
   window.fetch = function(input, options) {
@@ -15,6 +17,9 @@
       window.rrLoad = encoded => {
         const part = atob(encoded);
         for (let i=0; i<part.length; i++) bytes[offset++] = part.charCodeAt(i);
+        loaded.set(name, offset);
+        const done = [...loaded.values()].reduce((a,b) => a+b, 0);
+        window.webkit?.messageHandlers?.rally?.postMessage("load:" + Math.floor(95*done/total));
       };
       try {
         for (const src of chunks) await new Promise((resolve,reject) => {

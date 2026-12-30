@@ -6,7 +6,13 @@ const LEMON := Color("ffdb4a")
 const PINK := Color("ff3265")
 var finger := -1
 var stick := Vector2.ZERO
-var walking := false
+var walking := false:
+	set(value):
+		walking = value
+		release()
+		visible = walking or age>0.3
+		size = Vector2(138,138) if walking else Vector2(120,88)
+		queue_redraw()
 var sequence := -1
 var age := 1.0
 var filtered := 0.0
@@ -55,12 +61,12 @@ static func decorate(b: Button) -> void:
 
 func _draw() -> void:
 	var style := StyleBoxFlat.new()
-	style.set_corner_radius_all(44)
+	style.set_corner_radius_all(int(size.y/2))
 	style.bg_color = Color("130b26d6")
 	style.border_color = MINT
 	style.set_border_width_all(3)
 	draw_style_box(style,Rect2(Vector2.ZERO,size))
-	var point := size/2+stick*Vector2(36,21)
+	var point := size/2+stick*(size/2-Vector2.ONE*24)
 	draw_circle(point,21,Color.WHITE)
 	draw_circle(point,18,LEMON)
 
@@ -69,15 +75,15 @@ func release() -> void:
 	stick = Vector2.ZERO
 	queue_redraw()
 
-func touch(e: InputEvent) -> bool:
+func pointer(id: int, pos: Vector2, down: bool, up: bool) -> bool:
 	if not visible: return false
-	if e is InputEventScreenTouch and e.pressed and finger<0 and get_global_rect().has_point(e.position):
-		finger = e.index
-	if finger<0 or finger!=e.index: return false
-	if e is InputEventScreenTouch and not e.pressed:
+	if down and finger<0 and get_global_rect().has_point(pos):
+		finger = id
+	if finger<0 or finger!=id: return false
+	if up:
 		release()
 	else:
-		stick = ((e.position-global_position-size/2)/Vector2(36,21)).limit_length()
+		stick = ((pos-global_position-size/2)/(size/2-Vector2.ONE*24)).limit_length()
 		if not walking: stick.y = 0
 		queue_redraw()
 	return true
