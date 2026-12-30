@@ -7,16 +7,33 @@ import WebKit
   private weak var browser:WKWebView?
   private var finish:(()->Void)?
   private var pendingMap: String?
+  private static let shops: [RallyItem] = [.nos,.motorcycle,.siren,.wings,.rocket]
+  private var buy: ((RallyItem)->Bool)?
+  private var credit: ((String,Int)->Bool)?
+  private var progress: RallyMissionProgressStore?
+  private var rewards: RallyMissionRewards?
+  private var job: (id: String, kind: String, start: Double)?
   private var lastAward = 0.0
   var active:Bool { browser != nil }
 
-  func open(in root:UIView, map:String, replay:Bool = false, onReturn:@escaping ()->Void) -> Bool {
+  func open(in root: UIView, map: String, replay: Bool = false, vehicle: String,
+            progress: RallyMissionProgressStore, inventory: RallyInventory,
+            buy: @escaping (RallyItem) -> Bool, credit: @escaping (String,Int) -> Bool,
+            onReturn: @escaping () -> Void) -> Bool {
     guard !active, let url=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"RallyAssets/Digital") else { return false }
     let config=WKWebViewConfiguration()
+    self.progress = progress
+    rewards = RallyMissionRewards(progress: progress)
+    self.buy = buy
+    self.credit = credit
+    job = nil
+    guard let payload = Self.payload(map:map,vehicle:vehicle,progress:progress,inventory:inventory)
+    else { return false }
     config.websiteDataStore = .nonPersistent()
     let scripts=config.userContentController
     scripts.add(self,name:"rally")
-    scripts.addUserScript(WKUserScript(source:"window.rallyMap=JSON.stringify("+map+");",injectionTime:.atDocumentStart,forMainFrameOnly:true))
+    scripts.addUserScript(WKUserScript(source:"window.rallyMap=JSON.stringify("+payload+");",
+      injectionTime:.atDocumentStart,forMainFrameOnly:true))
     let web=WKWebView(frame:root.bounds,configuration:config)
     browser=web
     finish=onReturn
@@ -44,9 +61,77 @@ import WebKit
     web.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent())
     return true
   }
+  static func payload(map: String, vehicle: String, progress: RallyMissionProgressStore,
+                      inventory: RallyInventory) -> String? {
+    guard var result = (try? JSONSerialization.jsonObject(with: Data(map.utf8))) as? [String:Any]
+    else { return nil }
+    let profiles = ["sport","offroad","compact","pickup","sedan","convertible","motorcycle"]
+    result["vehicle"] = profiles.contains(vehicle) ? vehicle : "sport"
+    result["cash"] = inventory.cash
+    result["gear"] = shops.indices.filter { inventory.collected.contains(shops[$0]) }
+    result["levels"] = levels(progress)
+    let catalog: [[String:Any]] = RallyMissionCatalog.all.map { def in
+      ["id":def.id, "title":def.title, "kind":def.kind.rawValue, "stars":def.wantedStars,
+       "reward":def.baseReward, "level":def.requiredGiverLevel, "giver":def.giverID.rawValue]
+    }
+    result["catalog"] = catalog
+    guard let data = try? JSONSerialization.data(withJSONObject: result) else { return nil }
+    return String(decoding:data,as:UTF8.self)
+  }
+
+  private static func levels(_ progress: RallyMissionProgressStore) -> [String:Int] {
+    Dictionary(uniqueKeysWithValues: RallyMissionGiverID.allCases.map {
+      ($0.rawValue, progress.level(for: $0))
+    })
+  }
+
   func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
     guard let web=browser, message.webView === web, message.frameInfo.isMainFrame,
           web.url?.isFileURL==true, let event=message.body as? String else { return }
+    if event.hasPrefix("buy:") {
+      let items = Self.shops
+      guard let index = Int(event.dropFirst(4)), items.indices.contains(index),
+            buy?(items[index]) == true else { return }
+      let cash = RallyInventory.starter().cash
+      web.evaluateJavaScript("window.rallyCash=\(cash);window.rallyPurchase=\(index)",completionHandler:nil)
+      return
+    }
+    if event.hasPrefix("job:") {
+      let kind = String(event.dropFirst(4))
+      job = (UUID().uuidString, kind, CACurrentMediaTime())
+      return
+    }
+    if event.hasPrefix("done:"), let active = job {
+      job = nil
+      let info = event.split(separator: ":")
+      guard info.count == 3, String(info[1]) == active.kind,
+            CACurrentMediaTime()-active.start >= 1 else { return }
+      if let kind = RallyWorldEventKind(rawValue:active.kind), let credit {
+        let encounter = RallyWorldEvent(id:UUID(), rewardID:active.id, kind:kind,
+          position:.zero, reward:kind.reward, expiresAtActiveTime:55, interactionRadius:0.065)
+        guard let record = rewards?.payoutWorldEvent(event:encounter,credit:credit) else { return }
+        RallyRecords.shared.awardPursuit(record.totalAmount)
+        let cash = RallyInventory.starter().cash
+        web.evaluateJavaScript("window.rallyScore=\(RallyWorldPortal.score);window.rallyCash=\(cash)",completionHandler:nil)
+        return
+      }
+      guard let definition = RallyMissionCatalog.template(id: active.kind), let progress, let credit,
+            progress.level(for: definition.giverID) >= definition.requiredGiverLevel else { return }
+      let bonus = info[2] == "clean" ? definition.bonusReward : 0
+      let result = RallyMissionResult(missionID: UUID(), definition: definition,
+        giver: RallyMissionGiver.giver(for: definition.giverID), succeeded: true,
+        message: definition.title, failureReason: nil, baseReward: definition.baseReward,
+        bonusReward: bonus, bonusLabel: nil, penaltyAmount: 0, totalReward: definition.baseReward+bonus,
+        cosmeticUnlockedID: definition.cosmeticRewardID, canRetry: false, isWorldEvent: false)
+      guard let record = rewards?.payoutMission(result:result,rewardID:active.id,credit:credit) else { return }
+      progress.recordCompletion(definition:definition,cosmeticID:record.cosmeticID)
+      RallyRecords.shared.awardPursuit(record.totalAmount)
+      let cash = RallyInventory.starter().cash
+      guard let data = try? JSONSerialization.data(withJSONObject: Self.levels(progress)) else { return }
+      let updated = String(decoding:data,as:UTF8.self)
+      web.evaluateJavaScript("window.rallyScore=\(RallyWorldPortal.score);window.rallyCash=\(cash);window.rallyLevels=JSON.stringify(\(updated))",completionHandler:nil)
+      return
+    }
     switch event {
     case "ready":
       guard let map = pendingMap else { return }
@@ -76,6 +161,11 @@ import WebKit
   @objc func close() {
     guard let web=browser else { return }
     browser=nil
+    credit=nil
+    progress=nil
+    rewards=nil
+    buy=nil
+    job=nil
     pendingMap = nil
     web.configuration.userContentController.removeScriptMessageHandler(forName:"rally")
     web.stopLoading()
@@ -157,12 +247,15 @@ struct RallyWorldStore {
           switch call.method {
           case "list": reply(try RallyWorldStore.local().files().map(\.lastPathComponent))
           case "open":
-            guard let id = call.arguments as? String,
+            let options = call.arguments as? [String:String]
+            guard let id = options?["id"] ?? (call.arguments as? String),
                   let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                     .first(where: { $0.activationState == .foregroundActive })?.windows.first(where: \.isKeyWindow)
             else { reply(false); return }
             let map = try Self.map(for: id, points: RallyWorldPortal.score)
-            reply(game.open(in: window, map: map, replay: true, onReturn: {}))
+            var inventory = RallyInventory.starter()
+            reply(game.open(in: window, map: map, replay: true, vehicle: options?["vehicle"] ?? "sport",
+              progress: RallyMissionProgressStore(), inventory: inventory, buy: { inventory.purchase($0) }, credit: { inventory.awardMission(id:$0,amount:$1) }, onReturn: {}))
           default: reply(FlutterMethodNotImplemented)
           }
         } catch {

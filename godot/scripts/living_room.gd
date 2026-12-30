@@ -1,6 +1,7 @@
 extends RefCounted
 
 # Furniture dimensions are in metres. The 5.75-unit camper is a 19 cm model.
+const Models = preload("res://scripts/ar_models.gd")
 const SCALE := 30.0
 const SIDE := 5.0
 const SPAWN := Vector3(1.05 * SCALE, 1.4, -1.55 * SCALE)
@@ -26,6 +27,12 @@ func build(city: Node3D) -> void:
 	_media_wall()
 	_lamp()
 	_plant()
+	# Miniature blocks along the walls leave the centre and the table open.
+	for i in 5:
+		Models.building(room,"Shop"+str(i),Vector3(-39+i*13,0,-49),10)
+		Models.building(room,"House_"+Models.HOUSES[i],Vector3(62,0,-33+i*16),11,-PI/2)
+	for i in 3:
+		Models.building(room,"House_"+Models.HOUSES[i+5],Vector3(-63,0,-54+i*15),11,PI/2)
 	room.finish_batches()
 
 func _box(p: Vector3, size: Vector3, color: Color, solid := false, glow := false) -> void:
@@ -97,21 +104,51 @@ func _window() -> void:
 	for i in range(-1,2):
 		_box(Vector3(2.48,1.51,i*0.62), Vector3(0.06,1.58,0.055), LINEN)
 
+# Round the edges of upholstered surfaces without increasing the collision cost.
+func _cushion(p: Vector3, size: Vector3, color: Color, solid := false) -> void:
+	var box := BoxMesh.new()
+	box.size = size*SCALE
+	box.subdivide_width = 13
+	box.subdivide_height = 13
+	box.subdivide_depth = 13
+	var arrays := box.get_mesh_arrays()
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var extent := box.size*0.5
+	var radius := minf(1.65,extent[extent.min_axis_index()]*0.75)
+	var inner := extent-Vector3.ONE*radius
+	for i in points.size():
+		var v := points[i]
+		var core := v.clamp(-inner,inner)
+		var n := (v-core).normalized()
+		points[i] = core+n*radius
+		normals[i] = n
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var model := MeshInstance3D.new()
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	model.mesh = mesh
+	model.material_override = room.paint(color)
+	model.position = p*SCALE
+	room.add_child(model)
+	if solid: room.collider(model.position,box.size)
+
 func _seating() -> void:
 	# Three-seat sofa against the far wall, matching armchair on the left.
-	_box(Vector3(-0.25,0.18,1.98), Vector3(2.25,0.36,0.93), TEAL, true)
-	_box(Vector3(-0.25,0.57,2.34), Vector3(2.25,0.54,0.21), TEAL)
+	_cushion(Vector3(-0.25,0.18,1.98), Vector3(2.25,0.36,0.93), TEAL, true)
+	_cushion(Vector3(-0.25,0.57,2.34), Vector3(2.25,0.54,0.21), TEAL)
 	for i in range(-1,2):
 		var x := -0.25+i*0.63
-		_box(Vector3(x,0.405,1.87), Vector3(0.616,0.13,0.74), VELVET)
-		_box(Vector3(x,0.67,2.19), Vector3(0.616,0.43,0.18), VELVET)
+		_cushion(Vector3(x,0.405,1.87), Vector3(0.616,0.13,0.74), VELVET)
+		_cushion(Vector3(x,0.67,2.19), Vector3(0.616,0.43,0.18), VELVET)
 	for side in [-1,1]:
-		_box(Vector3(-0.25+side*1.04,0.47,1.98), Vector3(0.17,0.33,0.91), TEAL)
-		_box(Vector3(-0.25+side*0.73,0.65,2.02), Vector3(0.35,0.36,0.15), BRASS if side>0 else RUST)
-		_box(Vector3(-1.99,0.46,0.36+side*0.42), Vector3(0.86,0.32,0.14), RUST)
-	_box(Vector3(-1.99,0.17,0.36), Vector3(0.88,0.34,0.98), RUST, true)
-	_box(Vector3(-2.33,0.59,0.36), Vector3(0.2,0.56,0.98), RUST)
-	_box(Vector3(-1.9,0.395,0.36), Vector3(0.69,0.13,0.69), Color("e4824d"))
+		_cushion(Vector3(-0.25+side*1.04,0.47,1.98), Vector3(0.17,0.33,0.91), TEAL)
+		_cushion(Vector3(-0.25+side*0.73,0.65,2.02), Vector3(0.35,0.36,0.15), BRASS if side>0 else RUST)
+		_cushion(Vector3(-1.99,0.46,0.36+side*0.42), Vector3(0.86,0.32,0.14), RUST)
+	_cushion(Vector3(-1.99,0.17,0.36), Vector3(0.88,0.34,0.98), RUST, true)
+	_cushion(Vector3(-2.33,0.59,0.36), Vector3(0.2,0.56,0.98), RUST)
+	_cushion(Vector3(-1.9,0.395,0.36), Vector3(0.69,0.13,0.69), Color("e4824d"))
 	# Framed sunset over the sofa.
 	_box(Vector3(-0.25,1.62,2.46), Vector3(1.68,0.94,0.06), WALNUT)
 	_box(Vector3(-0.25,1.62,2.42), Vector3(1.61,0.87,0.025), LINEN)

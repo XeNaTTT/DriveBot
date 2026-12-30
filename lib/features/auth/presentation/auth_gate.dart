@@ -33,7 +33,9 @@ final class AuthGate extends StatelessWidget {
 }
 
 final class AccountEntryButton extends StatefulWidget {
-  const AccountEntryButton({required this.controller, super.key});
+  const AccountEntryButton({required this.controller, this.vehicle, super.key});
+
+  final String? vehicle;
 
   final AuthController controller;
 
@@ -57,7 +59,7 @@ class _AccountEntryButtonState extends State<AccountEntryButton> {
       await showRallyRecords();
       return;
     }
-    final opened = await SavedWorlds.open(value);
+    final opened = await SavedWorlds.open(value, widget.vehicle);
     if (!opened && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Welt konnte nicht geöffnet werden.')),

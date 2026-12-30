@@ -1,0 +1,96 @@
+extends SceneTree
+const Models = preload("res://scripts/ar_models.gd")
+var failures := 0
+
+func check(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(label)
+
+func _init() -> void:
+	run.call_deferred()
+
+func run() -> void:
+	var game = load("res://DigitalWorldPrototype.tscn").instantiate()
+	game.scan.load_map({"preset":"living-room","vehicle":"offroad","cash":3010})
+	game.session.marker = "user://test-gameplay"
+	game.session.save_path = "user://test-gameplay.json"
+	root.add_child(game)
+	for i in 55: await physics_frame
+	check(game.car.profile=="offroad" and game.scan.cash==3010,"Garage selection")
+	for profile in Models.PROFILES:
+		for damage in [0,20,70]:
+			var model := Models.body(profile,damage)
+			check(model.get_child_count()==3,"Missing car parts")
+			model.free()
+	for id in Models.HOUSES:
+		check(Models.parts("House_"+id).size()==1,"House mesh")
+		check(Models.parts("House_"+id+"_fractured").size()==12,"House debris")
+	game.driver.switch_mode()
+	check(game.driver.walking and game.car.brake>0,"Exit car")
+	game.driver.walk(0.016,0,true,false,false)
+	game.driver.show_gear()
+	check(paused and game.driver.weapon_wheel.visible,"Equipment wheel")
+	game.driver.select_weapon(0)
+	check(not paused and game.driver.attack.text=="Messer","Equipment selection")
+	game.driver.switch_mode()
+	check(not game.driver.walking,"Enter car")
+	var jobs = game.jobs
+	check(game.driver.traffic.vehicles.size()==5,"Parked and moving cars")
+	var parked = game.driver.traffic.vehicles[0]
+	game.driver.switch_mode()
+	game.driver.walker.position = parked.position+Vector3.RIGHT*3
+	game.driver.walk(0.016,0,false,false,false)
+	game.driver.use()
+	check(game.car.profile=="sedan" and parked.get_meta("profile")=="offroad","Vehicle takeover")
+	jobs.pursue(3)
+	jobs.tick(0.1,false)
+	check(jobs.police.helicopter!=null,"Helicopter")
+	jobs.cancel()
+	game.reset_player()
+	jobs.toggle()
+	check(jobs.menu.visible and paused,"Menu")
+	game.set_physics_process(false)
+	for kind in jobs.IDS.size():
+		jobs.start(kind)
+		for step in 8:
+			if jobs.job<0: break
+			if kind==4 and jobs.stage==1:
+				jobs.police.position = Vector3(40,1.32,-30)
+				game.car.position = Vector3(-35,1,25)
+				jobs.escape = 4.999
+			else:
+				game.car.position = jobs.target+Vector3.UP
+			game.car.linear_velocity = Vector3.ZERO
+			for i in 140:
+				jobs.tick(1.0/60,kind==6)
+				if jobs.job<0 or jobs.stage!=step: break
+		check(jobs.job<0 and jobs.result=="Auftrag geschafft",jobs.NAMES[kind])
+	game.scan.catalog = [
+		{"id":"valentina.stunt.drift","kind":"stuntChallenge","giver":"valentina","level":1,"reward":500,"title":"Drift","stars":0},
+		{"id":"valentina.stunt.combo","kind":"stuntChallenge","giver":"valentina","level":2,"reward":1400,"title":"Combo","stars":0}]
+	jobs.toggle()
+	jobs._choose(6)
+	check(not jobs.choices.get_child(0).disabled and jobs.choices.get_child(1).disabled,"Giver levels")
+	jobs.start(6,game.scan.catalog[1])
+	for i in 3: jobs.tick(1.0/60,true)
+	check(jobs.job<0 and jobs.result=="Auftrag geschafft","Drift combo")
+	jobs.start(5,{"id":"valentina.race.npc"})
+	check(jobs.challenge.rivals.size()==4,"Race participants")
+	jobs.tick(0.1,false)
+	jobs.cancel()
+	jobs.event_delay = 0
+	jobs.tick(0.1,false)
+	check(jobs.job>=0 and jobs.remaining>54,"World event")
+	jobs.start(1)
+	jobs.tick(100,false)
+	check(jobs.job<0 and jobs.result=="Zeit abgelaufen","Time limit")
+	for i in 5: game.driver.equip(i)
+	check(game.driver.owned.size()==5 and game.car.profile=="motorcycle","Shop gear")
+	for lot in get_nodes_in_group("lots"):
+		if lot.get_meta("asset").begins_with("House_"):
+			jobs._break_house(lot,lot.get_meta("asset"))
+			break
+	await physics_frame
+	print("Gameplay failures: ",failures)
+	quit(0 if failures==0 else 1)

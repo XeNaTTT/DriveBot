@@ -1,10 +1,16 @@
 extends RefCounted
 
 const LivingRoom = preload("res://scripts/living_room.gd")
+const Models = preload("res://scripts/ar_models.gd")
+var profile := "sport"
 var living_room := false
 
 const WIDTH := 12.0
 var cells := {}
+var gear := []
+var catalog := []
+var levels := {}
+var cash := 1500
 var points := 0
 var previous := Vector3.ZERO
 var armed := false
@@ -25,7 +31,12 @@ func spawn() -> Vector3:
 
 func load_map(data:Dictionary) -> void:
 	cells.clear()
+	if data.get("vehicle","") in Models.PROFILES or data.get("vehicle","")=="motorcycle": profile = data.vehicle
 	living_room = data.get("preset", "") == "living-room"
+	gear = data.get("gear",[])
+	catalog = data.get("catalog",[])
+	levels = data.get("levels",{})
+	cash = int(data.get("cash",1500))
 	points = int(data.get("points",0))
 	for pair in data.get("cells",[]):
 		if cells.size()>=8192: break
@@ -51,18 +62,9 @@ func build(city) -> void:
 			city.box(center+out*5.94,Vector3(12,0.22,0.13) if step.y else Vector3(0.13,0.22,12),Color("50ffdb"),false,0,true)
 			if edge.length_squared()<3 or decorated.size()>95 or decorated.has(edge): continue
 			decorated[edge]=true
-			if decorated.size()<=9:
-				var options := [city.GAS,city.CUSTOMS,city.HOTEL]
-				city.landmark(options[decorated.size()%3],center+out*13,atan2(out.x,out.z),78)
-				continue
-			var h := float(5+abs(edge.x*7+edge.y*11)%16)
-			var pos := center+out*WIDTH
-			city.box(pos+Vector3.UP*h/2,Vector3(9,h,9),Color("603969"))
-			for level in range(2,int(h)-1,3):
-				city.box(pos+Vector3.UP*level,Vector3(9.05,1.3,9.05),Color("39395f"))
-				city.box(pos+Vector3.UP*(level-0.8),Vector3(9.4,0.22,9.4),Color("df9677"))
-			city.box(pos+Vector3.UP*(h-1),Vector3(9.1,0.35,9.1),Color("ff519a"),false,0,true)
-			if decorated.size()<=16: city.palm(center+out*6.6,5)
+			var index := decorated.size()-1
+			var id: String = "Shop"+str(index) if index<5 else "House_"+Models.HOUSES[(index-5)%Models.HOUSES.size()]
+			Models.building(city,id,center+out*WIDTH,9.0,atan2(-out.x,-out.z))
 	var mid := Vector2(low+high)*WIDTH*0.5
 	city.collider(Vector3(mid.x,-0.25,mid.y),Vector3(high.x-low.x+1,0,high.y-low.y+1)*WIDTH+Vector3.UP*0.5)
 	for i in 56:

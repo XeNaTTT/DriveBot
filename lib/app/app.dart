@@ -67,7 +67,8 @@ class _DriveAssistantAppState extends State<DriveAssistantApp> {
           motionService: useRealSensors
               ? PhoneMotionSteeringService()
               : const MockMotionSteeringService(),
-          accountEntryPoint: AccountEntryButton(controller: controller),
+          accountBuilder: (vehicle) =>
+              AccountEntryButton(controller: controller, vehicle: vehicle),
         ),
       ),
     );
