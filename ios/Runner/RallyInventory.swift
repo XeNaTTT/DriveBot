@@ -103,6 +103,20 @@ struct RallyInventory {
 
   mutating func collectBill() { cash += 50; persistCash() }
 
+  // Keep the free knife, found rifle and paid reward IDs. Replaying a callback
+  // after arrest must not restore the confiscated money.
+  mutating func confiscate() {
+    stopBoost()
+    collected = collected.filter { $0.price == 0 }
+    installed.removeAll()
+    wings = false
+    remaining = 0
+    sirenActive = false
+    if let held, !collected.contains(held) { self.held = weapons.first }
+    cash = 0
+    persistCash()
+  }
+
   mutating func purchase(_ item: RallyItem) -> Bool {
     guard cash >= item.price, pick(item) else { return false }
     cash -= item.price

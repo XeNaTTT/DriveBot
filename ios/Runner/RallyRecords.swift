@@ -142,6 +142,17 @@ struct RallyRecordNotice {
     dirty = false
   }
 
+  @discardableResult func deductArrestPenalty() -> Int {
+    guard let total = best["total"] else { return 0 }
+    if total.value >= 10000 { defaults.set(true,forKey:"rally.portal") }
+    let loss = min(500,max(0,Int(total.value)))
+    best["total"] = RallyBest(chapter:total.chapter,value:total.value-Double(loss),
+      vehicle:total.vehicle,upgrades:total.upgrades,date:total.date)
+    dirty = true
+    flush()
+    return loss
+  }
+
   func awardPursuit(_ points:Int) {
     guard points>0 else { return }
     improve("total",value:(best["total"]?.value ?? 0)+Double(points),vehicle:"",upgrades:[])

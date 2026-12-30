@@ -48,7 +48,13 @@ Der Build führt zusätzlich `tests/gameplay.gd` aus. Dieser Test prüft Modelle
 
 ## THE OTHER SIDE · Kapitel 1 – Das unbekannte Signal
 
-Auf iOS öffnet **STORY** in der Garage die drei Karten. Nur die aktuelle Karte startet die AR-Fahrt. Der normale Garagenstart bleibt freie Fahrt und behält die bisherige Portalfreigabe. Die Story übernimmt während der Fahrt die Zielanzeige und unterdrückt neue freie Missionsangebote. Zum Wechsel zur freien Fahrt zurück in die Garage gehen.
+Auf iOS beginnt die Story in der freien AR-Fahrt. Nach der Platzierung erscheint auf erreichbarem Boden eine pinke Telefonzelle mit STORY-Schriftzug. Fahre oder gehe bis auf 13,5 cm heran und tippe auf **☎ STORY**. Während eines Rennens, einer Mission, einer Missionsvorschau oder einer Verfolgung ist der Anruf gesperrt. Die drei Karten erlauben Start oder Fortsetzung in derselben AR-Sitzung. Zu Fuß kehrst du danach zum Fahrzeug zurück. Nach Kapitelabschluss entfällt die Zelle.
+
+Das Portalsymbol rechts vom Punktestand leuchtet bei Freischaltung gelb. Eine Festnahme in AR oder Godot kostet das gesamte Bargeld, die gekaufte Ausrüstung einschließlich Motorrad und 500 Punkte bis mindestens null. Storyfortschritt und freigeschalteter Portalzugang bleiben erhalten.
+
+Das freie Taxi erhält 20 Sekunden mehr Zeit (in Godot regulär 110 Sekunden). In AR wird das entfernteste geprüfte Ziel jenseits eines Durchgangs bevorzugt. In den ersten acht Sekunden nach Abholung gilt ein Mindestabstand von 1,60 m, danach reichen bei wenig Platz wieder 88 cm. In Godot zählt das am weitesten auseinanderliegende Paar der Route.
+
+Der normale Garagenstart bleibt freie Fahrt und behält die bisherige Portalfreigabe. Die Story übernimmt während der Fahrt die Zielanzeige und unterdrückt neue freie Missionsangebote. Zum Wechsel zur freien Fahrt zurück in die Garage gehen.
 
 | Auftrag | Ablauf | Einmalige Gutschrift |
 | --- | --- | --- |

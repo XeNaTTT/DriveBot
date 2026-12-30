@@ -49,6 +49,8 @@ import WebKit
   private var pendingMap: String?
   private static let shops: [RallyItem] = [.nos,.motorcycle,.siren,.wings,.rocket]
   private var buy: ((RallyItem)->Bool)?
+  private var confiscate: (() -> Void)?
+  private var lastArrest = 0
   private var credit: ((String,Int)->Bool)?
   private var progress: RallyMissionProgressStore?
   private var rewards: RallyMissionRewards?
@@ -60,12 +62,14 @@ import WebKit
             progress: RallyMissionProgressStore, inventory: RallyInventory,
             storySpeed:Float? = nil, storyYaw:Float = 0, arrival:(()->Void)? = nil,
             buy: @escaping (RallyItem) -> Bool, credit: @escaping (String,Int) -> Bool,
-            onReturn: @escaping () -> Void) -> Bool {
+            confiscate: @escaping () -> Void, onReturn: @escaping () -> Void) -> Bool {
     guard !active, let url=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"RallyAssets/Digital") else { return false }
     let config=WKWebViewConfiguration()
     self.progress = progress
     rewards = RallyMissionRewards(progress: progress)
     self.buy = buy
+    self.confiscate = confiscate
+    lastArrest = 0
     self.credit = credit
     job = nil
     guard let payload = Self.payload(map:map,vehicle:vehicle,progress:progress,inventory:inventory,storySpeed:storySpeed,storyYaw:storyYaw)
@@ -142,6 +146,14 @@ import WebKit
   func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
     guard let web=browser, message.webView === web, message.frameInfo.isMainFrame,
           web.url?.isFileURL==true, let event=message.body as? String else { return }
+    if event.hasPrefix("arrest:"), let id = Int(event.dropFirst(7)), id>lastArrest, pendingMap == nil {
+      lastArrest=id
+      job=nil
+      confiscate?()
+      RallyRecords.shared.deductArrestPenalty()
+      web.evaluateJavaScript("window.rallyScore=\(RallyWorldPortal.score);window.rallyCash=0;window.rallyPurchase=-1",completionHandler:nil)
+      return
+    }
     if event.hasPrefix("buy:") {
       let items = Self.shops
       guard let index = Int(event.dropFirst(4)), items.indices.contains(index),
@@ -225,6 +237,7 @@ import WebKit
     garageMotion?.stopDeviceMotionUpdates()
     garageMotion=nil; sending=false; neutral=nil
     browser=nil
+    confiscate=nil
     credit=nil
     progress=nil
     rewards=nil
@@ -310,11 +323,6 @@ struct RallyWorldStore {
         do {
           switch call.method {
           case "list": reply(try RallyWorldStore.local().files().map(\.lastPathComponent))
-          case "story":
-            guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-              .first(where: { $0.activationState == .foregroundActive })?.windows.first(where: \.isKeyWindow)
-            else { reply(false); return }
-            RallyStoryChapter.show(in:window) { reply($0) }
           case "open":
             let options = call.arguments as? [String:String]
             guard let id = options?["id"] ?? (call.arguments as? String),
@@ -324,7 +332,7 @@ struct RallyWorldStore {
             let map = try Self.map(for: id, points: RallyWorldPortal.score)
             var inventory = RallyInventory.starter()
             reply(game.open(in: window, map: map, replay: true, vehicle: options?["vehicle"] ?? "sport",
-              progress: RallyMissionProgressStore(), inventory: inventory, buy: { inventory.purchase($0) }, credit: { inventory.awardMission(id:$0,amount:$1) }, onReturn: {}))
+              progress: RallyMissionProgressStore(), inventory: inventory, buy: { inventory.purchase($0) }, credit: { inventory.awardMission(id:$0,amount:$1) }, confiscate: { inventory.confiscate() }, onReturn: {}))
           default: reply(FlutterMethodNotImplemented)
           }
         } catch {

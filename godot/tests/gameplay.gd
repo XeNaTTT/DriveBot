@@ -83,10 +83,29 @@ func run() -> void:
 	jobs.tick(0.1,false)
 	check(jobs.job>=0 and jobs.remaining>54,"World event")
 	jobs.start(1)
-	jobs.tick(100,false)
+	check(jobs.remaining==110,"Taxi extra time")
+	for a in jobs.route:
+		for b in jobs.route:
+			check(jobs.taxi_pair[0].distance_to(jobs.taxi_pair[1])>=a.distance_to(b),"Longest taxi route")
+	jobs.tick(111,false)
 	check(jobs.job<0 and jobs.result=="Zeit abgelaufen","Time limit")
 	for i in 5: game.driver.equip(i)
 	check(game.driver.owned.size()==5 and game.car.profile=="motorcycle","Shop gear")
+	game.scan.points = 750
+	jobs.pursue(1)
+	jobs.police.position = game.car.position
+	jobs.caught = 1.99
+	jobs.tick(0.02,false)
+	check(game.scan.points==250 and game.scan.cash==0,"Arrest penalty")
+	check(game.driver.owned.is_empty() and not game.driver.wings.visible and not game.driver.siren.visible,"Confiscation")
+	check(game.car.profile!="motorcycle" and not game.driver.weapons.has("Rakete"),"Bike and rockets")
+	jobs.tick(0.1,false)
+	check(game.scan.points==250,"Single penalty per arrest")
+	jobs.pursue(1)
+	jobs.police.position = game.car.position
+	jobs.caught = 1.99
+	jobs.tick(0.02,false)
+	check(game.scan.points==0,"No negative points")
 	for lot in get_nodes_in_group("lots"):
 		if lot.get_meta("asset").begins_with("House_"):
 			jobs._break_house(lot,lot.get_meta("asset"))

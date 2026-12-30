@@ -33,19 +33,54 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   fileprivate static let logger = Logger(subsystem: "de.drivebot", category: "ARPlacement")
   private let root = UIView()
   private let story = RallyStoryDirector()
+  private let booth = RallyPhoneBooth()
+  private var boothAvailable:Bool {
+    !story.active && !RallyRecords.shared.chapter.arrived && !missionDirector.hasActiveMission &&
+    missionDirector.previewedOffer == nil && !checkpointRace.isActivelyRacing && police.stars==0 &&
+    !police.arrestPending && (mode == .driving || mode == .onFoot)
+  }
+
+  @objc private func answerPhone() {
+    guard boothAvailable, phase == .ready, !trackingInterrupted, !booth.answer.isHidden,
+          !booth.presenting, settingsPanel.isHidden else { return }
+    releaseInputs()
+    portal.interrupt()
+    physics.setPaused(true)
+    booth.show(in:root) { [weak self] play in
+      guard let self else { return }
+      self.previousTime=0
+      if play && self.phase == .ready && !self.trackingInterrupted {
+        self.missionDirector.reset()
+        self.missionVisuals.reset()
+        self.missionActionButton.isHidden=true
+        self.worldEventDirector.dismissActiveEvent()
+        self.worldEventToast.show(nil)
+        self.booth.clear(self.coordinator)
+        self.portal.clear(self.coordinator)
+        self.story.start()
+        if self.mode == .onFoot { self.portal.message("Zum Fahrzeug zurückkehren") }
+      }
+      self.physics.setPaused(self.mode != .driving || self.trackingInterrupted)
+    }
+  }
   private let portal = RallyWorldPortal()
   private var returningAfter:TimeInterval?
 
   private func advancePortal(_ link:CADisplayLink) -> Bool {
     guard phase == .ready, settingsPanel.isHidden, !trackingInterrupted, !physicsFailed,
           let car=currentCar, let frame=arView.session.currentFrame, case .normal=frame.camera.trackingState,
-          simd_length(car.position)<1000 else { story.pause(); portal.interrupt(); return false }
+          simd_length(car.position)<1000 else { booth.answer.isHidden=true; story.pause(); portal.interrupt(); return false }
     let taxi=story.taxi || missionDirector.exploringTaxi
     let pos=car.position
     if mode == .driving && simd_length(arView.cameraTransform.translation)<1000 {
       portal.atlas.update(district,player:pos,camera:arView.cameraTransform.translation,taxi:taxi,now:link.timestamp)
       if missionDirector.exploringTaxi { missionDirector.routeTaxi(to:portal.atlas.target) }
     }
+    if boothAvailable {
+      let player=avatar?.root.position(relativeTo:nil) ?? pos
+      booth.update(arView,district:district,portal:portal,coordinator:coordinator,player:player,now:link.timestamp)
+    } else { booth.answer.isHidden=true }
+    portal.atlas.phone = booth.point
     if story.active {
       guard mode == .driving, !checkpointRace.isActivelyRacing, lastSpeed.isFinite else {
         story.pause(); portal.interrupt(); return false
@@ -57,7 +92,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
       guard story.finale else { portal.interrupt(); return false }
     }
-    let drive=mode == .driving && !checkpointRace.isActivelyRacing && lastSpeed.isFinite &&
+    let drive = !police.arrestPending && mode == .driving && !checkpointRace.isActivelyRacing && lastSpeed.isFinite &&
       lastSpeed>0.015 && (lastValidState?.groundedWheelCount ?? 0)>0 && world.damage.health>0
     guard portal.tick(arView,district:district,coordinator:coordinator,car:pos,now:link.timestamp,
                       epoch:stuntGeneration,driving:drive,story:story.finale,notify:{
@@ -74,6 +109,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self?.world.inventory.purchase(item) ?? false
     },credit:{ [weak self] id, amount in
       self?.world.inventory.awardMission(id:id,amount:amount) ?? false
+    },confiscate:{ [weak self] in
+      self?.world.inventory.confiscate()
+      self?.digitalArrest=true
     },onReturn:{ [weak self] in
       guard let self else { return }
       if self.story.finale { self.story.retry() }
@@ -375,6 +413,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   private func startSession() {
+    booth.clear(coordinator)
     story.reset(coordinator)
     portal.clear(coordinator)
     portal.atlas=RallyRoomAtlas()
@@ -396,7 +435,6 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     }
     scanGuide.reset()
     floors.reconstruction = hasSceneReconstruction && RallyIsolation.enabled("mesh")
-    scanGuide.usesReconstruction = hasSceneReconstruction
     arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
     phase = .scanning
     startDisplayLink()
@@ -558,7 +596,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     stickTouch.allowableMovement = .greatestFiniteMagnitude
     steeringPad.addGestureRecognizer(stickTouch)
     arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(place(_:))))
-    root.addSubview(scanGuide)
+    root.insertSubview(scanGuide,aboveSubview:arView)
+    booth.answer.translatesAutoresizingMaskIntoConstraints=false
+    booth.answer.addTarget(self,action:#selector(answerPhone),for:.touchUpInside)
+    root.addSubview(booth.answer)
     style(sprintButton,title:"SPRINT")
     sprintButton.titleLabel?.font = ComicControls.lettering(15)
     sprintButton.backgroundColor = UIColor(red:0.06,green:0.39,blue:0.35,alpha:0.94)
@@ -572,10 +613,14 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     root.addSubview(staminaBar)
     let guide = root.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
+      booth.answer.centerXAnchor.constraint(equalTo:guide.centerXAnchor),
+      booth.answer.bottomAnchor.constraint(equalTo:guide.bottomAnchor,constant:-14),
+      booth.answer.widthAnchor.constraint(equalToConstant:162),
+      booth.answer.heightAnchor.constraint(equalToConstant:48),
       scanGuide.centerXAnchor.constraint(equalTo:arView.centerXAnchor),
       scanGuide.centerYAnchor.constraint(equalTo:arView.centerYAnchor),
-      scanGuide.widthAnchor.constraint(equalToConstant:150),
-      scanGuide.heightAnchor.constraint(equalToConstant:150),
+      scanGuide.widthAnchor.constraint(equalTo:arView.widthAnchor),
+      scanGuide.heightAnchor.constraint(equalTo:arView.heightAnchor),
       sprintButton.trailingAnchor.constraint(equalTo:cycleButton.leadingAnchor,constant:-10),
       sprintButton.centerYAnchor.constraint(equalTo:equipmentButton.centerYAnchor),
       sprintButton.widthAnchor.constraint(equalToConstant:92),
@@ -911,6 +956,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     case .ready: message.text = ""
     case .interrupted: message.text = "Tracking eingeschränkt – Fahrt pausiert"
     }
+    if phase != .ready || !settingsPanel.isHidden { booth.answer.isHidden=true }
     if (phase != .scanning && phase != .aiming) || !settingsPanel.isHidden {
       scanGuide.resetPlacement()
       placementCandidate = nil
@@ -1123,6 +1169,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    booth.clear(coordinator)
+    story.reset(coordinator)
+    portal.clear(coordinator)
     missionDirector.reset()
     worldEventDirector.reset()
     missionVisuals.reset()
@@ -1985,7 +2034,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     displayLink = link
   }
   @MainActor private func frame(_ link: CADisplayLink) {
-    guard !portal.digital.active else { return }
+    guard !portal.digital.active, !booth.presenting else { return }
     if let stamp=returningAfter, let frame=arView.session.currentFrame,
        frame.timestamp>stamp, case .normal=frame.camera.trackingState {
       returningAfter=nil
@@ -2125,8 +2174,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       }
       return
     }
-    if plan.hud { portal.hud(root,visible:!story.active && phase == .ready && settingsPanel.isHidden) }
-    guard !recovering else { story.pause(); portal.interrupt(); return }
+    if plan.hud { portal.hud(root,visible:(!story.active || mode == .onFoot) && phase == .ready && settingsPanel.isHidden) }
+    guard !recovering else { booth.answer.isHidden=true; story.pause(); portal.interrupt(); return }
+    if digitalArrest && returningAfter == nil && !trackingInterrupted && !physicsStepPending && currentCar != nil {
+      digitalArrest=false
+      returnAfterArrest(digital:true)
+      return
+    }
     if advancePortal(link) { return }
     if phase != .ready || mode != .driving || world.damage.percent >= 100 || !settingsPanel.isHidden { checkpointRace.pause() }
     if plan.hud {
@@ -2145,6 +2199,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
         let missionTarget = story.guide ?? (missionDirector.exploringTaxi ? portal.atlas.waypoint : nil)
           ?? missionDirector.activeTargetPoint ?? (checkpointRace.isActivelyRacing ? nil : portal.position)
+          ?? (boothAvailable ? booth.point : nil)
         let missionColor = missionDirector.activeGiverColorHex.map { hex in
           UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         }
@@ -2198,7 +2253,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         if district.missionReservation == nil {
           district.missionReservation = { [weak self] box in
             guard let self else { return false }
-            return (self.story.reserved.map { box.blocks($0,margin:0.12) } ?? false) || self.missionDirector.reserves(box) || (self.portal.position.map { box.blocks($0,margin:0.12) } ?? false)
+            return (self.booth.point.map { box.blocks($0,margin:0.065) } ?? false) || (self.story.reserved.map { box.blocks($0,margin:0.12) } ?? false) || self.missionDirector.reserves(box) || (self.portal.position.map { box.blocks($0,margin:0.12) } ?? false)
           }
         }
         RallyPerformance.measure("Explore district") {
@@ -2588,9 +2643,56 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     destruction.explode(at:point,stage:stage,view:arView)
   }
 
-  @MainActor private func returnAfterArrest() {
-    guard let car=currentCar else { return }
+  private var digitalArrest=false
+
+  private func impoundBike(_ previous:StreetCar) -> StreetCar {
+    for vehicle in district.fleet.cars where vehicle.isBike && vehicle !== previous {
+      district.fleet.destroy(vehicle)
+    }
+    guard previous.isBike else { return previous }
+    if let original = district.fleet.cars.first(where:{ $0.model == nil && !$0.isBike && $0.control == .vacant }) {
+      district.fleet.destroy(previous)
+      original.control = .player
+      original.simulated=false
+      original.coasting=false
+      return original
+    }
+    // The original vehicle may already have been destroyed or streamed out.
+    let visual=RallyVehicleVisual.build(profile:"compact")
+    let length=visual.root.visualBounds(relativeTo:visual.root).extents.z
+    visual.root.scale=SIMD3(repeating:RallyScale.metres(6.5)/max(0.001,length))
+    coordinator.remove(previous.visual.root)
+    previous.pose.addChild(visual.root)
+    let replacement=StreetCar(pose:previous.pose,visual:visual,model:nil,profile:"compact",floorY:previous.floorY)
+    replacement.control = .player
+    district.fleet.cars.removeAll { $0 === previous }
+    district.fleet.cars.append(replacement)
+    return replacement
+  }
+
+  @MainActor private func returnAfterArrest(digital:Bool=false) {
+    guard let previous=currentCar else { return }
     police.arrestPending=false
+    if !digital {
+      world.inventory.confiscate()
+      let lost=RallyRecords.shared.deductArrestPenalty()
+      portal.message("  −"+String(lost)+" PTS · Geld und Käufe weg  ")
+    }
+    refreshSiren(active:false)
+    coordinator.remove(wingModel)
+    wingModel=nil; deployed=false
+    coordinator.remove(stripes); stripes=nil
+    coordinator.remove(plume); plume=nil
+    physics.wings(false)
+    physics.boost(false)
+    for vehicle in district.fleet.cars { vehicle.gear=RallyInstalledGear() }
+    let car=impoundBike(previous)
+    currentCar=car
+    vehiclePose=car.pose
+    vehicleVisualRoot=car.visual.root
+    wheels=car.visual.wheels
+    carRadius=simd_length(car.half)
+    placementFloorY=car.floorY
     invalidateStunts()
     releaseInputs()
     for u in police.units { police.retire(u,physics) }
@@ -2630,6 +2732,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.coordinator.remove(car.visual.root)
       car.visual=replacement;car.pose.addChild(replacement.root)
       self.vehicleVisualRoot=replacement.root;self.wheels=replacement.wheels
+      self.carModelCenter=replacement.root.visualBounds(relativeTo:replacement.root).center
       self.vehicleTrim=[]
       car.damage=RallyCarDamage();self.world.damage=car.damage
       self.calibrateSteering()

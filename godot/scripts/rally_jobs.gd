@@ -15,7 +15,7 @@ const STEPS := [
 	["Schatz orten"],
 	["Am Pannenauto halten und reparieren"],
 	["Tor 1/3","Tor 2/3","Tor 3/3","Einparken · halten"]]
-const LIMIT := [45,90,75,60,90,50,60,75,60,65]
+const LIMIT := [45,110,75,60,90,50,60,75,60,65]
 # A continuous loop on open floor around the table.
 const TRACK := [Vector2(36,29),Vector2(-30,34),Vector2(-38,-24),Vector2(0,-34),Vector2(39,-23)]
 const EVENTS := [["roadsideBreakdown",8],["droppedCargo",0],["streetRivalChallenge",5],
@@ -34,6 +34,8 @@ var marker := Node3D.new()
 var prop: Node3D
 var police
 var stars := 0
+var arrests := 0
+var taxi_pair: Array[Vector3] = []
 var escape := 0.0
 var caught := 0.0
 var job := -1
@@ -198,9 +200,25 @@ func toggle() -> void:
 	game.driver.attack.visible = game.driver.walking and not menu.visible
 	get_tree().paused = menu.visible
 
+# The connected route contains at most six waypoints. Use the widest pair
+# and make the nearer end the pickup. Keep endpoints stable during the fare.
+func taxi_stops() -> Array[Vector3]:
+	var stops: Array[Vector3] = []
+	var longest := -1.0
+	for a in route:
+		for b in route:
+			var distance := a.distance_squared_to(b)
+			if distance>longest:
+				longest = distance
+				stops.assign([a,b])
+	if stops.size()==2 and car.position.distance_squared_to(stops[1])<car.position.distance_squared_to(stops[0]):
+		stops.reverse()
+	return stops
+
 func start(kind: int, spec := {}) -> void:
 	if menu.visible: toggle()
 	_clear()
+	if kind==1: taxi_pair = taxi_stops()
 	job = kind
 	stage = 0
 	remaining = LIMIT[kind]
@@ -257,7 +275,7 @@ func _next() -> void:
 	if stage==1 and wanted>0: pursue(wanted)
 	var index := stage if job in [5,9] else job*2+stage
 	if job==7: index = randi_range(0,route.size()-1)
-	target = route[index%route.size()]
+	target = taxi_pair[stage] if job==1 else route[index%route.size()]
 	marker.position = target
 	marker.visible = job!=7
 	if job in [2,8] and stage==0:
@@ -304,7 +322,14 @@ func _chase(dt: float) -> void:
 	caught = caught+dt if distance<5.5 else 0
 	escape = escape+dt if distance>22 else 0
 	if caught>2:
-		finish("Erwischt")
+		arrests += 1
+		var lost := mini(500,game.scan.points)
+		game.scan.points -= lost
+		game.display_points = game.scan.points
+		game.scan.cash = 0
+		game.driver.confiscate()
+		game.scan.send("arrest:"+str(arrests))
+		finish("Erwischt · Geld und Käufe weg · −%d PTS" % lost)
 		game.reset_player()
 	elif escape>=5:
 		police.queue_free()

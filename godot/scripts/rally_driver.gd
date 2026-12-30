@@ -236,6 +236,24 @@ func use() -> void:
 	game.scan.send("buy:"+str(item))
 	cooldown = 0.5
 
+func confiscate() -> void:
+	if car.profile=="motorcycle" and (1 in owned or game.scan.profile=="motorcycle"):
+		car.change_vehicle("sport" if game.scan.profile=="motorcycle" else game.scan.profile)
+	for vehicle in traffic.vehicles:
+		if vehicle.get_meta("profile")=="motorcycle":
+			vehicle.get_meta("visual").queue_free()
+			traffic.park(vehicle,"sedan")
+	owned.clear()
+	game.scan.gear.clear()
+	siren.hide()
+	wings.hide()
+	weapons.erase("Rakete")
+	selected = 0
+	attack.text = weapons[0]
+	interact.hide()
+	car.nos = 0
+	car.boosting = false
+
 func equip(item: int) -> void:
 	if item in owned: return
 	owned.append(item)

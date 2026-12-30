@@ -5,9 +5,45 @@ import UIKit
   let digital=RallyDigitalView()
   lazy var atlas=RallyRoomAtlas()
   static var score:Int { Int(RallyRecords.shared.best["total"]?.value ?? 0) }
+  static var unlocked:Bool {
+    score>=10000 || RallyRecords.shared.chapter.open || UserDefaults.standard.bool(forKey:"rally.portal")
+  }
+
+  // Match the twin energy arcs and floor light of the world-space portal.
+  private static func badge(open:Bool) -> UIImage {
+    UIGraphicsImageRenderer(size:CGSize(width:23,height:20)).image { _ in
+      for layer in 0...1 {
+        let arc = UIBezierPath(arcCenter:CGPoint(x:11.5,y:17),radius:layer==0 ? 9 : 6,
+          startAngle:.pi,endAngle:2 * .pi,clockwise:true)
+        arc.lineWidth=2
+        arc.lineCap = .round
+        (layer==0 ? UIColor.systemPink : ComicControls.mint).setStroke()
+        arc.stroke()
+      }
+      (open ? ComicControls.lemon : ComicControls.mint).setFill()
+      UIBezierPath(ovalIn:CGRect(x:2,y:17,width:19,height:2)).fill()
+      if open { UIBezierPath(ovalIn:CGRect(x:8,y:12,width:7,height:5)).fill() }
+    }
+  }
+  private static let badges = [badge(open:false),badge(open:true)]
+  static func formatScore(_ label:UILabel,value:Int,open:Bool,star:Bool=false) {
+    let count=value.formatted(.number.locale(Locale(identifier:"de_DE")))
+    let caption=(star ? "★ " : "")+count+(open ? " PTS  " : " / 10.000  ")
+    guard label.accessibilityValue != caption else { return }
+    label.accessibilityValue=caption
+    label.accessibilityLabel=open ? "Portal geöffnet" : "Portal ab 10.000 Punkten"
+    label.adjustsFontSizeToFitWidth=true
+    label.minimumScaleFactor=0.65
+    let icon=NSTextAttachment()
+    icon.image=badges[open ? 1 : 0]
+    icon.bounds=CGRect(x:0,y:-4,width:23,height:20)
+    let text=NSMutableAttributedString(string:caption)
+    text.append(NSAttributedString(attachment:icon))
+    label.attributedText=text
+  }
   private let label=UILabel(), note=UILabel(), progress=UIProgressView(progressViewStyle:.bar)
   private var displayed=RallyWorldPortal.score, previous=RallyWorldPortal.score
-  private var permanent=UserDefaults.standard.bool(forKey:"rally.portal")
+  private var permanent=false
   private var anchor:AnchorEntity?
   private var city:Entity?
   private var ring=Entity()
@@ -54,12 +90,12 @@ import UIKit
     if value>previous { message("+ "+String(value-previous)+" PTS") }
     previous=value
     displayed=min(value,displayed+max(1,(value-displayed)/3))
-    label.text=String(displayed)+(value>=10000 ? " PTS  ◆" : " / 10 000")
-    progress.setProgress(min(1,Float(value)/10000),animated:true)
-    if !permanent && rrUnlocked(false,Int64(value)) {
+    if !permanent && Self.unlocked {
       permanent=true
       UserDefaults.standard.set(true,forKey:"rally.portal")
     }
+    Self.formatScore(label,value:displayed,open:permanent)
+    progress.setProgress(permanent ? 1 : min(1,Float(value)/10000),animated:true)
   }
   func clear(_ coordinator:RallySceneCoordinator) {
     coordinator.remove(anchor)

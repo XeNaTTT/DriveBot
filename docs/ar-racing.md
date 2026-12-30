@@ -182,16 +182,13 @@ conclusively.
 
 ## Scan rendering
 
-On LiDAR devices RealityKit's `showSceneUnderstanding` renderer displays the
-session's real reconstructed mesh. Confirmed plane anchors get a subtle teal
-surface and the valid centre raycast gets a teal marker. These entities have no
-RealityKit physics components; collision remains exclusively in Jolt. Mesh
-collider conversion is coalesced for 350 ms and sent as indexed 3D triangles to
-the serialized Jolt world. This is the race track representation; no invented
-remote upload API is involved. The scan is hidden after successful
-placement and can be restored with **Scan anzeigen**. Without scene
-reconstruction the UI explicitly reports limited plane-only mode; it never
-invents a completion percentage.
+Before placement a mint grid follows the boundaries of detected horizontal
+and vertical planes. The guide clips lines at the camera and draws up to
+420 segments at roughly 8 Hz. The bar measures the floor beneath the reticle.
+Plane size and coverage each contribute 35%, and three stable measurements
+add 10% each. Placement requires clear ground wider than 30 cm in both axes,
+at least six of eight surrounding hits on that plane, and a stable center.
+Tap to place once the reticle turns mint. Tracking loss resets the samples.
 
 ## Vehicle rendering and asset sources
 
@@ -369,10 +366,8 @@ RallyPhysicsSystem.cpp builds the same pinned PhysicsSystem using Jolt's direct 
 
 The placement path also keeps an incomplete-stage marker until the first successful driving step. After an interrupted attempt **Diagnose kopieren** includes that marker and build information. An incomplete marker may also result from closing the app. The earlier packed AR mesh reader fix remains in place.
 
-### Room sweep and race start
-
-Before placement, the guide samples the camera at roughly 8 Hz. Aim level, turn 35° left, then sweep slowly to 35° right. Each of eight headings needs 0.6 s of tracked observations with reconstruction evidence. On LiDAR this is a nonempty mesh anchor in the viewing direction (a coverage estimate, not a measured percentage). Without reconstruction the guide uses planes or world mapping. Tracking loss cancels partial dwell. Completed headings survive a pause, a fresh AR session starts empty. The stable floor check follows the sweep.
+### Placement and race start
 
 At green all four drivers release the grid brake when their path is clear. Two parallel launch lanes lead into normal route planning after 7.5 cm past the start origin. Local floor support follows small AR height corrections, while checking flatness and nearby obstacles. A missing distant route allows at most a verified 9 cm local target at a time. In the persistent race log compare routes, clear lanes, gas, moving vehicles and returned poses to distinguish planning, propulsion and rendering problems.
 
-Device check: start facing the floor, then pan quickly, pause tracking and complete a slow sweep. Verify placement stays locked until coverage and stable ground. Race twice with the player stationary at green and check all four opponents leave, negotiate the first gate and stop for actual obstacles. Repeat after rescanning, with and without LiDAR.
+Device check: start facing the floor, then pan quickly, pause tracking and aim at a clear floor without turning. Verify placement stays locked until coverage and stable ground. Race twice with the player stationary at green and check all four opponents leave, negotiate the first gate and stop for actual obstacles. Repeat after rescanning, with and without LiDAR.
