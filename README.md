@@ -37,3 +37,31 @@ flutter run
 
 Use a physical iOS or Android device for motion sensors. Detailed classified
 room meshes require a scene-reconstruction-capable iOS device (typically LiDAR).
+
+## Local code navigation with SpannerCG
+
+[SpannerCG](https://github.com/cloudspannerecosystem/spannercg) is an optional
+development tool. Run these commands from the DriveBot root with Node.js
+22.16+ and npm. The first invocation downloads the pinned CLI. With no
+Spanner backend configured, it builds a local SQLite graph in the ignored
+`.spannercg/` directory. No Google Cloud account or Docker service is needed.
+If you already have a shared backend configured, check `status` before
+indexing. Both `index` and `sync` can publish graph data to that backend.
+
+```sh
+npx -y @google-cloud/spannercg@0.1.19 status
+npx -y @google-cloud/spannercg@0.1.19 index --no-store-source
+npx -y @google-cloud/spannercg@0.1.19 explore "RallyWorldPortal RallyRoomAtlas"
+```
+
+Refresh the graph after a pull or a branch switch with
+`npx -y @google-cloud/spannercg@0.1.19 sync --no-store-source`.
+The index is specific to this checkout. Repeat the initial index in a new clone.
+
+Open a fresh Codex session at the repository root in a trusted checkout
+to load the project MCP configuration from `.codex/config.toml`.
+Ask `spannercg_explore` which Swift files use `RallyRoomAtlas`.
+If your client ignores project MCP settings, the CLI works independently.
+Swift and Dart references are inferred. Check native channel names and
+WebKit messages in source. For GDScript use, for example,
+`git grep -n 'scan.load_map' -- godot`.
