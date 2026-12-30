@@ -773,9 +773,9 @@ final class RallyMissionDirector {
       }
 
     case .pickUpPassenger:
-      if !telemetry.isOnFoot, let target = obj.targetPoint,
-         simd_distance(telemetry.position, target) <= obj.requiredRadius,
-         telemetry.speed <= config.taxiStopSpeed {
+      if let target = obj.targetPoint,
+         Self.taxiStopped(distance:simd_distance(telemetry.position,target),speed:telemetry.speed,
+           driving:!telemetry.isOnFoot,eligible:true,radius:obj.requiredRadius,config:config) {
         pendingActionPrompt = RallyMissionActionPrompt(
           kind: .pickUpPassenger,
           title: "FAHRGAST AUFNEHMEN",
@@ -786,8 +786,8 @@ final class RallyMissionDirector {
 
     case .dropOffPassenger:
       if let target = obj.targetPoint,
-         rrTaxiStop(!telemetry.isOnFoot,mission.passengerBoarded,simd_distance(telemetry.position,target),
-                    obj.requiredRadius,telemetry.speed,config.taxiStopSpeed) {
+         Self.taxiStopped(distance:simd_distance(telemetry.position,target),speed:telemetry.speed,
+           driving:!telemetry.isOnFoot,eligible:mission.passengerBoarded,radius:obj.requiredRadius,config:config) {
         mission.passengerBoarded = false
         advance = true
       }
@@ -1268,5 +1268,12 @@ final class RallyMissionDirector {
     lastAcceptedOffer = nil
     lastOfferGenerationTime = -.infinity
     onMissionCleanup?(vehicle)
+  }
+}
+
+extension RallyMissionDirector {
+  static func taxiStopped(distance:Float, speed:Float, driving:Bool, eligible:Bool,
+                          radius:Float? = nil, config:RallyMissionConfiguration = .default) -> Bool {
+    rrTaxiStop(driving,eligible,distance,radius ?? config.objectiveReachRadius,speed,config.taxiStopSpeed)
   }
 }

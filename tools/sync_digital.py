@@ -19,5 +19,5 @@ for key in ('chargeTicks','duration','bonus'):
     values[key] = [float(n.strip().rstrip('f')) for n in raw.split(',')]
 values['minForward'] = float(re.search(r'minForward = ([.0-9]+)',src)[1])*130
 (OUT/'drift.json').write_bytes((json.dumps(values,sort_keys=True)+'\n').encode())
-for effect in ('tap','boost','bank','pickup','siren','crunch','trick'):
+for effect in ('best','tap','boost','bank','pickup','siren','crunch','trick'):
     shutil.copyfile(ROOT / 'ios/Runner/RallyAssets' / (effect+'.wav'), OUT/'ar'/(effect+'.wav'))
