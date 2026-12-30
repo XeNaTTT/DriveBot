@@ -20,9 +20,12 @@ int main(void) {
   CHECK(!rrMissionTransitionAllowed(RRMissionActive, RRMissionActive));
 
   // Time limit scaling from drivable path
-  double easy = rrMissionTimeLimit(0.8f, 0.44f, 2, 1, 1);
-  double medium = rrMissionTimeLimit(0.8f, 0.44f, 2, 1, 2);
-  double hard = rrMissionTimeLimit(0.8f, 0.44f, 2, 1, 3);
+  // Short routes hit the minimum for both medium and hard.
+  CHECK(rrMissionTimeLimit(0.8f, 0.44f, 2, 1, 2) == 18.0);
+  CHECK(rrMissionTimeLimit(0.8f, 0.44f, 2, 1, 3) == 18.0);
+  double easy = rrMissionTimeLimit(4.0f, 0.44f, 2, 1, 1);
+  double medium = rrMissionTimeLimit(4.0f, 0.44f, 2, 1, 2);
+  double hard = rrMissionTimeLimit(4.0f, 0.44f, 2, 1, 3);
   CHECK(easy > medium && medium > hard);
   CHECK(rrMissionTimeLimit(0.05f, 0.5f, 0, 0, 3) >= 18.0);
   CHECK(rrMissionTimeLimit(50.0f, 0.1f, 20, 20, 1) <= 240.0);

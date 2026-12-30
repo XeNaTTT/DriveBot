@@ -29,5 +29,6 @@ run --fixed-fps 60 --script tests/drive.gd
 run --fixed-fps 60 --script tests/portal.gd
 run --fixed-fps 60 --script tests/living_room.gd
 run --fixed-fps 60 --script tests/gameplay.gd
+run --fixed-fps 60 --script tests/story.gd
 run --export-release Web "$PWD/godot/build/index.html"
 python3 tools/package_world.py

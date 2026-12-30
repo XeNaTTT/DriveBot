@@ -82,6 +82,16 @@ func _ready() -> void:
 		driver.setup(self)
 	get_viewport().size_changed.connect(relayout)
 	session.start()
+	if scan.arrival_speed>0:
+		var yaw = scan.arrival.get("yaw",0)
+		if State.number(yaw,-0.25,0.25): car.rotation.y = yaw
+		var charge = scan.arrival.get("nos",1)
+		if State.number(charge,0,1): car.nos = charge
+		driver.wings.visible = scan.arrival.get("wings",false)==true
+		driver.siren.visible = scan.arrival.get("siren",false)==true
+		car.linear_velocity = car.transform.basis.z*scan.arrival_speed
+		snap_camera()
+		preload("res://scripts/story_arrival.gd").welcome(self)
 	if scan.active(): scan.send("ready")
 
 func relayout() -> void:

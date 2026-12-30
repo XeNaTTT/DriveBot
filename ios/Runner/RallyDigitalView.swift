@@ -6,6 +6,9 @@ import WebKit
 @MainActor final class RallyDigitalView: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
   private weak var browser:WKWebView?
   private var finish:(()->Void)?
+  private var crossing=RallyStoryCrossing()
+  private var timeout:DispatchWorkItem?
+  private var saving=false
   private var pendingMap: String?
   private static let shops: [RallyItem] = [.nos,.motorcycle,.siren,.wings,.rocket]
   private var buy: ((RallyItem)->Bool)?
@@ -18,6 +21,7 @@ import WebKit
 
   func open(in root: UIView, map: String, replay: Bool = false, vehicle: String,
             progress: RallyMissionProgressStore, inventory: RallyInventory,
+            storySpeed:Float? = nil, storyYaw:Float = 0, arrival:(()->Void)? = nil,
             buy: @escaping (RallyItem) -> Bool, credit: @escaping (String,Int) -> Bool,
             onReturn: @escaping () -> Void) -> Bool {
     guard !active, let url=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"RallyAssets/Digital") else { return false }
@@ -27,7 +31,7 @@ import WebKit
     self.buy = buy
     self.credit = credit
     job = nil
-    guard let payload = Self.payload(map:map,vehicle:vehicle,progress:progress,inventory:inventory)
+    guard let payload = Self.payload(map:map,vehicle:vehicle,progress:progress,inventory:inventory,storySpeed:storySpeed,storyYaw:storyYaw)
     else { return false }
     config.websiteDataStore = .nonPersistent()
     let scripts=config.userContentController
@@ -35,9 +39,11 @@ import WebKit
     scripts.addUserScript(WKUserScript(source:"window.rallyMap=JSON.stringify("+payload+");",
       injectionTime:.atDocumentStart,forMainFrameOnly:true))
     let web=WKWebView(frame:root.bounds,configuration:config)
+    crossing.arrival = storySpeed == nil ? nil : arrival
     browser=web
     finish=onReturn
-    pendingMap = replay ? nil : map
+    pendingMap = map
+    saving = !replay
     web.navigationDelegate=self
     web.isOpaque=false
     web.backgroundColor=UIColor(red:0.06,green:0.04,blue:0.14,alpha:1)
@@ -58,15 +64,25 @@ import WebKit
       exit.widthAnchor.constraint(equalToConstant:62),exit.heightAnchor.constraint(equalToConstant:44)])
     exit.addTarget(self,action:#selector(close),for:.touchUpInside)
     UIView.animate(withDuration:0.32) { web.alpha=1 }
+    let watchdog=DispatchWorkItem { [weak self,weak web] in
+      if let web, self?.browser === web, self?.pendingMap != nil { self?.close() }
+    }
+    timeout=watchdog
+    DispatchQueue.main.asyncAfter(deadline:.now()+35,execute:watchdog)
     web.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent())
     return true
   }
   static func payload(map: String, vehicle: String, progress: RallyMissionProgressStore,
-                      inventory: RallyInventory) -> String? {
+                      inventory: RallyInventory,storySpeed:Float? = nil, storyYaw:Float = 0) -> String? {
     guard var result = (try? JSONSerialization.jsonObject(with: Data(map.utf8))) as? [String:Any]
     else { return nil }
     let profiles = ["sport","offroad","compact","pickup","sedan","convertible","motorcycle"]
     result["vehicle"] = profiles.contains(vehicle) ? vehicle : "sport"
+    if let speed=storySpeed, speed.isFinite {
+      result["story"] = ["chapter":1,"energy":100,"speed":min(26,max(2,speed*130)),
+        "yaw":storyYaw,"wings":inventory.wings,"siren":inventory.sirenActive,
+        "nos":min(1,max(0,inventory.remaining/10))] as [String:Any]
+    }
     result["cash"] = inventory.cash
     result["gear"] = shops.indices.filter { inventory.collected.contains(shops[$0]) }
     result["levels"] = levels(progress)
@@ -134,8 +150,11 @@ import WebKit
     }
     switch event {
     case "ready":
+      timeout?.cancel(); timeout=nil
+      crossing.ready()
       guard let map = pendingMap else { return }
       pendingMap = nil
+      guard saving else { return }
       do { try RallyWorldStore.local().save(map) } catch {
         let notice = UILabel()
         notice.text = " Welt konnte nicht gespeichert werden "
@@ -158,8 +177,12 @@ import WebKit
   func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) {
     if webView === browser { close() }
   }
+  func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) {
+    if webView === browser { close() }
+  }
   @objc func close() {
     guard let web=browser else { return }
+    timeout?.cancel(); timeout=nil; crossing.close()
     browser=nil
     credit=nil
     progress=nil
@@ -246,6 +269,11 @@ struct RallyWorldStore {
         do {
           switch call.method {
           case "list": reply(try RallyWorldStore.local().files().map(\.lastPathComponent))
+          case "story":
+            guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+              .first(where: { $0.activationState == .foregroundActive })?.windows.first(where: \.isKeyWindow)
+            else { reply(false); return }
+            RallyStoryChapter.show(in:window) { reply($0) }
           case "open":
             let options = call.arguments as? [String:String]
             guard let id = options?["id"] ?? (call.arguments as? String),

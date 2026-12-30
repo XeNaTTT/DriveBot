@@ -88,8 +88,11 @@ import simd
     if now>=nextSave { save(); nextSave=now+5 }
   }
 
-  func gate(_ district:RallyDistrict, near p:SIMD3<Float>) -> SIMD3<Float>? {
-    previous.keys.compactMap(point).filter { q in
+  func gate(_ district:RallyDistrict, near p:SIMD3<Float>, story:Bool=false) -> SIMD3<Float>? {
+    if story {
+      return storyPoint(district,from:p,excluding:[],passenger:false,gate:true)
+    }
+    return previous.keys.compactMap(point).filter { q in
       let d=simd_distance(q,p)
       return d>0.22 && d<0.85 && district.map.covers(q,radius:0.085)
         && district.permits(q) && !district.fleet.cars.contains { simd_distance($0.position,q)<0.14 }
@@ -118,5 +121,32 @@ import simd
     }
     guard !cells.isEmpty, let data=try? JSONSerialization.data(withJSONObject:["cells":cells,"points":points]) else { return nil }
     return String(data:data,encoding:.utf8)
+  }
+}
+
+extension RallyRoomAtlas {
+  func storyPoint(_ district:RallyDistrict, from car:SIMD3<Float>, excluding:[SIMD3<Float>],
+                  passenger:Bool, gate:Bool) -> SIMD3<Float>? {
+    func valid(_ p:SIMD3<Float>) -> Bool {
+      guard connected(p), district.map.covers(p,radius:0.055), district.permits(p) else { return false }
+      if gate {
+        let n=simd_normalize(SIMD3<Float>(p.x-car.x,0,p.z-car.z))
+        return RallyCourse.fitsGate(at:p,normal:n,halfWidth:0.092,map:district.map,clear:district.permits)
+      }
+      return true
+    }
+    if passenger, let entry=RallyStoryProgress.destination(district.missionBuildings.map({$0.entry}),
+      from:car,excluding:excluding,valid:valid) { return entry }
+    return RallyStoryProgress.destination(previous.keys.compactMap(point),from:car,excluding:excluding,valid:valid)
+  }
+
+  func guide(to target:SIMD3<Float>, from car:SIMD3<Float>) -> SIMD3<Float> {
+    var cursor=Cell(target)
+    for _ in 0..<previous.count {
+      guard let p=point(cursor),let parent=previous[cursor],parent != cursor else { break }
+      if simd_distance(car,p)<0.24 { return cursor == Cell(target) ? target : p }
+      cursor=parent
+    }
+    return target
   }
 }

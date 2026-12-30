@@ -45,3 +45,30 @@ Der Build führt zusätzlich `tests/gameplay.gd` aus. Dieser Test prüft Modelle
 - Taxi im ersten Raum starten, offene Tür langsam scannen, Tracking unterbrechen und wiederherstellen, Ziel anfahren und halten. Mit geschlossener Tür wiederholen. Nach Erfolg Weiter antippen. Fehlerfall mit erneutem Versuch prüfen.
 - Zwei Handbremsdrifts innerhalb von drei Sekunden stabilisieren und Funken an beiden Hinterrädern sowie ×1,5 prüfen. Vollgas allein darf keine Combo starten. Bei reduzierter Bewegung bleiben die Funken aus.
 - Kamera bei gleichbleibendem Abstand heben. Die Höhe darf die Fassadenstufe nicht ändern. Speicherverbrauch mit vielen Fahrzeugen und Bruchstücken messen.
+
+## THE OTHER SIDE · Kapitel 1 – Das unbekannte Signal
+
+Auf iOS öffnet **STORY** in der Garage die drei Karten. Nur die aktuelle Karte startet die AR-Fahrt. Der normale Garagenstart bleibt freie Fahrt und behält die bisherige Portalfreigabe. Die Story übernimmt während der Fahrt die Zielanzeige und unterdrückt neue freie Missionsangebote. Zum Wechsel zur freien Fahrt zurück in die Garage gehen.
+
+| Auftrag | Ablauf | Einmalige Gutschrift |
+| --- | --- | --- |
+| GHOST SIGNAL | Drei verschiedene Sender der Reihe nach anfahren. Der Riss zeigt eine lokale RealityKit-Kulisse. | 2.000 |
+| THE PASSENGER | Zum Fahrgast fahren und 0,65 Sekunden anhalten. Nach der Fahrt am Ziel erneut anhalten. Der Koffer enthält den Schlüssel. | 3.000 |
+| BREAK THROUGH | Fünf Torflächen durchqueren. Jedes Tor lädt 20 Prozent. Nach der Öffnungssequenz selbst durch das Portal fahren. | 5.000 am fünften Tor |
+
+Der Director nutzt die bestehende Bildaktualisierung und den Wegbaum von RallyRoomAtlas. Die nächste Station wird aus den aktuell verbundenen Bodenflächen gewählt. Bei der Abholung haben befahrbare Gebäudeeingänge Vorrang. Fehlt ein Eingang, wartet der Fahrgast an einem erreichbaren freien Punkt. Nach dem Einsteigen sucht der Atlas einen Weg durch eine erkannte Tür. Nach 24 aktiven Sekunden darf er auch ein Ziel im selben Raum wählen. Die Fahrt hat kein Zeitlimit. Bei fehlender Fläche mehr freien Boden scannen. Torbreite und Auslauf werden mit RallyCourse geprüft. In kleinen Räumen darf eine Torposition wiederverwendet werden.
+
+RallyRecords schreibt den Kapitelstand (Version 1) zusammen mit dem Gesamtwert in den bisherigen Rekordeintrag. Der Auszahlungsstand zählt die lückenlos abgeschlossenen Belohnungsstufen. Alte Einträge ohne Kapitel beginnen bei null Storyfortschritt. Die Mission ergibt sich aus den bestätigten Schritten. AR-Koordinaten gehören nur zur aktuellen Sitzung. Ohne normales Tracking pausieren Fortschritt und Haltezeit.
+
+Erst die validierte Durchfahrt startet RallyDigitalView. Die lokale Webansicht erhält Fahrzeugprofil, auf die Ausfahrt begrenzten Winkel, umgerechnete Geschwindigkeit, NOS, Flügel, Sirene, Inventar, Punkte, Auftragsstufen und Kapitelenergie. Die Lackierung stammt aus dem jeweiligen Modell. Separate Lack- und Motortuningwerte sind im AR-Fahrprofil nicht durchgängig verfügbar. Die Ankunftstraße wird beim Storyeintritt ergänzt. Die gespeicherte Karte bleibt über das Profil ohne erneute Abschlusssequenz spielbar.
+
+Nur das erste lokale WebKit-Ereignis `ready` nach Initialisierung der Steuerung schließt das Kapitel ab. Bei Abbruch, WebKit-Fehler oder 35 Sekunden ohne Bestätigung verwirft die Ansicht die wartende Bestätigung. Nach Rückkehr zu AR bleibt der bezahlte Portalzustand gültig.
+
+### Prüfung auf dem Gerät
+
+1. Auf einem neuen Profil und einem Profil mit bereits freiem Portal starten. Vor jedem Neustart einen Teilschritt abschließen und nach dem Neustart an einem anderen Ort scannen.
+2. Fahrt mit und ohne erkannte Tür prüfen. Tracking vor einem Tor unterbrechen und nach Wiederherstellung durchfahren. HUD, Ton, Haptik und Sicht auf die Bedienelemente im Querformat prüfen.
+3. Am fünften Tor Punktestand prüfen. Beim ersten Laden über ‹ AR abbrechen, erneut durchfahren und die einmalige Kapitelbestätigung prüfen.
+4. Über das Rückportal weiterfahren und die gespeicherte Karte aus dem Profil öffnen. Spielzeit in mehreren Wohnungsgrößen und Speicherverbrauch auf dem Zielgerät messen.
+
+Die automatischen Prüfungen ergänzen RunnerTests, den Flutter-Garagentest und `godot/tests/story.gd`. Das iOS-Buildskript führt den Godot-Test vor dem Webexport aus.

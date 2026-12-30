@@ -1,8 +1,11 @@
 extends RefCounted
+const State = preload("res://scripts/state.gd")
 
 const LivingRoom = preload("res://scripts/living_room.gd")
 const Models = preload("res://scripts/ar_models.gd")
 var profile := "sport"
+var arrival := {}
+var arrival_speed := 0.0
 var living_room := false
 
 const WIDTH := 12.0
@@ -31,6 +34,8 @@ func spawn() -> Vector3:
 
 func load_map(data:Dictionary) -> void:
 	cells.clear()
+	arrival_speed = State.arrival_speed(data.get("story",{}))
+	arrival = data.story if arrival_speed>0 else {}
 	if data.get("vehicle","") in Models.PROFILES or data.get("vehicle","")=="motorcycle": profile = data.vehicle
 	living_room = data.get("preset", "") == "living-room"
 	gear = data.get("gear",[])
@@ -47,6 +52,7 @@ func build(city) -> void:
 	if living_room:
 		LivingRoom.new().build(city)
 		return
+	if arrival_speed>0: preload("res://scripts/story_arrival.gd").boulevard(city,cells)
 	var decorated := {}
 	var low := Vector2i.ZERO
 	var high := Vector2i.ZERO

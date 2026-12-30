@@ -2077,3 +2077,69 @@ extension RunnerTests {
     XCTAssertThrowsError(try reopened.replay(id: "../missing", points: 0))
   }
 }
+
+extension RunnerTests {
+  @MainActor func testStoryCheckpointsAndPortalRetry() {
+    for seed in [0, 12450] {
+      let name = "story."+UUID().uuidString
+      let defaults = UserDefaults(suiteName:name)!
+      defer { defaults.removePersistentDomain(forName:name) }
+      if seed > 0 {
+        let legacy = #"{"total":{"value":12450,"vehicle":"sport","upgrades":[],"date":0}}"#
+        defaults.set(Data(legacy.utf8),forKey:"rally.personal.v1")
+      }
+      var records = RallyRecords(defaults:defaults)
+      let steps: [RallyStoryProgress.Step] = [.start,.pickup,.signal,.signal,.gate,.signal,
+        .signal,.delivery,.pickup,.pickup,.delivery,.delivery,.gate,.gate,.gate,.gate,.arrival,.gate,.gate]
+      for (index,step) in steps.enumerated() {
+        records.advanceStory(step)
+        let saved = records.chapter
+        records = RallyRecords(defaults:defaults)
+        XCTAssertEqual(records.chapter,saved)
+        XCTAssertEqual(saved.mission,index < 5 ? 0 : index < 10 ? 1 : 2)
+        XCTAssertEqual(saved.boarded,index >= 8)
+        XCTAssertEqual(saved.key,index >= 10)
+        XCTAssertEqual(saved.open,index >= 17)
+        let award = index < 5 ? 0 : index < 10 ? 2000 : index < 17 ? 5000 : 10000
+        XCTAssertEqual(records.best["total"]?.value,Double(seed+award))
+      }
+      var callbacks = 0
+      let ready = { callbacks += 1; records.advanceStory(.arrival) }
+      var crossing = RallyStoryCrossing(arrival:ready)
+      crossing.close()
+      crossing.ready()
+      XCTAssertFalse(records.chapter.arrived)
+      XCTAssertTrue(records.chapter.open)
+      crossing.arrival = ready
+      crossing.ready()
+      crossing.ready()
+      crossing.close()
+      XCTAssertEqual(callbacks,1)
+      records.advanceStory(.arrival)
+      records.advanceStory(.start)
+      records.awardPursuit(5)
+      let restored = RallyRecords(defaults:defaults)
+      XCTAssertEqual(restored.chapter.mission,3)
+      XCTAssertTrue(restored.chapter.arrived)
+      XCTAssertEqual(restored.best["total"]?.value,Double(seed+10005))
+    }
+  }
+
+  func testStoryTrackingAndSingleRoom() {
+    let old = SIMD3<Float>(2,0,0), fresh = SIMD3<Float>(0,0,1)
+    XCTAssertEqual(RallyStoryProgress.destination([old,fresh],from:.zero,excluding:[old]) { _ in true },fresh)
+    XCTAssertEqual(RallyStoryProgress.destination([old,fresh],from:.zero,excluding:[]) { $0 != old },fresh)
+    XCTAssertEqual(RallyStoryProgress.destination([old],from:.zero,excluding:[]) { _ in false },nil)
+    var p = RallyStoryProgress()
+    _ = p.apply(.start)
+    _ = p.apply(.signal,tracking:false)
+    XCTAssertEqual(p.signals,0)
+    for _ in 0..<3 { _ = p.apply(.signal) }
+    _ = p.apply(.pickup)
+    XCTAssertFalse(p.mayPlaceLocal(after:23.9))
+    XCTAssertTrue(p.mayPlaceLocal(after:24))
+    _ = p.apply(.delivery)
+    XCTAssertEqual(p.apply(.gate,tracking:false),0)
+    XCTAssertEqual(p.gates,0)
+  }
+}

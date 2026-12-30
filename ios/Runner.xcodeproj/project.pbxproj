@@ -64,6 +64,7 @@
 		DBA50000000000000000000F /* RallySteeringPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA50000000000000000010F /* RallySteeringPanel.swift */; };
 		DB710000000000000000000F /* RallyRoomAtlas.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB710000000000000000010F /* RallyRoomAtlas.swift */; };
 		DB720000000000000000000F /* RallyWorldPortal.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB720000000000000000010F /* RallyWorldPortal.swift */; };
+		DB890000000000000000000F /* RallyStory.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB890000000000000000010F /* RallyStory.swift */; };
 		DB730000000000000000000F /* RallyDigitalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB730000000000000000010F /* RallyDigitalView.swift */; };
 		DBA300000000000000000002 /* ArRacingViewFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA300000000000000000102 /* ArRacingViewFactory.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
@@ -158,6 +159,7 @@
 		DBA50000000000000000010F /* RallySteeringPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallySteeringPanel.swift; sourceTree = "<group>"; };
 		DB710000000000000000010F /* RallyRoomAtlas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyRoomAtlas.swift; sourceTree = "<group>"; };
 		DB720000000000000000010F /* RallyWorldPortal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyWorldPortal.swift; sourceTree = "<group>"; };
+		DB890000000000000000010F /* RallyStory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyStory.swift; sourceTree = "<group>"; };
 		DB730000000000000000010F /* RallyDigitalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyDigitalView.swift; sourceTree = "<group>"; };
 		DBA300000000000000000102 /* ArRacingViewFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArRacingViewFactory.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
@@ -288,6 +290,7 @@
 				DBA50000000000000000010F /* RallySteeringPanel.swift */,
 				DB710000000000000000010F /* RallyRoomAtlas.swift */,
 				DB720000000000000000010F /* RallyWorldPortal.swift */,
+				DB890000000000000000010F /* RallyStory.swift */,
 				DB730000000000000000010F /* RallyDigitalView.swift */,
 				DBA300000000000000000102 /* ArRacingViewFactory.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
@@ -503,6 +506,7 @@
 				DBA50000000000000000000F /* RallySteeringPanel.swift in Sources */,
 				DB710000000000000000000F /* RallyRoomAtlas.swift in Sources */,
 				DB720000000000000000000F /* RallyWorldPortal.swift in Sources */,
+				DB890000000000000000000F /* RallyStory.swift in Sources */,
 				DB730000000000000000000F /* RallyDigitalView.swift in Sources */,
 				DBA300000000000000000002 /* ArRacingViewFactory.swift in Sources */,
 				DBA200000000000000000001 /* FloatingNavigationBarView.swift in Sources */,

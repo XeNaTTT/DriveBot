@@ -72,6 +72,7 @@ struct RallyStuntFrame: Sendable {
 }
 
 struct RallyBest: Codable, Sendable {
+  var chapter: RallyStoryProgress? = nil
   let value: Double
   let vehicle: String
   let upgrades: [String]
@@ -108,9 +109,23 @@ struct RallyRecordNotice {
                                   upgrades: [String]) -> RallyRecordNotice? {
     let old = best[key]?.value
     guard value.isFinite, value > (old ?? 0) else { return nil }
-    best[key] = RallyBest(value:value,vehicle:vehicle,upgrades:upgrades,date:Date())
+    best[key] = RallyBest(chapter:best[key]?.chapter,value:value,vehicle:vehicle,upgrades:upgrades,date:Date())
     dirty = true
     return RallyRecordNotice(key:key,value:value,previous:old)
+  }
+
+  var chapter: RallyStoryProgress { best["total"]?.chapter ?? RallyStoryProgress() }
+
+  // One encoded record commits checkpoint and credit together.
+  func advanceStory(_ step: RallyStoryProgress.Step) {
+    var p = chapter
+    let reward = p.apply(step)
+    guard p != chapter else { return }
+    let old = best["total"]
+    best["total"] = RallyBest(chapter:p,value:(old?.value ?? 0)+Double(reward),
+      vehicle:old?.vehicle ?? "",upgrades:old?.upgrades ?? [],date:Date())
+    dirty = true
+    flush()
   }
 
   func flush() {
