@@ -45,10 +45,9 @@ func _ready() -> void:
 	if car.wheels.size()!=4:
 		push_error("Camper requires four wheels")
 		return
-	if not scan.cells.is_empty():
-		car.spawn=Vector3(0,1.4,-3)
+	if scan.active():
+		car.spawn=scan.spawn()
 		car.reset_car()
-		scan.send("ready")
 	elif not car.import_vehicle_state(State.read(session.save_path)): car.reset_car()
 	arm.spring_length = 9
 	var sphere := SphereShape3D.new()
@@ -58,11 +57,12 @@ func _ready() -> void:
 	add_child(arm)
 	arm.add_child(camera)
 	camera.current = true
-	camera.near = 0.08
+	camera.near = 0.22 if scan.living_room else 0.08
 	snap_camera()
 	controls()
 	get_viewport().size_changed.connect(relayout)
 	session.start()
+	if scan.active(): scan.send("ready")
 
 func relayout() -> void:
 	var size := get_viewport().get_visible_rect().size
@@ -76,7 +76,7 @@ func relayout() -> void:
 func snap_camera() -> void:
 	yaw = atan2(car.basis.z.x,car.basis.z.z)+PI
 	arm.position = car.position+Vector3.UP*1.35
-	if not scan.cells.is_empty(): arm.position.y+=1.2
+	if scan.active(): arm.position.y+=1.2
 	arm.rotation = Vector3(-0.19,yaw,0)
 
 func button(title:String, p:Vector2, size:Vector2) -> Button:
@@ -119,7 +119,7 @@ func controls() -> void:
 		prefs.set_value("steering","gain",sensitivity)
 		prefs.save("user://controls.cfg"))
 	var debug := button("FPS",Vector2(size.x-136,16),Vector2(80,44))
-	debug.visible=scan.cells.is_empty()
+	debug.visible=not scan.active()
 	debug.pressed.connect(func(): stats.visible = not stats.visible)
 	for label in [speed,stats]:
 		hud.add_child(label)
@@ -163,7 +163,7 @@ func _physics_process(dt:float) -> void:
 	car.drive(dt,clampf(turn,-1,1),Input.is_physical_key_pressed(KEY_W) or "GAS" in fingers or boost,
 		Input.is_physical_key_pressed(KEY_S) or "BREMSE" in fingers,
 		Input.is_physical_key_pressed(KEY_SPACE) or "DRIFT" in fingers,boost)
-	if not scan.cells.is_empty():
+	if scan.active():
 		if not scan.supported(car.position):
 			scan.armed=false
 			reset_player()
@@ -178,7 +178,7 @@ func _physics_process(dt:float) -> void:
 	if car.basis.y.y>0.45: yaw = lerp_angle(yaw,atan2(forward.x,forward.z)+PI,1-exp(-5*dt))
 	var velocity := car.linear_velocity.length()
 	arm.rotation = Vector3(-0.19,yaw,0)
-	arm.position = arm.position.lerp(car.position+Vector3.UP*(1.35 if scan.cells.is_empty() else 2.55),1-exp(-16*dt))
+	arm.position = arm.position.lerp(car.position+Vector3.UP*(1.35 if not scan.active() else 2.55),1-exp(-16*dt))
 	arm.spring_length = lerpf(arm.spring_length,8.5+minf(4,velocity*0.11),1-exp(-4*dt))
 	camera.fov = lerpf(camera.fov,78 if car.boosting or car.tier>0 else 66,1-exp(-5*dt))
 
@@ -191,14 +191,15 @@ func _process(dt:float) -> void:
 	if elapsed<0.12: return
 	elapsed = 0
 	speed.text = "%d km/h   NOS %d%%   %s %d" % [car.linear_velocity.length()*3.6,car.nos*100,"TURBO" if car.tier else "DRIFT",maxi(car.tier,car.level())]
-	if not scan.cells.is_empty():
-		var score = JavaScriptBridge.get_interface("window").rallyScore
+	if scan.active():
+		var score = JavaScriptBridge.get_interface("window").rallyScore if OS.has_feature("web") else null
 		if score is float and int(score)>scan.points:
 			scan.points=int(score)
 			award_time=1.6
 		display_points=mini(scan.points,display_points+25)
 		award_time-=0.12
-		speed.text+="\n%d PTS   %s" % [display_points,"+150" if award_time>0 else "AR  /  CYAN PORTAL"]
+		var hint := "WOHNZIMMER" if scan.living_room else "AR  /  CYAN PORTAL"
+		speed.text+="\n%d PTS   %s" % [display_points,"+150" if award_time>0 else hint]
 	speed.modulate = [Color.WHITE,Color("65dfff"),Color("ffb64a"),Color("ef81ff")][maxi(car.tier,car.level())]
 	for k in buttons: buttons[k].modulate = Color("ff60af") if k in held.values() else Color.WHITE
 	if stats.visible: stats.text = session.diagnostics(average)

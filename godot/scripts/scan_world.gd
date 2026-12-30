@@ -1,5 +1,8 @@
 extends RefCounted
 
+const LivingRoom = preload("res://scripts/living_room.gd")
+var living_room := false
+
 const WIDTH := 12.0
 var cells := {}
 var points := 0
@@ -14,7 +17,15 @@ func read_bridge() -> void:
 		var data = JSON.parse_string(raw)
 		if data is Dictionary: load_map(data)
 
+func active() -> bool:
+	return living_room or not cells.is_empty()
+
+func spawn() -> Vector3:
+	return LivingRoom.SPAWN if living_room else Vector3(0,1.4,-3)
+
 func load_map(data:Dictionary) -> void:
+	cells.clear()
+	living_room = data.get("preset", "") == "living-room"
 	points = int(data.get("points",0))
 	for pair in data.get("cells",[]):
 		if cells.size()>=8192: break
@@ -22,6 +33,9 @@ func load_map(data:Dictionary) -> void:
 	if not cells.has(Vector2i.ZERO): cells.clear()
 
 func build(city) -> void:
+	if living_room:
+		LivingRoom.new().build(city)
+		return
 	var decorated := {}
 	var low := Vector2i.ZERO
 	var high := Vector2i.ZERO
@@ -58,9 +72,11 @@ func build(city) -> void:
 	city.finish_batches()
 
 func supported(p:Vector3) -> bool:
+	if living_room: return LivingRoom.contains(p)
 	return cells.has(Vector2i(roundi(p.x/WIDTH),roundi(p.z/WIDTH)))
 
 func crossed(p:Vector3) -> bool:
+	if living_room: return false
 	var old := previous
 	previous=p
 	if absf(p.z)>6: armed=true
