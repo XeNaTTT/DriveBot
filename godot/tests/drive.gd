@@ -25,11 +25,33 @@ func run():
 	for i in 60: await physics_frame
 	car.linear_velocity = Vector3(0,0,26)
 	var best := 0
+	var height := car.position.y
+	var peak := height
+	var sparks := false
 	for i in 80:
 		await physics_frame
 		car.drive(1.0/60,0.65,true,false,true,false)
+		peak = maxf(peak,car.position.y)
+		sparks = sparks or (car.trails.stage==1 and car.trails.jets[0].emitting and car.trails.jets[1].emitting)
 		best = maxi(best,car.charge)
-	print("drift ",best," x ",car.position.x)
+	print("drift ",best," x ",car.position.x," hop ",peak-height," sparks ",sparks)
 	car.drive(1.0/60,0,true,false,false,false)
 	print("turbo ",car.tier)
-	quit(0 if lifted and landed and best>=42 and car.tier>0 else 1)
+	var ok := lifted and landed and sparks and peak-height>0.04 and best>=42 and car.tier>0
+	# Hold a full turn away from the ramp and buildings.
+	city.collider(Vector3(0,25,0),Vector3(250,1,250))
+	car.reset_car()
+	car.position.y = 27.0
+	for i in 60: await physics_frame
+	car.linear_velocity = Vector3(0,0,26)
+	for i in 175:
+		await physics_frame
+		car.drive(1.0/60,1,true,false,true,false)
+	var purple := car.trails.stage==3
+	car.drive(1.0/60,0,true,false,false,false)
+	var before := car.linear_velocity.length()
+	for i in 20:
+		await physics_frame
+		car.drive(1.0/60,0,true,false,false,false)
+	print("Long drift ",purple," turbo ",car.tier," velocity ",before," -> ",car.linear_velocity.length())
+	quit(0 if ok and purple and car.tier==3 and car.linear_velocity.length()>before else 1)

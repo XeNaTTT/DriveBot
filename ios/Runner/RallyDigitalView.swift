@@ -41,6 +41,31 @@ import WebKit
     }
   }
 
+  private weak var loading: UIImageView?
+  private weak var meter: UIProgressView?
+  private func showLoading(_ web: WKWebView, folder: URL) {
+    let cover = UIImageView(frame:web.bounds)
+    cover.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+    cover.contentMode = .scaleAspectFill
+    cover.clipsToBounds = true
+    cover.backgroundColor = ComicControls.ink
+    cover.image = UIImage(contentsOfFile:folder.appendingPathComponent("sunset.jpg").path)
+    cover.isUserInteractionEnabled = true
+    web.addSubview(cover)
+    let bar = UIProgressView(progressViewStyle:.bar)
+    bar.translatesAutoresizingMaskIntoConstraints = false
+    bar.progressTintColor = ComicControls.mint
+    bar.trackTintColor = ComicControls.ink
+    bar.transform = CGAffineTransform(scaleX:1,y:5)
+    bar.accessibilityLabel = "Digitale Welt laden"
+    cover.addSubview(bar)
+    NSLayoutConstraint.activate([
+      bar.widthAnchor.constraint(equalTo:cover.widthAnchor,multiplier:0.62),
+      bar.centerXAnchor.constraint(equalTo:cover.centerXAnchor),
+      bar.bottomAnchor.constraint(equalTo:cover.safeAreaLayoutGuide.bottomAnchor,constant:-28)])
+    loading = cover
+    meter = bar
+  }
   private weak var browser:WKWebView?
   private var finish:(()->Void)?
   private var crossing=RallyStoryCrossing()
@@ -93,6 +118,7 @@ import WebKit
     web.autoresizingMask=[.flexibleWidth,.flexibleHeight]
     web.alpha=0
     root.addSubview(web)
+    showLoading(web,folder:url.deletingLastPathComponent())
     let exit=UIButton(type:.system)
     exit.setTitle(replay ? "‹ Menü" : "‹ AR",for:.normal)
     exit.tintColor = .white
@@ -146,6 +172,10 @@ import WebKit
   func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
     guard let web=browser, message.webView === web, message.frameInfo.isMainFrame,
           web.url?.isFileURL==true, let event=message.body as? String else { return }
+    if event.hasPrefix("load:"), pendingMap != nil, let percent = Int(event.dropFirst(5)), (0...95).contains(percent) {
+      meter?.setProgress(Float(percent)/100,animated:true)
+      return
+    }
     if event.hasPrefix("arrest:"), let id = Int(event.dropFirst(7)), id>lastArrest, pendingMap == nil {
       lastArrest=id
       job=nil
@@ -205,6 +235,11 @@ import WebKit
       crossing.ready()
       guard let map = pendingMap else { return }
       pendingMap = nil
+      meter?.setProgress(1,animated:true)
+      if let cover = loading {
+        cover.isUserInteractionEnabled = false
+        UIView.animate(withDuration:0.24,animations:{ cover.alpha=0 }) { _ in cover.removeFromSuperview() }
+      }
       guard saving else { startGarageMotion(); return }
       do { try RallyWorldStore.local().save(map) } catch {
         let notice = UILabel()
@@ -269,9 +304,10 @@ struct RallyWorldStore {
       .sorted { $0.lastPathComponent < $1.lastPathComponent }
   }
 
-  private struct MapData: Codable {
+  struct MapData: Codable {
     let cells: [[Int]]
     let points: Int
+    var surfaces: [RallySurface]? = nil
   }
 
   private func decode(_ data: Data) throws -> MapData {
@@ -290,10 +326,11 @@ struct RallyWorldStore {
     let canonical = try JSONEncoder().encode(cells.sorted { $0.lexicographicallyPrecedes($1) })
     let key = SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
     let existing = try files()
-    guard !existing.contains(where: { $0.lastPathComponent.hasSuffix("-"+key+".json") }) else { return }
+    let saved = existing.first { $0.lastPathComponent.hasSuffix("-"+key+".json") }
+    if saved != nil && map.surfaces == nil { return }
     let name = String(format: "%08d-", existing.count+1) + key + ".json"
-    try JSONEncoder().encode(MapData(cells: cells, points: map.points))
-      .write(to: directory.appendingPathComponent(name), options: .atomic)
+    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces))
+      .write(to: saved ?? directory.appendingPathComponent(name), options: .atomic)
   }
 
   func replay(id: String, points: Int) throws -> String {
@@ -301,7 +338,7 @@ struct RallyWorldStore {
       throw CocoaError(.fileNoSuchFile)
     }
     let map = try decode(Data(contentsOf: file))
-    let data = try JSONEncoder().encode(MapData(cells: map.cells, points: points))
+    let data = try JSONEncoder().encode(MapData(cells: map.cells, points: points, surfaces: map.surfaces))
     return String(decoding: data, as: UTF8.self)
   }
 }

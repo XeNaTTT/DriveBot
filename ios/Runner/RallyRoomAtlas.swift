@@ -1,4 +1,5 @@
 import Foundation
+import ARKit
 import simd
 
 /// One coordinate epoch. Only confirmed floor edges may connect two destinations.
@@ -15,11 +16,6 @@ import simd
   private var goal: Cell?
   private var nextScan = 0.0, nextSave = 0.0
   private let epoch = UUID().uuidString
-  // Never reuse another AR origin for guidance. Connect its saved streets only in Godot.
-  private let archive:[[Int]] = {
-    let saved=UserDefaults.standard.dictionary(forKey:"rally.rooms.v1")
-    return saved?["floors"] as? [[Int]] ?? []
-  }()
   private(set) var waypoint: SIMD3<Float>?
   var target: SIMD3<Float>? { goal.flatMap(point) }
   func point(_ c:Cell) -> SIMD3<Float>? { floor[c].map { c.point($0) } }
@@ -115,20 +111,20 @@ import simd
       "doors":doors.map(coords),"target":goal.map(coords) ?? [],"pickup":pickup.map(coords) ?? []]
     UserDefaults.standard.set(snapshot,forKey:"rally.rooms.v1")
   }
-  func export(at p:SIMD3<Float>, points:Int) -> String? {
+  func export(at p:SIMD3<Float>, points:Int, anchors:[ARAnchor]) -> String? {
     save()
     let origin=Cell(p)
-    var cells=floor.keys.map { [$0.x-origin.x,$0.z-origin.z] }
-    if !floor.keys.contains(origin) { cells.insert([0,0],at:0) }
-    if cells.count+archive.count+2 <= 8192, !archive.isEmpty,
-       archive.allSatisfy({ $0.count==3 && (-50000...50000).contains($0[0]) && (-50000...50000).contains($0[1]) }),
-       let east=cells.max(by:{ $0[0]<$1[0] }), let west=archive.min(by:{ $0[0]<$1[0] }) {
-      cells.append([east[0]+1,east[1]])
-      cells.append([east[0]+2,east[1]])
-      let dx=east[0]+3-west[0], dz=east[1]-west[1]
-      for old in archive { cells.append([old[0]+dx,old[1]+dz]) }
+    var cells = [[0,0]]
+    // A previous session has no known transform in this apartment.
+    for cell in floor.keys where cell != origin && cells.count < 8192 {
+      cells.append([cell.x-origin.x,cell.z-origin.z])
     }
-    guard !cells.isEmpty, let data=try? JSONSerialization.data(withJSONObject:["cells":cells,"points":points]) else { return nil }
+    let center = origin.point(p.y)
+    let room = anchors.compactMap { $0 as? ARPlaneAnchor }
+      .sorted { simd_distance_squared($0.transform.columns.3,SIMD4<Float>(center,1)) <
+                simd_distance_squared($1.transform.columns.3,SIMD4<Float>(center,1)) }
+      .prefix(128).compactMap { RallySurface($0,origin:center) }
+    guard let data=try? JSONEncoder().encode(RallyWorldStore.MapData(cells:cells,points:points,surfaces:room)) else { return nil }
     return String(data:data,encoding:.utf8)
   }
 }
@@ -172,5 +168,59 @@ extension RallyRoomAtlas {
       return d>0.18 && d<0.85 && district.map.covers(p,radius:0.055) &&
         (portal.map { simd_distance($0,p)>0.22 } ?? true) && district.permits(p)
     }.min { abs(simd_distance($0,car)-0.45)<abs(simd_distance($1,car)-0.45) }
+  }
+}
+
+// Metres relative to the portal cell. No camera frames or AR identifiers leave ARKit.
+struct RallySurface: Codable {
+  let kind: String
+  let x, z, width, depth, height, yaw: Float
+
+  init?(_ plane: ARPlaneAnchor, origin: SIMD3<Float>) {
+    let pose = plane.transform
+    let world = pose * SIMD4<Float>(plane.center,1)
+    let y = world.y-origin.y
+    let vertical = plane.alignment == .vertical
+    if vertical {
+      switch plane.classification {
+      case .door: return nil
+      case .window: kind = "window"
+      default: kind = "wall"
+      }
+    } else {
+      guard y>0.18, y<1.6 else { return nil }
+      switch plane.classification {
+      case .table: kind = "table"
+      case .seat: kind = "seat"
+      case .none(_): kind = y<0.54 ? "seat" : (y<0.94 ? "table" : "cabinet")
+      default: return nil
+      }
+    }
+    // Project the measured boundary onto the plane axes. Vertical planes
+    // use a horizontal tangent to the normal, independent of ARKit roll.
+    let normal = pose.columns.1
+    let axis = vertical ? SIMD2<Float>(normal.z,-normal.x) : SIMD2<Float>(pose.columns.0.x,pose.columns.0.z)
+    guard simd_length(axis)>0.5 else { return nil }
+    let right = simd_normalize(axis)
+    let forward = SIMD2<Float>(-right.y,right.x)
+    var lo = SIMD2<Float>(repeating:Float.infinity), hi = -lo
+    for vertex in plane.geometry.boundaryVertices {
+      let q = pose * SIMD4<Float>(vertex,1)
+      let delta = SIMD2<Float>(q.x-world.x,q.z-world.z)
+      let v = SIMD2<Float>(simd_dot(delta,right),vertical ? q.y-origin.y : simd_dot(delta,forward))
+      lo = simd_min(lo,v)
+      hi = simd_max(hi,v)
+    }
+    let size = hi-lo
+    guard size.x>0.14, size.y>0.14, size.x<16, size.y<12 else { return nil }
+    let mid = (lo+hi)*0.5
+    let offset = right*mid.x + forward*(vertical ? 0 : mid.y)
+    x = world.x-origin.x+offset.x
+    z = world.z-origin.z+offset.y
+    width = size.x
+    depth = vertical ? 0.035 : size.y
+    height = vertical ? hi.y : y
+    yaw = atan2(-right.y,right.x)
+    guard abs(x)<15, abs(z)<15, height>0.12, height<6 else { return nil }
   }
 }

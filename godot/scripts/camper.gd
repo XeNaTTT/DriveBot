@@ -9,7 +9,12 @@ var rules := State.read("res://data/drift.json")
 var charge := 0
 var tier := 0
 var remaining := 0
-var grace := 0
+var direction := 0.0
+var fraction := 0.0
+var airborne := 0
+var hop := false
+var hop_started := false
+var trails := preload("res://scripts/drift_trails.gd").new()
 var blend := 0.0
 var nos := 1.0
 var boosting := false
@@ -31,6 +36,7 @@ func trim(size: Vector3, pos: Vector3, color: Color) -> void:
 var spawn := Vector3(0,1.4,-32)
 
 func _ready() -> void:
+	add_child(trails)
 	mass = 980
 	continuous_cd = true
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -91,6 +97,7 @@ func _ready() -> void:
 
 func change_vehicle(id: String) -> void:
 	if not id in Models.PROFILES and id!="motorcycle": return
+	clear_drift()
 	profile = id
 	damage = 0
 	refresh_body()
@@ -123,8 +130,13 @@ func clear_drift() -> void:
 	tier = 0
 	remaining = 0
 	charge = 0
-	grace = 0
+	direction = 0
+	fraction = 0
+	airborne = 0
 	blend = 0
+	hop = false
+	hop_started = false
+	trails.update(self,false,0)
 
 func level() -> int:
 	var result := 0
@@ -133,27 +145,41 @@ func level() -> int:
 	return result
 
 func drift(held: bool, gas: bool, turn: float, forward: float, side: float, grounded: bool) -> void:
-	if not grounded or forward < rules.minForward or not is_finite(side):
-		clear_drift()
-		return
+	hop = false
 	if remaining>0:
 		remaining -= 1
 		if remaining==0: tier = 0
-	var slip := absf(side)/forward
-	var engage := held and gas and (absf(turn)>=0.12 or (blend>0 and slip>=0.06))
+	airborne = 0 if grounded else airborne+1
+	if not is_finite(side) or airborne>20 or forward<3:
+		clear_drift()
+		return
 	if not held:
-		if gas and level()>tier:
+		hop_started = false
+		if grounded and direction!=0 and level()>tier:
 			tier = level()
 			remaining = int(rules.duration[tier])
+		direction = 0
 		charge = 0
-		grace = 0
-	elif engage and slip>=0.06 and slip<0.80 and tier==0:
-		charge = mini(150,charge+1)
-		grace = 8
-	elif grace>0: grace-=1
-	else: charge=0
-	var target := clampf((0.72-slip)/0.47,0,1) if engage else 0.0
-	blend += clampf(target-blend,-0.07,0.10)
+		fraction = 0
+		blend = move_toward(blend,0,0.15)
+		return
+	# Lower entry speed for the small rooms. Once engaged, steering adjusts
+	# the radius without changing the chosen side.
+	if not hop_started and grounded and forward>=rules.minForward*0.36:
+		hop_started = true
+		hop = true
+	if direction==0 and hop_started and absf(turn)>=0.12:
+		direction = signf(turn)
+	if direction==0: return
+	blend = move_toward(blend,1,0.12)
+	if grounded and tier==0:
+		fraction += clampf(0.7+0.6*turn*direction,0.28,1.3)
+		charge = mini(150,charge+int(fraction))
+		fraction -= floorf(fraction)
+
+func curve(turn: float) -> float:
+	var bike := profile=="motorcycle"
+	return direction*((1.5 if bike else 1.05)+0.76*turn*direction)
 
 func drive(dt: float, turn: float, gas: bool, stop: bool, held: bool, boost: bool) -> void:
 	if not global_transform.is_finite() or not linear_velocity.is_finite() or not angular_velocity.is_finite() or position.y < -3 or (profile.is_empty() and (absf(position.x)>45 or absf(position.z)>59)):
@@ -165,25 +191,38 @@ func drive(dt: float, turn: float, gas: bool, stop: bool, held: bool, boost: boo
 		if wheel.is_in_contact(): contacts+=1
 	if stop: clear_drift()
 	else: drift(held,gas,turn,local.z,local.x,contacts>=3)
+	if hop: apply_central_impulse(Vector3.UP*mass*1.65)
+	var sliding := direction!=0
+	var bike := profile=="motorcycle"
+	trails.update(self,sliding and contacts>=2,level())
 	for wheel in wheels:
-		if not wheel.use_as_steering: wheel.wheel_friction_slip = 2.8*(1.0-0.48*blend)
-	# Velocity feedback limits the spin while the rear tires are unloaded.
-	# Apply forces in the existing solver; never teleport or steer a second body.
-	if blend>0 and contacts>=3 and held:
+		var loss := 0.36 if bike else 0.64
+		if not wheel.use_as_steering: wheel.wheel_friction_slip = 2.8*(1.0-loss*blend)
+	var steer := turn
+	if sliding:
+		steer = direction*(0.39+0.24*turn*direction)
 		var slip := local.x/maxf(1,local.z)
-		var desired := clampf(turn*1.3 + (slip+0.20*turn)*5.0,-1.45,1.45)
-		var torque := clampf((desired-angular_velocity.y)*38000,-40000,40000)
-		apply_torque(global_basis.y*torque*blend)
-		apply_central_force(global_basis.z*mass*minf(6,absf(local.x)*0.85)*blend)
-	steering = move_toward(steering,turn*lerpf(0.52,0.21,clampf(absf(local.z)/30,0,1)),2.8*dt)
+		var target := direction*(0.10 if bike else 0.32)*blend
+		var desired := curve(turn)+clampf((slip+target)*3.2,-0.8,0.8)
+		var torque := clampf((desired-angular_velocity.y)*21000,-34000,34000)
+		apply_torque(global_basis.y*torque*(blend if contacts>=2 else 0.35))
+		if contacts>=2:
+			var lateral := clampf((-target*local.z-local.x)*5,-24,24)
+			var sustain := clampf((19-local.z)*2.0+absf(local.x)*0.9,0,15) if gas else 0.0
+			apply_central_force((global_basis.x*lateral+global_basis.z*sustain)*mass*blend)
+	elif blend>0 and contacts>=2:
+		apply_central_force(-global_basis.x*local.x*mass*6)
+	steering = move_toward(steering,steer*lerpf(0.52,0.21,clampf(absf(local.z)/30,0,1)),2.8*dt)
 	boosting = boost and gas and not stop and nos>0
 	nos = clampf(nos+dt*(-0.28 if boosting else 0.055),0,1)
-	var gain := 1.5 if boosting else 1.0+float(rules.bonus[tier])
+	var gain := (1.5 if boosting else 1.0)+float(rules.bonus[tier])
+	if tier>0 and contacts>=2 and local.z<32*gain and damage<1:
+		apply_central_force(global_basis.z*mass*(4+3*tier))
 	var reverse := stop and local.z<0.35
 	brake = 36.0 if stop and not reverse else 0.0
 	engine_force = 0.0
 	if reverse and local.z > -9: engine_force = -820
-	elif gas and not stop and local.z < 32*gain: engine_force = (1770+100*tune)*gain
+	elif (gas or tier>0) and not stop and local.z < 32*gain: engine_force = (1770+100*tune)*gain
 	if not profile.is_empty():
 		var power := 0.0 if damage>=1 else (0.32 if damage>=0.9 else (0.6 if damage>=0.7 else (0.84 if damage>=0.4 else 1.0)))
 		engine_force *= power

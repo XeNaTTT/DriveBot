@@ -143,7 +143,7 @@ func _scan_route() -> void:
 		index+=1
 		for d in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
 			var next: Vector2i = cell+d
-			if game.scan.cells.has(next) and not seen.has(next):
+			if game.scan.routable(next) and not seen.has(next):
 				seen[next]=true
 				queue.append(next)
 	var count := mini(queue.size()-1,5)
@@ -158,6 +158,7 @@ func _build_paths() -> void:
 	else:
 		var ids := {}
 		for cell: Vector2i in game.scan.cells:
+			if not game.scan.routable(cell): continue
 			var id := ids.size()
 			ids[cell]=id
 			patrol_path.add_point(id,Vector3(cell.x,0,cell.y)*12)

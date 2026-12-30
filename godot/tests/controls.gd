@@ -39,10 +39,22 @@ func run() -> void:
 	game.driver.switch_mode()
 	check(game.driver.walking and not game.buttons["GAS"].visible,"coast pedestrian")
 	var start: Vector3 = game.driver.walker.position
-	touch(game,2,center+Vector2.UP*24,true)
+	center = pad.get_global_rect().get_center()
+	touch(game,2,center,true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 2
+	drag.position = center+Vector2.UP*48
+	root.push_input(drag,true)
 	for i in 20: await physics_frame
 	touch(game,2,center,false)
 	check(game.driver.walker.position.z>start.z+0.5,"walk with stick")
+	start = game.driver.walker.position
+	touch(game,6,center+Vector2.RIGHT*48,true)
+	touch(game,7,game.buttons["NOS"].get_global_rect().get_center(),true)
+	for i in 12: await physics_frame
+	check(game.driver.walker.position.x<start.x-1.6,"horizontal stick moves relative to camera with sprint")
+	touch(game,6,center,false)
+	touch(game,7,center,false)
 	game.driver.switch_mode()
 	check(not game.driver.walking and game.buttons["GAS"].visible,"coast re-entry")
 	pad.sample(2,-0.8)

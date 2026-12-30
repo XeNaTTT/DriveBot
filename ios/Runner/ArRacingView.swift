@@ -100,7 +100,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                         if self.story.finale { self.story.opening() }
                       }),
           let gate=portal.position, let config=arView.session.configuration,
-          let map=portal.atlas.export(at:gate,points:RallyWorldPortal.score) else { return false }
+          let map=portal.atlas.export(at:gate,points:RallyWorldPortal.score,anchors:frame.anchors) else { return false }
     portal.interrupt()
     let chapterCrossing=story.finale
     guard portal.digital.open(in:root,map:map,vehicle:car.profile,progress:missionProgress,
