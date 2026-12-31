@@ -1,49 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../ar_racing/application/rally_diagnostics.dart';
+import '../application/rally_diagnostics.dart';
 
-import '../../ar_racing/application/saved_worlds.dart';
-import '../application/auth_controller.dart';
-import 'login_screen.dart';
+import '../application/saved_worlds.dart';
 
-typedef AuthenticatedChildBuilder =
-    Widget Function(BuildContext context, AuthController controller);
-
-final class AuthGate extends StatelessWidget {
-  const AuthGate({required this.controller, required this.builder, super.key});
-
-  final AuthController controller;
-  final AuthenticatedChildBuilder builder;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        if (controller.status == AuthStatus.loggedOut &&
-            controller.isSupabaseConfigured) {
-          return LoginScreen(controller: controller);
-        }
-
-        return builder(context, controller);
-      },
-    );
-  }
-}
-
-final class AccountEntryButton extends StatefulWidget {
-  const AccountEntryButton({required this.controller, this.vehicle, super.key});
+final class WorldMenu extends StatefulWidget {
+  const WorldMenu({this.vehicle, super.key});
 
   final String? vehicle;
 
-  final AuthController controller;
-
   @override
-  State<AccountEntryButton> createState() => _AccountEntryButtonState();
+  State<WorldMenu> createState() => _WorldMenuState();
 }
 
-class _AccountEntryButtonState extends State<AccountEntryButton> {
+class _WorldMenuState extends State<WorldMenu> {
   List<String> _worlds = const [];
 
   @override
@@ -70,8 +41,8 @@ class _AccountEntryButtonState extends State<AccountEntryButton> {
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton<String>(
-      key: const Key('account-entry-button'),
-      tooltip: 'Profil',
+      key: const Key('world-menu-button'),
+      tooltip: 'Welten und Rekorde',
       position: PopupMenuPosition.under,
       color: const Color(0xff21162e),
       elevation: 8,
@@ -139,7 +110,7 @@ class _AccountEntryButtonState extends State<AccountEntryButton> {
         elevation: 5,
         child: SizedBox.square(
           dimension: 48,
-          child: Icon(Icons.account_circle, color: Colors.white),
+          child: Icon(Icons.public, color: Colors.white),
         ),
       ),
     );

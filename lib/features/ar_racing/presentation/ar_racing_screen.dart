@@ -13,16 +13,16 @@ typedef ArMissionRewardCallback = void Function(Map<String, Object?> payload);
 class ArRacingScreen extends StatefulWidget {
   const ArRacingScreen({
     this.motionService = const MockMotionSteeringService(),
-    this.accountEntryPoint,
-    this.accountBuilder,
+    this.gameMenu,
+    this.menuBuilder,
     this.backgroundBuilder,
     this.onMissionReward,
     super.key,
   });
 
   final MotionSteeringService motionService;
-  final Widget? accountEntryPoint;
-  final Widget Function(String vehicle)? accountBuilder;
+  final Widget? gameMenu;
+  final Widget Function(String vehicle)? menuBuilder;
   final ArRaceBackgroundBuilder? backgroundBuilder;
   final ArMissionRewardCallback? onMissionReward;
 
@@ -72,9 +72,9 @@ class _ArRacingScreenState extends State<ArRacingScreen> {
               selected: _selected,
               onSelect: (value) => setState(() => _selected = value),
               onStart: _startRace,
-              accountEntryPoint:
-                  widget.accountBuilder?.call(caravanModels[_selected].id) ??
-                  widget.accountEntryPoint,
+              gameMenu:
+                  widget.menuBuilder?.call(caravanModels[_selected].id) ??
+                  widget.gameMenu,
             ),
     ),
   );
@@ -85,12 +85,12 @@ class _GarageView extends StatefulWidget {
     required this.selected,
     required this.onSelect,
     required this.onStart,
-    this.accountEntryPoint,
+    this.gameMenu,
   });
   final int selected;
   final ValueChanged<int> onSelect;
   final VoidCallback onStart;
-  final Widget? accountEntryPoint;
+  final Widget? gameMenu;
   @override
   State<_GarageView> createState() => _GarageViewState();
 }
@@ -173,7 +173,7 @@ class _GarageViewState extends State<_GarageView> {
                     alignment: Alignment.topRight,
                     child: Padding(
                       padding: EdgeInsets.only(
-                        right: widget.accountEntryPoint == null ? 0 : 58,
+                        right: widget.gameMenu == null ? 0 : 58,
                       ),
                       child: Semantics(
                         button: true,
@@ -222,10 +222,10 @@ class _GarageViewState extends State<_GarageView> {
                       ),
                     ),
                   ),
-                  if (widget.accountEntryPoint != null)
+                  if (widget.gameMenu != null)
                     Align(
                       alignment: Alignment.topRight,
-                      child: widget.accountEntryPoint!,
+                      child: widget.gameMenu!,
                     ),
                   for (final dir in [-1, 1])
                     Align(

@@ -112,4 +112,4 @@ Es werden keine Secrets und keine rohen User-IDs angezeigt.
 
 Die Flutter-Schicht kann lokal per Analyzer und Tests geprüft werden. Native Swift/XCTest-Strukturen sind in dieser Linux-Umgebung nicht praktisch ausführbar; die ARKit-Kompilierung und native Projektion müssen in Codemagic/TestFlight final validiert werden, weil Linux keine iOS-Builds ausführen kann. Fahrtests auf einem echten iPhone müssen insbesondere Heading-Qualität, Drift, Rekalibrierungsschwellen, FOV-Ausblendung und Lesbarkeit im Fahrzeug prüfen.
 
-`ARGeoAnchor` bleibt ein zukünftiger Upgrade-Pfad für Geräte/Regionen, in denen Apple Geographic Location Tracking zuverlässig verfügbar ist. Der aktuelle MVP nutzt absichtlich geo-abgeleitete World-Tracking-Anker plus Fallback, damit Kamera-Startup, Supabase-Login, Community-Reporting und Fallback-Modus unverändert robust bleiben.
+`ARGeoAnchor` bleibt ein zukünftiger Upgrade-Pfad für Geräte/Regionen, in denen Apple Geographic Location Tracking zuverlässig verfügbar ist. Der aktuelle MVP nutzt absichtlich geo-abgeleitete World-Tracking-Anker plus Fallback, damit Kamera-Startup, Community-Reporting und Fallback-Modus unverändert robust bleiben.
