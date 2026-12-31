@@ -8,12 +8,93 @@ Der gemeinsame Zähler verwendet den lokalen Gesamtwert der Rekorde. Stunts, Ver
 
 RallyRoomAtlas verfolgt zusammenhängende bestätigte 8-cm-Zellen, gesperrte Flächen und Engstellen entlang des Kamerawegs. Eine offene Tür ist eine geometrische Schätzung. Bei fehlender Verbindung geht das Taxi in die zeitfreie Erkundung zurück. Der Pfeil führt zum nächsten Wegstück. Geschlossene Türen, die der Scan noch nicht erfasst hat, können nicht zuverlässig erkannt werden.
 
-Die Karte speichert höchstens 8192 Bodenzellen und 256 Durchgänge sowie Abholung und Ziel lokal. Frühere Koordinaten werden nie als aktuelle AR-Ziele verwendet. Wenn Platz ist, wird der vorherige Scan in Godot als eigener angrenzender Bereich angeschlossen. Die digitale Welt interpretiert die Grundrisse als Straßen mit 12 m pro Zelle. Höhen und Möblierung werden nicht rekonstruiert. Ein vollständiger Neustart setzt keine laufende Fahrt fort. Die Godot-Welt nutzt einen eigenen Camper und Touch-Eingaben. Das AR-Inventar bleibt in der pausierten Sitzung.
+Die Karte speichert höchstens 8192 Bodenzellen und 256 Durchgänge sowie Abholung und Ziel lokal. Frühere Koordinaten werden nie als aktuelle AR-Ziele verwendet. Beim Durchfahren übergibt die App die aktuelle Wohnung ohne künstliche Verbindung zu älteren Scans. Das Fahrzeug behält im Nachbau seine Spielzeuggröße. Acht Zentimeter in AR entsprechen zwölf Spieleinheiten in Godot.
+
+### Wohnungsnachbau und Ladebild
+
+RallyRoomAtlas wertet beim Durchfahren bis zu 128 nahe ARKit-Flächen aus. Position, Drehung und Maße werden relativ zur Portalzelle in Metern gespeichert. Kamerabilder werden weder gespeichert noch übertragen. Godot baut aus den Daten Holzböden, Wände, Fenster, Tische, Sitzmöbel und Schränke. Bei fehlender Klassifizierung schätzt die App den Möbeltyp aus der Höhe. Form, Farbe und Details sind stilisiert. Nicht gescannte oder verdeckte Möbel können fehlen. Die Höhe der Tischplatte ermöglicht das Durchfahren, die Beine sind Hindernisse. Die Routenplanung überspringt blockierte Zellen. Die Story behält ihre tropische Einfahrt. Ältere Karten ohne Flächendaten öffnen weiterhin ihre Straßenwelt.
+
+Beim Laden zeigt RallyDigitalView das Sonnenuntergangsbild der Garage. Der Balken folgt den gelesenen Bytes von WebAssembly und Spielpaket bis 95 %. Erst Godots Meldung `ready` schließt ihn ab. Mit ‹ AR lässt sich der Ladevorgang abbrechen.
+
+### Drift in Godot
+
+Bei Vorwärtsfahrt DRIFT gedrückt halten, im kleinen Sprung einlenken und den Bogen mit der Neigung steuern. Gegenlenken öffnet den Bogen. Lenken nach innen lädt schneller. Das Motorrad fährt eine engere Linie. Die Hinterräder zeigen bei 42, 90 und 150 Ladungseinheiten blaue, orange und violette Funken. Beim Loslassen am Boden startet ein Turbo für 0,7, 1,2 oder 1,8 Sekunden. Bremsen bricht den Drift ab.
+
+## Mitgeliefertes Wohnzimmer
+
+Im iOS-Profilmenü der Garage öffnet „Wohnzimmer“ ohne Anmeldung, AR-Scan oder Mindestpunktzahl eine mitgelieferte Godot-Welt. Der Raum misst 5 × 5 m. Ein Meter entspricht 30 Spieleinheiten, der Camper ist damit ein rund 19 cm langes Modellauto. Der Wagen kann auf dem Parkett um die Sitzgruppe und unter dem Couchtisch hindurchfahren. RESET bringt ihn an den Start, „‹ Menü“ zurück zur Garage. Das Wohnzimmer belegt keinen Speicherplatz in der Liste der eigenen Scans.
+
+## Gespeicherte Godot-Welten
+
+Nach der ersten Godot-Meldung `ready` speichert iOS die betretene Karte lokal in Application Support/RallyWorlds-v1. Gleiche Zellmengen teilen sich einen Eintrag. Die ursprüngliche Reihenfolge bleibt für die Gebäude erhalten. Die Welten sind wie die Rekorde gerätebezogen und auch für Gäste verfügbar. Im Profilmenü der Garage startet „Godot-Welt 1“ direkt am Portal mit aktuellem Punktestand. Rückportal und „‹ Menü“ führen zur Garage.
+
+## Fahrzeuge, Aufträge und Fortschritt
+
+Im Stand führt „Aussteigen“ in den Fußmodus. Über „Ausrüstung“ wählt man ein eingesammeltes Werkzeug. Nahe einem Fahrzeug wird „Übernehmen“ angeboten. Bei einem Laden erscheint der Artikel mit Preis. Die fünf Läden bieten NOS, Motorrad, Sirene, Flügel und Raketen an. Beim Start über die Garage gilt das Inventar für die aktuelle Fahrt. Beim Portalstart bucht die App Käufe im Inventar der laufenden AR-Sitzung. Geld, Punkte und Auftragsfortschritt bleiben lokal gespeichert.
+
+„JOBS“ öffnet die zehn Auftragsarten. Das iOS-Spiel übergibt die 30 Vorlagen aus RallyMissionCatalog mit Titel, Stufe, Prämie und Fahndungssternen. Die nächste Auswahl zeigt Varianten und gesperrte Stufen. Rampenaufgaben und Rennen mit vier Gegnern stehen im Wohnzimmer zur Verfügung. Beim Abschluss prüft iOS die Auftrags-ID und die Stufe und zahlt über RallyMissionRewards aus. Freie Fahrt kann nach 90–180 Sekunden eines von sechs zeitlich begrenzten Ereignissen auslösen.
+
+Godot nutzt eigene Fahrphysik, Wegpunkte, Verkehrs- und Verfolgungslogik. Insbesondere findet die Taxifahrt zwischen digitalen Zielpunkten statt. ARKit-Erkundung, die vollständige native Gegnerstrategie, alle Gebäudebesuche und die Jolt-Schadenssimulation sind nicht identisch abgebildet. Der Sprungrekord gilt in der digitalen Sitzung.
+
+## Modellimport und Tests
+
+Die Binärdateien in `godot/data/ar` werden mit `python3 tools/export_ar.py` aus den USDZ-Dateien unter `ios/Runner/RallyAssets` erzeugt. Dafür werden usd-core und numpy benötigt. Die erzeugten Dateien gehören ins Repository. Der iOS-Build verwendet sie offline. Die Positionsdaten und Normalen bleiben erhalten, die Dreiecksreihenfolge und UV-Achse werden an Godot angepasst. Zusammengefallene Texturkoordinaten der Fahrzeugenden werden innerhalb derselben Lackfläche neu projiziert. Räder, Motorrad und Polizeifahrzeuge folgen den prozeduralen Vorlagen aus Swift. Godot baut sie mit eigenen Meshes auf.
+
+Der Build führt zusätzlich `tests/gameplay.gd` aus. Dieser Test prüft Modelle, die zehn Auftragsabläufe mit simulierten Positionen, Abbruch, Zeitlimit, Ausrüstung, Hubschrauber, Fahrzeugwechsel und Trümmer. Die native WebKit-Kommunikation muss separat auf iOS geprüft werden.
 
 ## Abnahme auf dem iPhone
+
+- Je ein Fahrzeug über Garage und Portal starten, aussteigen, einen Shop nutzen und ein anderes Auto übernehmen. Nach der Rückkehr Geld und Ausrüstung kontrollieren.
+- Eine Lieferung abschließen, den App-Start wiederholen und die einmalige Auszahlung und Auftraggeberstufe prüfen. Ein Rennen und einen Auftrag abbrechen und die unveränderte Prämie kontrollieren.
+
+- Bei einer frischen Installation das Wohnzimmer über das Profil öffnen, fahren, zurückkehren und erneut öffnen. Die erste eigene Welt muss weiterhin „Godot-Welt 1“ heißen.
+- Vor dem ersten AR-Portaleintritt und nach abgebrochenem Laden darf kein neuer Scan-Eintrag erscheinen. Zwei verschiedene Welten betreten, App neu starten, beide über das Profil ohne AR öffnen und jeweils zur Garage zurückkehren.
 
 - Bei 9999 Punkten kontrollieren, dann eine Wertung sichern. Portal, Ton, Richtung und erneute Freischaltung nach Neustart prüfen. Seitlich vorbeifahren, anschließend mittig hindurchfahren.
 - Turbo auslösen, Rückportal durchfahren, Punktestand, AR-Ursprung, Sammelobjekte und Steuerung vergleichen. Zehn Übergänge mit Instruments prüfen.
 - Taxi im ersten Raum starten, offene Tür langsam scannen, Tracking unterbrechen und wiederherstellen, Ziel anfahren und halten. Mit geschlossener Tür wiederholen. Nach Erfolg Weiter antippen. Fehlerfall mit erneutem Versuch prüfen.
 - Zwei Handbremsdrifts innerhalb von drei Sekunden stabilisieren und Funken an beiden Hinterrädern sowie ×1,5 prüfen. Vollgas allein darf keine Combo starten. Bei reduzierter Bewegung bleiben die Funken aus.
 - Kamera bei gleichbleibendem Abstand heben. Die Höhe darf die Fassadenstufe nicht ändern. Speicherverbrauch mit vielen Fahrzeugen und Bruchstücken messen.
+
+## THE OTHER SIDE · Kapitel 1 – Das unbekannte Signal
+
+Auf iOS beginnt die Story in der freien AR-Fahrt. Nach der Platzierung erscheint auf erreichbarem Boden eine pinke Telefonzelle mit STORY-Schriftzug. Fahre oder gehe bis auf 13,5 cm heran und tippe auf **☎ STORY**. Während eines Rennens, einer Mission, einer Missionsvorschau oder einer Verfolgung ist der Anruf gesperrt. Die drei Karten erlauben Start oder Fortsetzung in derselben AR-Sitzung. Zu Fuß kehrst du danach zum Fahrzeug zurück. Nach Kapitelabschluss entfällt die Zelle.
+
+Das Portalsymbol rechts vom Punktestand leuchtet bei Freischaltung gelb. Eine Festnahme in AR oder Godot kostet das gesamte Bargeld, die gekaufte Ausrüstung einschließlich Motorrad und 500 Punkte bis mindestens null. Storyfortschritt und freigeschalteter Portalzugang bleiben erhalten.
+
+Das freie Taxi erhält 20 Sekunden mehr Zeit (in Godot regulär 110 Sekunden). In AR wird das entfernteste geprüfte Ziel jenseits eines Durchgangs bevorzugt. In den ersten acht Sekunden nach Abholung gilt ein Mindestabstand von 1,60 m, danach reichen bei wenig Platz wieder 88 cm. In Godot zählt das am weitesten auseinanderliegende Paar der Route.
+
+Der normale Garagenstart bleibt freie Fahrt und behält die bisherige Portalfreigabe. Die Story übernimmt während der Fahrt die Zielanzeige und unterdrückt neue freie Missionsangebote. Zum Wechsel zur freien Fahrt zurück in die Garage gehen.
+
+| Auftrag | Ablauf | Einmalige Gutschrift |
+| --- | --- | --- |
+| GHOST SIGNAL | Drei verschiedene Sender der Reihe nach anfahren. Der Riss zeigt eine lokale RealityKit-Kulisse. | 2.000 |
+| THE PASSENGER | Zum Fahrgast fahren und 0,65 Sekunden anhalten. Nach der Fahrt am Ziel erneut anhalten. Der Koffer enthält den Schlüssel. | 3.000 |
+| BREAK THROUGH | Fünf Torflächen durchqueren. Jedes Tor lädt 20 Prozent. Nach der Öffnungssequenz selbst durch das Portal fahren. | 5.000 am fünften Tor |
+
+Der Director nutzt die bestehende Bildaktualisierung und den Wegbaum von RallyRoomAtlas. Die nächste Station wird aus den aktuell verbundenen Bodenflächen gewählt. Bei der Abholung haben befahrbare Gebäudeeingänge Vorrang. Fehlt ein Eingang, wartet der Fahrgast an einem erreichbaren freien Punkt. Nach dem Einsteigen sucht der Atlas einen Weg durch eine erkannte Tür. Nach 24 aktiven Sekunden darf er auch ein Ziel im selben Raum wählen. Die Fahrt hat kein Zeitlimit. Bei fehlender Fläche mehr freien Boden scannen. Torbreite und Auslauf werden mit RallyCourse geprüft. In kleinen Räumen darf eine Torposition wiederverwendet werden.
+
+RallyRecords schreibt den Kapitelstand (Version 1) zusammen mit dem Gesamtwert in den bisherigen Rekordeintrag. Der Auszahlungsstand zählt die lückenlos abgeschlossenen Belohnungsstufen. Alte Einträge ohne Kapitel beginnen bei null Storyfortschritt. Die Mission ergibt sich aus den bestätigten Schritten. AR-Koordinaten gehören nur zur aktuellen Sitzung. Ohne normales Tracking pausieren Fortschritt und Haltezeit.
+
+Erst die validierte Durchfahrt startet RallyDigitalView. Die lokale Webansicht erhält Fahrzeugprofil, auf die Ausfahrt begrenzten Winkel, umgerechnete Geschwindigkeit, NOS, Flügel, Sirene, Inventar, Punkte, Auftragsstufen und Kapitelenergie. Die Lackierung stammt aus dem jeweiligen Modell. Separate Lack- und Motortuningwerte sind im AR-Fahrprofil nicht durchgängig verfügbar. Die Ankunftstraße wird beim Storyeintritt ergänzt. Die gespeicherte Karte bleibt über das Profil ohne erneute Abschlusssequenz spielbar.
+
+Nur das erste lokale WebKit-Ereignis `ready` nach Initialisierung der Steuerung schließt das Kapitel ab. Bei Abbruch, WebKit-Fehler oder 35 Sekunden ohne Bestätigung verwirft die Ansicht die wartende Bestätigung. Nach Rückkehr zu AR bleibt der bezahlte Portalzustand gültig.
+
+### Prüfung auf dem Gerät
+
+1. Auf einem neuen Profil und einem Profil mit bereits freiem Portal starten. Vor jedem Neustart einen Teilschritt abschließen und nach dem Neustart an einem anderen Ort scannen.
+2. Fahrt mit und ohne erkannte Tür prüfen. Tracking vor einem Tor unterbrechen und nach Wiederherstellung durchfahren. HUD, Ton, Haptik und Sicht auf die Bedienelemente im Querformat prüfen.
+3. Am fünften Tor Punktestand prüfen. Beim ersten Laden über ‹ AR abbrechen, erneut durchfahren und die einmalige Kapitelbestätigung prüfen.
+4. Über das Rückportal weiterfahren und die gespeicherte Karte aus dem Profil öffnen. Spielzeit in mehreren Wohnungsgrößen und Speicherverbrauch auf dem Zielgerät messen.
+
+Die automatischen Prüfungen ergänzen RunnerTests, den Flutter-Garagentest und `godot/tests/story.gd`. Das iOS-Buildskript führt den Godot-Test vor dem Webexport aus.
+
+## Lenken und zu Fuß gehen in Godot
+
+Das iPhone beim Einstieg im Querformat in der gewünschten Neutralstellung halten. **RESET** setzt das Fahrzeug zurück und kalibriert die Lenkung neu. **INV** kehrt die Lenkrichtung um. Die Taste **1.0×** ändert die Empfindlichkeit. Die beiden Bereiche rechts unten geben Gas mit oder ohne NOS.
+
+Beim Portaldurchgang nutzt die Webansicht die laufenden CoreMotion-Daten aus AR. Beim Start aus der Garage startet sie nach `ready` eine eigene Messung bis zum Schließen. Die native Seite verwendet dieselbe Orientierung und Totzone wie die AR-Lenkung. Es wartet höchstens eine JavaScript-Aktualisierung auf WebKit. Nach 300 ms ohne neue Messung geht die Lenkung auf neutral und der linke Analogstick erscheint. Tastatursteuerung bleibt verfügbar.
+
+Im Stand **Aussteigen** oder **E** drücken. Den linken Stick in die gewünschte Richtung ziehen. Die Figur bewegt sich relativ zur Kamera und dreht sich in Laufrichtung. Der Ausschlag bestimmt das Tempo. **RENNEN** verbraucht Ausdauer. In Fahrzeugnähe mit **Einsteigen** oder **E** zurückwechseln. Das funktioniert in gescannten Räumen, im Wohnzimmer und an der Küste.
+
+Geräteprüfung für beide Querformate und beide Einstiege durchführen. Neutralstellung, Sperrbildschirm, gleichzeitiges Gasgeben und Neigen, Fußmodus und Rückkehr nach AR prüfen. Der Godot-Test `tests/controls.gd` verwendet simulierte Messwerte.

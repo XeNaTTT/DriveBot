@@ -72,6 +72,7 @@ struct RallyStuntFrame: Sendable {
 }
 
 struct RallyBest: Codable, Sendable {
+  var chapter: RallyStoryProgress? = nil
   let value: Double
   let vehicle: String
   let upgrades: [String]
@@ -108,9 +109,23 @@ struct RallyRecordNotice {
                                   upgrades: [String]) -> RallyRecordNotice? {
     let old = best[key]?.value
     guard value.isFinite, value > (old ?? 0) else { return nil }
-    best[key] = RallyBest(value:value,vehicle:vehicle,upgrades:upgrades,date:Date())
+    best[key] = RallyBest(chapter:best[key]?.chapter,value:value,vehicle:vehicle,upgrades:upgrades,date:Date())
     dirty = true
     return RallyRecordNotice(key:key,value:value,previous:old)
+  }
+
+  var chapter: RallyStoryProgress { best["total"]?.chapter ?? RallyStoryProgress() }
+
+  // One encoded record commits checkpoint and credit together.
+  func advanceStory(_ step: RallyStoryProgress.Step) {
+    var p = chapter
+    let reward = p.apply(step)
+    guard p != chapter else { return }
+    let old = best["total"]
+    best["total"] = RallyBest(chapter:p,value:(old?.value ?? 0)+Double(reward),
+      vehicle:old?.vehicle ?? "",upgrades:old?.upgrades ?? [],date:Date())
+    dirty = true
+    flush()
   }
 
   func flush() {
@@ -125,6 +140,17 @@ struct RallyRecordNotice {
     guard dirty, let bytes = try? JSONEncoder().encode(best) else { return }
     defaults.set(bytes,forKey:Self.key)
     dirty = false
+  }
+
+  @discardableResult func deductArrestPenalty() -> Int {
+    guard let total = best["total"] else { return 0 }
+    if total.value >= 10000 { defaults.set(true,forKey:"rally.portal") }
+    let loss = min(500,max(0,Int(total.value)))
+    best["total"] = RallyBest(chapter:total.chapter,value:total.value-Double(loss),
+      vehicle:total.vehicle,upgrades:total.upgrades,date:total.date)
+    dirty = true
+    flush()
+    return loss
   }
 
   func awardPursuit(_ points:Int) {

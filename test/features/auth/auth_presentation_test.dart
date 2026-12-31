@@ -14,6 +14,82 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('iOS profile opens the built-in room before any scan', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('drivebot/worlds');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    Object? opened;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'list') return <String>[];
+      expect(call.method, 'open');
+      opened = call.arguments;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = AuthController(
+      repository: _FakeAuthRepository(),
+      isSupabaseConfigured: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.continueAsGuest();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AccountEntryButton(controller: controller, vehicle: 'offroad'),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('account-entry-button')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Godot-Welt'), findsNothing);
+    await tester.tap(find.text('Wohnzimmer'));
+    await tester.pumpAndSettle();
+    expect(opened, {'id': 'living-room', 'vehicle': 'offroad'});
+  });
+
+  testWidgets('profile opens the chosen saved world directly', (tester) async {
+    const channel = MethodChannel('drivebot/worlds');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final worlds = <String>[];
+    String? opened;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'list') return worlds;
+      expect(call.method, 'open');
+      opened = call.arguments as String;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = AuthController(
+      repository: _FakeAuthRepository(),
+      isSupabaseConfigured: false,
+    );
+    addTearDown(controller.dispose);
+
+    Future<void> showMenu() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: Scaffold(body: AccountEntryButton(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('account-entry-button')));
+      await tester.pumpAndSettle();
+    }
+
+    await showMenu();
+    expect(find.textContaining('Godot-Welt'), findsNothing);
+    worlds.addAll(['first', 'second']);
+    await showMenu();
+    expect(find.text('Godot-Welt 1'), findsOneWidget);
+    await tester.tap(find.text('Godot-Welt 2'));
+    await tester.pumpAndSettle();
+    expect(opened, 'second');
+  });
+
   testWidgets('login screen renders German labels', (tester) async {
     final controller = AuthController(
       repository: _FakeAuthRepository(),

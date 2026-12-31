@@ -57,3 +57,8 @@ static func world(d: Dictionary) -> bool:
 					if k=="surfaces" and (b.size()!=3 or not identifier(b.get("material"))): return false
 					if k=="obstacles" and b.size()!=2: return false
 	return true
+
+static func arrival_speed(data: Variant) -> float:
+	if not data is Dictionary or data.get("chapter")!=1 or data.get("energy")!=100: return 0
+	var speed = data.get("speed")
+	return float(speed) if number(speed,2,26) else 0.0

@@ -1,5 +1,6 @@
 import 'package:driveassistant_ar/features/ar_racing/presentation/ar_racing_screen.dart';
 import 'package:driveassistant_ar/shared/theme/app_theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,6 +8,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('iOS garage leaves story entry to the AR phone booth', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await tester.pumpWidget(
+        MaterialApp(theme: buildAppTheme(), home: const ArRacingScreen()),
+      );
+      expect(find.text('STORY'), findsNothing);
+      expect(find.byKey(const Key('ar-racing-garage')), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('garage opens the RALLY CUSTOMS workshop', (tester) async {

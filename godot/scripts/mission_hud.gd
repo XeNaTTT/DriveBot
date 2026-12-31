@@ -27,11 +27,17 @@ func setup(owner_game,city):
 	game.add_child(camera)
 	for node in city.get_children():
 		if node is DirectionalLight3D: light=node
-		if node is WorldEnvironment: env=node.environment
+		if node is WorldEnvironment and node.environment.sky.sky_material is ProceduralSkyMaterial: env=node.environment
 	if light: original_energy=light.light_energy
 	if env: original_sky=env.sky.sky_material.sky_top_color
 	original_tune=game.car.tune
-	m.setup(game.scan.cells)
+	var cells:={}
+	for cell in game.scan.cells:
+		if game.scan.routable(cell): cells[cell]=true
+	m.setup(cells)
+	if game.scan.living_room:
+		m.map.scan=true
+		m.map.points=game.jobs.TRACK.duplicate()
 	if m.progress.data.stars.has("5"): fx.sunset(game.car)
 	add_child(bar)
 	bar.show_percentage=false
@@ -51,10 +57,10 @@ func setup(owner_game,city):
 		b.size=Vector2(133,44)
 		b.add_theme_font_size_override("font_size",17)
 	menu_button.text="MISSIONEN"
-	menu_button.position=Vector2(56,68)
+	menu_button.position=Vector2(154,70)
 	menu_button.pressed.connect(menu)
 	hint.text="Suchhilfe"
-	hint.position=Vector2(56,118)
+	hint.position=Vector2(205,124)
 	hint.hide()
 	hint.pressed.connect(func(): m.hint=true)
 	add_child(panel)
@@ -68,8 +74,8 @@ func resize():
 	var width:=get_viewport().get_visible_rect().size.x
 	bar.position=Vector2(300,131)
 	bar.size=Vector2(width-600,6)
-	status.position=Vector2(190,71)
-	status.size=Vector2(width-380,60)
+	status.position=Vector2(290,71)
+	status.size=Vector2(width-475,60)
 	for child in panel.get_children():
 		child.position.x=(width-800)/2
 
@@ -77,7 +83,7 @@ func position2() -> Vector2:
 	return Vector2(game.car.position.x,game.car.position.z)
 
 func page(title:String,color:=Color("65ffde")) -> Control:
-	game.cancel_controls()
+	game.release_input()
 	game.car.freeze=true
 	game.camera.current=true
 	for child in panel.get_children():
@@ -252,6 +258,8 @@ func drive(dt:float):
 	if m.active and m.id==2 and m.index>0: game.car.tune=3
 
 func _process(dt:float):
+	visible=not game.driver.walking and not game.jobs.menu.visible and game.jobs.job<0
+	game.jobs.job_button.visible=game.scan.active() and not m.active
 	if not visible: return
 	if panel.visible and camera.current:
 		shot=minf(shot+dt,3)

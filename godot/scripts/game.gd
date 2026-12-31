@@ -5,15 +5,13 @@ const Coast = preload("res://scripts/coast.gd")
 const Camper = preload("res://scripts/camper.gd")
 var session := Life.new()
 var car: Camper
-var walker:=preload("res://scripts/walker.gd").new()
-var interaction:Button
-var switch_requested:=false
 var camera := Camera3D.new()
 var arm := SpringArm3D.new()
 var hud := CanvasLayer.new()
 var speed := Label.new()
 var stats := Label.new()
 var held := {}
+var pad := preload("res://scripts/rally_controls.gd").new()
 var buttons := {}
 var inverted := true
 var sensitivity := 1.0
@@ -23,15 +21,26 @@ var elapsed := 0.0
 var average := 0.016
 var flip_time := 0.0
 
-static var prefer_coast := false
-var has_scan := false
 var scan := preload("res://scripts/scan_world.gd").new()
-var missions := preload("res://scripts/mission_hud.gd").new()
+var jobs
+var missions:=preload("res://scripts/mission_hud.gd").new()
+static var prefer_coast:=false
+var has_scan:=false
+var driver
 var display_points := 0
-var award_delta:=0
 var award_time := 0.0
 
+var effects := AudioStreamPlayer.new()
+var was_boosting := false
+
+func fx(id: String) -> void:
+	if DisplayServer.get_name()=="headless": return
+	effects.stream = load("res://data/ar/"+id+".wav")
+	effects.play()
+
 func _ready() -> void:
+	add_child(effects)
+	effects.volume_db = -9
 	add_child(hud)
 	if not session.initialize():
 		var retry := button(session.error,Vector2(120,180),Vector2(730,60))
@@ -40,8 +49,8 @@ func _ready() -> void:
 			get_tree().reload_current_scene())
 		return
 	scan.read_bridge()
-	has_scan=not scan.cells.is_empty()
-	if prefer_coast: scan.cells.clear()
+	has_scan=scan.active()
+	if has_scan and prefer_coast: scan=preload("res://scripts/scan_world.gd").new()
 	display_points=scan.points
 	var city := Coast.new()
 	add_child(city)
@@ -50,15 +59,14 @@ func _ready() -> void:
 		push_error(session.error)
 		return
 	car = Camper.new()
+	if scan.active(): car.profile = scan.profile
 	add_child(car)
 	if car.wheels.size()!=4:
 		push_error("Camper requires four wheels")
 		return
-	if not scan.cells.is_empty():
-		car.scan_mode=true
-		car.spawn=Vector3(0,1.4,-3)
+	if scan.active():
+		car.spawn=scan.spawn()
 		car.reset_car()
-		scan.send("ready")
 	elif not car.import_vehicle_state(State.read(session.save_path)): car.reset_car()
 	arm.spring_length = 9
 	var sphere := SphereShape3D.new()
@@ -68,34 +76,51 @@ func _ready() -> void:
 	add_child(arm)
 	arm.add_child(camera)
 	camera.current = true
-	camera.near = 0.08
+	city.style.follow(camera,car)
+	camera.near = 0.22 if scan.living_room else 0.08
 	snap_camera()
-	add_child(walker)
-	walker.collision_layer=0
-	arm.add_excluded_object(walker.get_rid())
-	hud.add_child(walker.pad)
 	controls()
-	relayout()
+	jobs = preload("res://scripts/rally_jobs.gd").new()
+	add_child(jobs)
+	jobs.setup(self)
+	driver = preload("res://scripts/rally_driver.gd").new()
+	add_child(driver)
+	driver.setup(self)
 	add_child(missions)
 	missions.setup(self,city)
+	relayout()
 	get_viewport().size_changed.connect(relayout)
 	session.start()
+	if scan.arrival_speed>0:
+		var yaw = scan.arrival.get("yaw",0)
+		if State.number(yaw,-0.25,0.25): car.rotation.y = yaw
+		var charge = scan.arrival.get("nos",1)
+		if State.number(charge,0,1): car.nos = charge
+		driver.wings.visible = scan.arrival.get("wings",false)==true
+		driver.siren.visible = scan.arrival.get("siren",false)==true
+		car.linear_velocity = car.transform.basis.z*scan.arrival_speed
+		snap_camera()
+		preload("res://scripts/story_arrival.gd").welcome(self)
+	if scan.active(): scan.send("ready")
 
 func relayout() -> void:
 	var size := get_viewport().get_visible_rect().size
-	walker.pad.position=Vector2(56,size.y-178)
-	interaction.position=Vector2(size.x/2-80,size.y-78)
-	for title in buttons:
-		var b:Button=buttons[title]
-		b.position.y=size.y-94-(82 if title in ["NOS","DRIFT"] else 0)
-		if title in ["BREMSE","GAS","NOS"]: b.position.x=size.x-(266 if title=="BREMSE" else 158)
+	pad.position = Vector2(56,size.y-pad.size.y-17)
+	var base := size.y-94
+	buttons["DRIFT"].position = Vector2(56,base-100)
+	buttons["BREMSE"].position = Vector2(size.x-276,base)
+	buttons["NOS"].position = Vector2(size.x-164,base)
+	buttons["GAS"].position = Vector2(size.x-106,base)
+	if driver:
+		driver.attack.position.y = base-96
+		driver.attack.position.x = size.x-182
 	speed.size.x=size.x-320
 	stats.size.x=size.x
 
 func snap_camera() -> void:
 	yaw = atan2(car.basis.z.x,car.basis.z.z)+PI
 	arm.position = car.position+Vector3.UP*1.35
-	if not scan.cells.is_empty(): arm.position.y+=1.2
+	if scan.active(): arm.position.y+=1.2
 	arm.rotation = Vector3(-0.19,yaw,0)
 
 func button(title:String, p:Vector2, size:Vector2) -> Button:
@@ -104,35 +129,28 @@ func button(title:String, p:Vector2, size:Vector2) -> Button:
 	b.position = p
 	b.size = size
 	b.focus_mode = Control.FOCUS_NONE
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("201431dd")
-	style.set_corner_radius_all(16)
-	style.set_border_width_all(2)
-	style.border_color = Color("65ffde")
-	style.shadow_size = 3
-	b.add_theme_stylebox_override("normal",style)
-	b.add_theme_font_size_override("font_size",18)
+	pad.decorate(b)
 	hud.add_child(b)
 	return b
 
 func controls() -> void:
 	var prefs := ConfigFile.new()
 	if prefs.load("user://controls.cfg")==OK:
+		inverted = bool(prefs.get_value("steering","inverted",true))
 		sensitivity = clampf(float(prefs.get_value("steering","gain",1.0)),0.5,2.0)
 	var size := get_viewport().get_visible_rect().size
-	var y := size.y-94
-	for item in [["DRIFT",56,y-82],["<",56,y],[">",164,y],["BREMSE",size.x-266,y],["GAS",size.x-158,y],["NOS",size.x-158,y-82]]:
-		var b := button(item[0],Vector2(item[1],item[2]),Vector2(102,72))
+	hud.add_child(pad)
+	for item in [["DRIFT",120],["BREMSE",102],["GAS",60],["NOS",60]]:
+		var b := button(item[0],Vector2.ZERO,Vector2(item[1],72))
 		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		buttons[item[0]] = b
-	interaction=button("Aussteigen",Vector2.ZERO,Vector2(160,54))
-	interaction.disabled=true
-	interaction.pressed.connect(func(): switch_requested=true)
 	var reset := button("RESET",Vector2(56,16),Vector2(90,44))
 	reset.pressed.connect(reset_player)
-	var inv := button("INV ON",Vector2(154,16),Vector2(86,44))
+	var inv := button("INV ON" if inverted else "INV –",Vector2(154,16),Vector2(86,44))
 	inv.pressed.connect(func():
 		inverted = not inverted
+		prefs.set_value("steering","inverted",inverted)
+		prefs.save("user://controls.cfg")
 		inv.text = "INV ON" if inverted else "INV –")
 	var sense := button("%.1f×" % sensitivity,Vector2(248,16),Vector2(70,44))
 	sense.pressed.connect(func():
@@ -141,7 +159,7 @@ func controls() -> void:
 		prefs.set_value("steering","gain",sensitivity)
 		prefs.save("user://controls.cfg"))
 	var debug := button("FPS",Vector2(size.x-136,16),Vector2(80,44))
-	debug.visible=not has_scan
+	debug.visible=not scan.active()
 	debug.pressed.connect(func(): stats.visible = not stats.visible)
 	for label in [speed,stats]:
 		hud.add_child(label)
@@ -158,64 +176,70 @@ func controls() -> void:
 	stats.hide()
 
 func _input(e:InputEvent) -> void:
-	if not session.running or get_tree().paused or missions.panel.visible: return
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_R: reset_player()
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_E: switch_requested=true
-	if walker.visible:
-		walker.input(e)
-		return
-	if e is InputEventScreenTouch or e is InputEventScreenDrag:
-		held.erase(e.index)
-		if e is InputEventScreenTouch and not e.pressed: return
-		for k in buttons:
-			if buttons[k].get_global_rect().has_point(e.position):
-				held[e.index] = k
-				break
+	if not session.running or get_tree().paused: return
+	if missions.panel.visible or (jobs and jobs.menu.visible): return
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_R: reset_player()
+		if e.keycode==KEY_E: driver.switch_mode()
+	if e is InputEventScreenTouch:
+		_pointer(e.index,e.position,e.pressed,not e.pressed or e.canceled)
+	elif e is InputEventScreenDrag:
+		_pointer(e.index,e.position,false,false)
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		_pointer(1000,e.position,e.pressed,not e.pressed)
+	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		_pointer(1000,e.position,false,false)
+
+func _pointer(id: int, pos: Vector2, down: bool, up: bool) -> void:
+	held.erase(id)
+	if pad.pointer(id,pos,down,up) or up: return
+	for k in buttons:
+		if buttons[k].visible and buttons[k].get_global_rect().has_point(pos):
+			held[id] = k
+			break
+
+func release_input() -> void:
+	held.clear()
+	pad.release()
+	if car: car.cancel_pedal()
 
 func reset_player() -> void:
-	if missions.panel.visible: return
-	if walker.visible: enter_car()
-	if missions.m.active: missions.m.reset(Vector2(car.spawn.x,car.spawn.z))
-	held.clear()
+	release_input()
+	pad.calibrate()
+	if driver and driver.walking: driver.enter()
+	if jobs and car.damage>0:
+		car.damage = 0
+		car.refresh_body()
 	car.reset_car()
+	if missions.m.active: missions.m.reset(Vector2(car.spawn.x,car.spawn.z))
 	snap_camera()
 
 func _physics_process(dt:float) -> void:
 	if not session.running: return
-	if missions.panel.visible: return
-	if switch_requested:
-		switch_requested=false
-		if walker.visible:
-			if walker.position.distance_to(car.position)<4.6: enter_car()
-		elif car.stopped() and walker.spawn(car,scan):
-			cancel_controls()
-			car.freeze=true
-			for b in buttons.values(): b.hide()
-			interaction.text="Einsteigen"
-			missions.hide()
-	if walker.visible:
-		walker.walk(dt,camera.global_basis,scan)
-		var nearby:=walker.position.distance_to(car.position)<4.6
-		interaction.disabled=not nearby
-		interaction.text="Einsteigen" if nearby else "Zum Wagen · %d m" % ceil(walker.position.distance_to(car.position))
-		arm.position=walker.position+Vector3.UP*1.65
-		arm.spring_length=5.5
-		arm.rotation.x=-0.32
-		camera.fov=66
-		return
+	if missions.panel.visible or (jobs and jobs.menu.visible): return
 	var fingers := held.values()
-	var turn := float(Input.is_physical_key_pressed(KEY_A) or "<" in fingers)-float(Input.is_physical_key_pressed(KEY_D) or ">" in fingers)
-	if turn==0 and OS.has_feature("ios"):
-		var tilt := Input.get_gravity().x/4.5
-		if absf(tilt)>0.06: turn = tilt*sensitivity*(-1 if inverted else 1)
+	var turn := float(Input.is_physical_key_pressed(KEY_A))-float(Input.is_physical_key_pressed(KEY_D))
+	var tilt := pad.steering(dt,sensitivity,inverted)
+	if turn==0: turn = tilt
 	var boost := Input.is_physical_key_pressed(KEY_SHIFT) or "NOS" in fingers
+	if driver:
+		driver.cooldown -= dt
+		if driver.walking:
+			driver.walk(dt,turn,Input.is_physical_key_pressed(KEY_W) or pad.stick.y < -0.18,Input.is_physical_key_pressed(KEY_S) or pad.stick.y > 0.18,boost)
+			jobs.tick(dt,false)
+			return
+		driver.drive(dt)
 	var old_tier := car.tier
 	car.drive(dt,clampf(turn,-1,1),Input.is_physical_key_pressed(KEY_W) or "GAS" in fingers or boost,
 		Input.is_physical_key_pressed(KEY_S) or "BREMSE" in fingers,
 		Input.is_physical_key_pressed(KEY_SPACE) or "DRIFT" in fingers,boost)
-	interaction.disabled=not car.stopped()
 	buttons["BREMSE"].text="REVERSE" if car.stopped() or car.reversing else "BREMSE"
-	if not scan.cells.is_empty():
+	jobs.tick(dt,car.tier>old_tier)
+	if scan.active():
+		if car.boosting and not was_boosting: fx("boost")
+		was_boosting = car.boosting
+		if car.tier>old_tier: fx("trick")
+
 		if not scan.supported(car.position):
 			scan.armed=false
 			reset_player()
@@ -234,7 +258,7 @@ func _physics_process(dt:float) -> void:
 	if car.basis.y.y>0.45: yaw = lerp_angle(yaw,atan2(forward.x,forward.z)+PI,1-exp(-5*dt))
 	var velocity := car.linear_velocity.length()
 	arm.rotation = Vector3(-0.19,yaw,0)
-	arm.position = arm.position.lerp(car.position+Vector3.UP*(1.35 if scan.cells.is_empty() else 2.55),1-exp(-16*dt))
+	arm.position = arm.position.lerp(car.position+Vector3.UP*(1.35 if not scan.active() else 2.55),1-exp(-16*dt))
 	arm.spring_length = lerpf(arm.spring_length,8.5+minf(4,velocity*0.11),1-exp(-4*dt))
 	camera.fov = lerpf(camera.fov,78 if car.boosting or car.tier>0 else 66,1-exp(-5*dt))
 
@@ -246,19 +270,24 @@ func _process(dt:float) -> void:
 	if slow>4: Engine.max_fps = 30
 	if elapsed<0.12: return
 	elapsed = 0
-	if walker.visible:
-		speed.text="ZU FUSS"
-		return
 	speed.text = "%d km/h   NOS %d%%   %s %d" % [car.linear_velocity.length()*3.6,car.nos*100,"TURBO" if car.tier else "DRIFT",maxi(car.tier,car.level())]
-	if not scan.cells.is_empty():
+	if driver.walking: speed.text = "ZU FUSS · Ausdauer %d%%" % int(driver.endurance*100)
+	if scan.active():
 		var score = JavaScriptBridge.get_interface("window").rallyScore if OS.has_feature("web") else null
 		if score is float and int(score)>scan.points:
-			award_delta=int(score)-scan.points
 			scan.points=int(score)
 			award_time=1.6
 		display_points=mini(scan.points,display_points+25)
 		award_time-=0.12
-		speed.text+="\n%d PTS   %s" % [display_points,"+%d" % award_delta if award_time>0 else "AR  /  CYAN PORTAL"]
+		if OS.has_feature("web"):
+			var cash = JavaScriptBridge.get_interface("window").rallyCash
+			if cash is float: scan.cash = int(cash)
+			var purchase = JavaScriptBridge.get_interface("window").rallyPurchase
+			if purchase is float and int(purchase)>=0:
+				driver.equip(int(purchase))
+				JavaScriptBridge.get_interface("window").rallyPurchase = -1
+		var hint := "WOHNZIMMER" if scan.living_room else "AR  /  CYAN PORTAL"
+		speed.text+="\n%d PTS · $%d · %s" % [display_points,scan.cash,hint]
 	speed.modulate = [Color.WHITE,Color("65dfff"),Color("ffb64a"),Color("ef81ff")][maxi(car.tier,car.level())]
 	for k in buttons: buttons[k].modulate = Color("ff60af") if k in held.values() else Color.WHITE
 	if stats.visible: stats.text = session.diagnostics(average)
@@ -266,13 +295,14 @@ func _process(dt:float) -> void:
 func _notification(what:int) -> void:
 	if not session or not session.running: return
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT]:
-		cancel_controls()
+		release_input()
 		get_tree().paused = true
 		RenderingServer.render_loop_enabled = false
 		save_game()
 	elif what in [NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN]:
+		pad.calibrate()
 		RenderingServer.render_loop_enabled = true
-		get_tree().paused = false
+		get_tree().paused = jobs!=null and (jobs.menu.visible or driver.weapon_wheel.visible)
 
 func _exit_tree() -> void:
 	if session.running and is_instance_valid(car): save_game()
@@ -280,27 +310,11 @@ func _exit_tree() -> void:
 
 func save_game():
 	missions.m.checkpoint()
+	if scan.active(): return
 	var state:=car.export_vehicle_state()
 	state.tuning.engine=missions.original_tune
-	if not car.scan_mode: session.save(state)
+	session.save(state)
 
 func switch_world():
-	prefer_coast=not scan.cells.is_empty()
+	prefer_coast=scan.active()
 	get_tree().reload_current_scene()
-
-func cancel_controls():
-	held.clear()
-	walker.release()
-	switch_requested=false
-	car.cancel_pedal()
-
-func enter_car():
-	cancel_controls()
-	walker.hide()
-	walker.pad.hide()
-	car.freeze=false
-	for b in buttons.values(): b.show()
-	interaction.text="Aussteigen"
-	interaction.disabled=true
-	missions.show()
-	snap_camera()

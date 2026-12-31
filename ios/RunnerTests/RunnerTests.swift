@@ -1,4 +1,5 @@
 import ARKit
+import CoreMotion
 import Flutter
 import DriveBotJolt
 import RealityKit
@@ -1298,6 +1299,9 @@ class RunnerTests: XCTestCase {
   }
 
   func testSteeringMappingDeadZoneAndBothLandscapeSigns() {
+    let gravity = CMAcceleration(x:0.1,y:0.35,z:-0.8)
+    XCTAssertEqual(SteeringInput.landscape(gravity,orientation:.landscapeLeft),-0.35)
+    XCTAssertEqual(SteeringInput.landscape(gravity,orientation:.landscapeRight),0.35)
     XCTAssertEqual(SteeringInput.normalizedTilt(0), 0)
     XCTAssertEqual(SteeringInput.normalizedTilt(SteeringInput.deadZone * 0.5), 0)
     XCTAssertLessThan(SteeringInput.normalizedTilt(-0.3), 0)
@@ -1701,46 +1705,80 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(state.appliedBrake,0)
   }
 
-  func testRoomSweepNeedsMappedSlowPanBeforeFloor() {
-    var sweep = RallyRoomSweep()
-    var time = 0.0
-    func sample(_ degrees: Float, mapped: Bool = true) -> RallyRoomSweep.Cue {
-      time += 0.12
-      // Cross the ±pi boundary midway through the sweep.
-      let a = (179 + degrees) * Float.pi / 180
-      return sweep.sample(time:time,forward:[sin(a),0,-cos(a)],mapped:mapped)
+  func testScanBarNeedsStableCoverageAndNoPan() {
+    var scan = RallyScanCoverage()
+    XCTAssertEqual(scan.progress(span:0,mask:0),0)
+    for _ in 0..<2 {
+      XCTAssertFalse(scan.sample(center:.zero,mask:0x3f))
+      XCTAssertTrue(scan.progress(span:0.4,mask:0x3f)<1)
     }
-    XCTAssertEqual(sample(0),.left)
-    XCTAssertEqual(sample(-35),.slower)
-    for _ in 0..<10 { XCTAssertEqual(sample(-35,mapped:false),.mapping) }
-    XCTAssertEqual(sweep.sectors,0)
-    XCTAssertEqual(sweep.sample(time:time,forward:[0,-1,0],mapped:true),.raise)
-    for i in 0..<8 {
-      let target = Float(i*10-35)
-      for _ in 0..<4 { _ = sample(target) }
-      sweep.pause()
-      time += 3
-      _ = sample(target)
-      XCTAssertEqual(sweep.sectors,i)
-      for _ in 0..<7 { _ = sample(target) }
-      XCTAssertEqual(sweep.sectors,i+1)
-    }
-    XCTAssertEqual(sweep.mask,UInt8.max)
-    XCTAssertEqual(sample(35),.floor)
+    XCTAssertTrue(scan.sample(center:.zero,mask:0x3f))
+    XCTAssertEqual(scan.progress(span:0.4,mask:0x3f),1)
+    XCTAssertFalse(scan.sample(center:nil,mask:0))
+    XCTAssertEqual(scan.progress(span:0,mask:0),0)
   }
 
-  func testContinuousRoomPanAfterLeftTurn() {
-    for speed: Float in [6,10,14,40] {
-      var sweep = RallyRoomSweep()
-      for tick in 0...160 {
-        let t = Float(tick) / 8
-        let turn = 35/speed
-        let degrees = t <= turn+0.75 ? max(-35,-t*speed) : min(35,-35+(t-turn-0.75)*speed)
-        let a = degrees * Float.pi / 180
-        _ = sweep.sample(time:Double(t),forward:[sin(a),0,-cos(a)],mapped:true)
-      }
-      XCTAssertEqual(sweep.complete,speed < 20)
-    }
+  @MainActor func testStoryStartsInFreeDriveOnlyWhenAnswering() {
+    let booth = RallyPhoneBooth()
+    let story = RallyStoryDirector()
+    XCTAssertFalse(story.active)
+    XCTAssertTrue(booth.answer.isHidden)
+    let root = UIView(frame:CGRect(x:0,y:0,width:900,height:420))
+    booth.show(in:root) { _ in XCTFail("No call away from the booth") }
+    XCTAssertFalse(booth.presenting)
+    booth.answer.isHidden=false
+    booth.show(in:root) { _ in }
+    XCTAssertTrue(booth.presenting)
+    XCTAssertEqual(root.subviews.count,1)
+  }
+
+  @MainActor func testPortalBadgeChangesAtUnlock() {
+    let label = UILabel()
+    RallyWorldPortal.formatScore(label,value:3500,open:false)
+    XCTAssertTrue(label.text?.contains("10.000") == true)
+    XCTAssertTrue(label.attributedText?.attribute(.attachment,at:(label.attributedText?.length ?? 1)-1,
+      effectiveRange:nil) is NSTextAttachment)
+    RallyWorldPortal.formatScore(label,value:9500,open:true)
+    XCTAssertEqual(label.accessibilityLabel,"Portal geöffnet")
+  }
+
+  func testArrestRemovesPurchasesButKeepsFreeGear() {
+    let key="room_rallye.native.cash.v1"
+    let cash=UserDefaults.standard.object(forKey:key)
+    defer { UserDefaults.standard.set(cash,forKey:key) }
+    var bag=RallyInventory()
+    XCTAssertTrue(bag.pick(.sword))
+    XCTAssertTrue(bag.pick(.blaster))
+    for item in RallyItem.allCases where item.price>0 { XCTAssertTrue(bag.purchase(item)) }
+    bag.enterVehicle()
+    bag.boosting=true
+    bag.confiscate()
+    XCTAssertEqual(bag.cash,0)
+    XCTAssertEqual(RallyInventory.starter().cash,0)
+    XCTAssertEqual(bag.weapons,[.sword,.blaster])
+    XCTAssertEqual(bag.collected.count,2)
+    XCTAssertFalse(bag.wings || bag.sirenActive || bag.boosting)
+    XCTAssertEqual(bag.remaining,0)
+    XCTAssertFalse(bag.purchase(.nos))
+  }
+
+  @MainActor func testArrestKeepsStoryAndPermanentUnlock() {
+    let name="arrest."+UUID().uuidString
+    let defaults=UserDefaults(suiteName:name)!
+    defer { defaults.removePersistentDomain(forName:name) }
+    let records=RallyRecords(defaults:defaults)
+    records.advanceStory(.start)
+    records.advanceStory(.signal)
+    records.awardPursuit(130)
+    XCTAssertEqual(records.deductArrestPenalty(),130)
+    XCTAssertEqual(records.best["total"]?.value,0)
+    XCTAssertEqual(records.deductArrestPenalty(),0)
+    records.awardPursuit(10000)
+    XCTAssertEqual(records.deductArrestPenalty(),500)
+    let saved=RallyRecords(defaults:defaults)
+    XCTAssertEqual(saved.best["total"]?.value,9500)
+    XCTAssertEqual(saved.chapter.signals,1)
+    XCTAssertTrue(defaults.bool(forKey:"rally.portal"))
   }
 
   func testRaceUsesShortVerifiedStripWhenDistantGateIsMissing() throws {
@@ -2032,5 +2070,129 @@ final class RallyRaceHUDTests: XCTestCase {
       XCTAssertEqual(bounds.midX, root.bounds.midX, accuracy: 1)
       XCTAssertLessThanOrEqual(bounds.maxX + 8, telemetry.frame.minX + 1)
     }
+  }
+}
+
+extension RunnerTests {
+  @MainActor func testDigitalPayloadIncludesGarageAndMissionCatalog() throws {
+    var inventory = RallyInventory.starter()
+    XCTAssertTrue(inventory.pick(.siren))
+    let source = try XCTUnwrap(RallyDigitalView.payload(map: #"{"preset":"living-room","points":10}"#,
+      vehicle:"offroad", progress:RallyMissionProgressStore(), inventory:inventory))
+    let payload = try JSONSerialization.jsonObject(with: Data(source.utf8)) as? [String: Any]
+    XCTAssertEqual(payload?["vehicle"] as? String, "offroad")
+    XCTAssertEqual(payload?["gear"] as? [Int], [2])
+    XCTAssertEqual(payload?["points"] as? Int, 10)
+    let catalog = try XCTUnwrap(payload?["catalog"] as? [[String:Any]])
+    XCTAssertEqual(catalog.compactMap { $0["id"] as? String }, RallyMissionCatalog.all.map(\.id))
+  }
+
+  @MainActor func testBuiltInLivingRoomUsesCurrentPointsWithoutASavedMap() throws {
+    let source = try RallyWorldMenu.map(for: "living-room", points: 150)
+    let payload = try JSONSerialization.jsonObject(with: Data(source.utf8)) as? [String: Any]
+    XCTAssertEqual(payload?["preset"] as? String, "living-room")
+    XCTAssertEqual(payload?["points"] as? Int, 150)
+    XCTAssertNil(payload?["cells"])
+  }
+
+  func testApartmentReplacesLegacyGeometryWithoutDuplicatingSave() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = RallyWorldStore(directory: directory)
+    try store.save(#"{"cells":[[0,0]],"points":10000}"#)
+    try store.save(#"{"cells":[[0,0]],"points":10000,"surfaces":[{"kind":"table","x":1,"z":2,"width":0.8,"depth":1.1,"height":0.75,"yaw":0.6}]}"#)
+    let files = try store.files()
+    XCTAssertEqual(files.count,1)
+    let replay = try store.replay(id:files[0].lastPathComponent,points:13000)
+    let map = try JSONDecoder().decode(RallyWorldStore.MapData.self,from:Data(replay.utf8))
+    XCTAssertEqual(map.points,13000)
+    XCTAssertEqual(map.surfaces?.first?.kind,"table")
+    XCTAssertEqual(map.surfaces?.first?.yaw,0.6)
+  }
+
+  func testSavedWorldsSurviveRestartAndIgnoreScoreAndCellOrder() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = RallyWorldStore(directory: directory)
+    XCTAssertTrue(try store.files().isEmpty)
+    XCTAssertThrowsError(try store.save(#"{"cells":[[1,2]],"points":0}"#))
+    try store.save(#"{"cells":[[0,0],[1,0]],"points":10000}"#)
+    try store.save(#"{"cells":[[1,0],[0,0]],"points":10150}"#)
+    try store.save(#"{"cells":[[0,0],[0,1]],"points":10150}"#)
+    let reopened = RallyWorldStore(directory: directory)
+    let files = try reopened.files()
+    XCTAssertEqual(files.count, 2)
+    let id = try XCTUnwrap(files.first?.lastPathComponent)
+    let map = try reopened.replay(id: id, points: 10300)
+    let data = try JSONSerialization.jsonObject(with: Data(map.utf8)) as? [String: Any]
+    XCTAssertEqual(data?["points"] as? Int, 10300)
+    XCTAssertEqual(data?["cells"] as? [[Int]], [[0,0],[1,0]])
+    XCTAssertThrowsError(try reopened.replay(id: "../missing", points: 0))
+  }
+}
+
+extension RunnerTests {
+  @MainActor func testStoryCheckpointsAndPortalRetry() {
+    for seed in [0, 12450] {
+      let name = "story."+UUID().uuidString
+      let defaults = UserDefaults(suiteName:name)!
+      defer { defaults.removePersistentDomain(forName:name) }
+      if seed > 0 {
+        let legacy = #"{"total":{"value":12450,"vehicle":"sport","upgrades":[],"date":0}}"#
+        defaults.set(Data(legacy.utf8),forKey:"rally.personal.v1")
+      }
+      var records = RallyRecords(defaults:defaults)
+      let steps: [RallyStoryProgress.Step] = [.start,.pickup,.signal,.signal,.gate,.signal,
+        .signal,.delivery,.pickup,.pickup,.delivery,.delivery,.gate,.gate,.gate,.gate,.arrival,.gate,.gate]
+      for (index,step) in steps.enumerated() {
+        records.advanceStory(step)
+        let saved = records.chapter
+        records = RallyRecords(defaults:defaults)
+        XCTAssertEqual(records.chapter,saved)
+        XCTAssertEqual(saved.mission,index < 5 ? 0 : index < 10 ? 1 : 2)
+        XCTAssertEqual(saved.boarded,index >= 8)
+        XCTAssertEqual(saved.key,index >= 10)
+        XCTAssertEqual(saved.open,index >= 17)
+        let award = index < 5 ? 0 : index < 10 ? 2000 : index < 17 ? 5000 : 10000
+        XCTAssertEqual(records.best["total"]?.value,Double(seed+award))
+      }
+      var callbacks = 0
+      let ready = { callbacks += 1; records.advanceStory(.arrival) }
+      var crossing = RallyStoryCrossing(arrival:ready)
+      crossing.close()
+      crossing.ready()
+      XCTAssertFalse(records.chapter.arrived)
+      XCTAssertTrue(records.chapter.open)
+      crossing.arrival = ready
+      crossing.ready()
+      crossing.ready()
+      crossing.close()
+      XCTAssertEqual(callbacks,1)
+      records.advanceStory(.arrival)
+      records.advanceStory(.start)
+      records.awardPursuit(5)
+      let restored = RallyRecords(defaults:defaults)
+      XCTAssertEqual(restored.chapter.mission,3)
+      XCTAssertTrue(restored.chapter.arrived)
+      XCTAssertEqual(restored.best["total"]?.value,Double(seed+10005))
+    }
+  }
+
+  func testStoryTrackingAndSingleRoom() {
+    let old = SIMD3<Float>(2,0,0), fresh = SIMD3<Float>(0,0,1)
+    XCTAssertEqual(RallyStoryProgress.destination([old,fresh],from:.zero,excluding:[old]) { _ in true },fresh)
+    XCTAssertEqual(RallyStoryProgress.destination([old,fresh],from:.zero,excluding:[]) { $0 != old },fresh)
+    XCTAssertEqual(RallyStoryProgress.destination([old],from:.zero,excluding:[]) { _ in false },nil)
+    var p = RallyStoryProgress()
+    _ = p.apply(.start)
+    _ = p.apply(.signal,tracking:false)
+    XCTAssertEqual(p.signals,0)
+    for _ in 0..<3 { _ = p.apply(.signal) }
+    _ = p.apply(.pickup)
+    XCTAssertFalse(p.mayPlaceLocal(after:23.9))
+    XCTAssertTrue(p.mayPlaceLocal(after:24))
+    _ = p.apply(.delivery)
+    XCTAssertEqual(p.apply(.gate,tracking:false),0)
+    XCTAssertEqual(p.gates,0)
   }
 }

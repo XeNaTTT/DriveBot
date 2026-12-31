@@ -3,8 +3,15 @@ const State = preload("res://scripts/state.gd")
 const GAS = preload("res://data/sunset_gas.glb")
 const HOTEL = preload("res://data/ocean_breeze_hotel.glb")
 const CUSTOMS = preload("res://data/rally_customs.glb")
+const Miami = preload("res://scripts/miami.gd")
+var style := Miami.new()
+var foliage: ArrayMesh
+var pavements := []
 var materials := {}
 var batches := {}
+
+func _init() -> void:
+	add_child(style)
 
 func paint(color: Color, glow := false) -> StandardMaterial3D:
 	var key := color.to_html()+str(glow)
@@ -17,10 +24,13 @@ func paint(color: Color, glow := false) -> StandardMaterial3D:
 			m.emission = color
 			m.emission_energy_multiplier = 2.8
 		materials[key] = m
+		if color in [Color("383749"), Color("363449")] and not glow: pavements.append(m)
 	return materials[key]
 
 func box(pos: Vector3, size: Vector3, color: Color, solid := false, angle := 0.0, glow := false) -> Node3D:
-	var basis3 := Basis(Vector3.RIGHT,angle)
+	return oriented_box(pos,size,color,Basis(Vector3.RIGHT,angle),solid,glow)
+
+func oriented_box(pos: Vector3, size: Vector3, color: Color, basis3: Basis, solid := false, glow := false) -> Node3D:
 	var mat := paint(color,glow)
 	if not batches.has(mat): batches[mat] = []
 	batches[mat].append(Transform3D(basis3.scaled_local(size),pos))
@@ -47,15 +57,19 @@ func finish_batches() -> void:
 		mm.instance_count = batches[mat].size()
 		for i in mm.instance_count: mm.set_instance_transform(i,batches[mat][i])
 		inst.multimesh = mm
-		inst.material_override = mat
+		if mat in pavements and style.road.shader:
+			inst.material_override = style.road
+			inst.layers = Miami.FLOOR_LAYER
+		else:
+			inst.material_override = mat
 		add_child(inst)
 	batches.clear()
 
 func palm(pos: Vector3, height: float) -> void:
 	var trunk := MeshInstance3D.new()
 	var stem := CylinderMesh.new()
-	stem.radial_segments = 7
-	stem.rings = 1
+	stem.radial_segments = 24
+	stem.rings = 8
 	stem.height = height
 	stem.bottom_radius = 0.34
 	stem.top_radius = 0.17
@@ -64,23 +78,58 @@ func palm(pos: Vector3, height: float) -> void:
 	trunk.position = pos+Vector3.UP*height/2
 	add_child(trunk)
 	collider(trunk.position,Vector3(0.5,height,0.5))
-	var leaves := SurfaceTool.new()
-	leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 12:
-		var axis := Vector3.RIGHT.rotated(Vector3.UP,i*2.4)
-		var side := axis.cross(Vector3.UP)*0.48
-		var mid := axis*1.6+Vector3.UP*(0.5+sin(i)*0.6)
-		var tip := axis*(3.7+sin(i))+Vector3.UP*(cos(i)*1.25-0.7)
-		for v in [Vector3.ZERO,mid+side,mid,mid,mid+side,tip,Vector3.ZERO,mid,mid-side,mid,tip,mid-side]:
-			leaves.add_vertex(v)
-	leaves.generate_normals()
+	if not foliage:
+		var leaves := SurfaceTool.new()
+		leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in 16:
+			var axis := Vector3.RIGHT.rotated(Vector3.UP,i*2.4)
+			var side := axis.cross(Vector3.UP)
+			var last := Vector3.ZERO
+			for j in range(1,19):
+				var t := j/18.0
+				var next := axis*(3.7+sin(i))*t + Vector3.UP*(sin(t*PI)*1.12+t*(cos(i)*1.25-0.7))
+				var width := pow(sin(t*PI),0.65)*0.55
+				for signum in [-1,1]:
+					var tip: Vector3 = side*signum*width + axis*width*0.52 - Vector3.UP*width*0.42
+					for v in [last,last+tip,next,last+tip,next+tip*0.85,next]:
+						leaves.set_color(Color("58d699") if signum==1 else Color("239988"))
+						leaves.add_vertex(v)
+				last = next
+		leaves.generate_normals()
+		foliage = leaves.commit()
 	var crown := MeshInstance3D.new()
-	crown.mesh = leaves.commit()
-	var m := paint(Color("138274"))
+	crown.mesh = foliage
+	crown.rotation.y = height*3
+	var m := paint(Color("efffea"))
+	m.vertex_color_use_as_albedo = true
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	crown.material_override = m
 	crown.position = pos+Vector3.UP*height
 	add_child(crown)
+
+# Painted side-wall bands and a raised, two-sided hotel blade.
+func motel(bounds: AABB, side: float) -> void:
+	var face := bounds.get_center()
+	face.z = bounds.position.z-0.09
+	var ink := Color("291b46")
+	var stripes := [Color("ffb735"), Color("ff603d"), Color("d92f57"), Color("24405e")]
+	for i in 4:
+		box(face+Vector3.UP*(i-2)*0.55, Vector3(bounds.size.x,0.56,0.11),stripes[i])
+	var blade := face+Vector3(-side*bounds.size.x*0.27,0.0,-0.25)
+	box(blade,Vector3(2.28,9.3,0.39),ink)
+	for edge in [-1,1]:
+		box(blade+Vector3(edge*1.03,0,-0.2),Vector3(0.085,9.15,0.12),Color("ff7043"),false,0,true)
+	for j in 5:
+		var letter := Label3D.new()
+		letter.text = "HOTEL"[j]
+		letter.position = blade+Vector3(0,3.38-j*1.69,-0.23)
+		letter.rotation.y = PI
+		letter.font_size = 92
+		letter.pixel_size = 0.019
+		letter.modulate = Color("ffcf61")
+		letter.outline_size = 4
+		add_child(letter)
 
 func landmark(scene: PackedScene, pos: Vector3, angle: float, factor: float) -> void:
 	var model := scene.instantiate() as Node3D
@@ -92,6 +141,8 @@ func landmark(scene: PackedScene, pos: Vector3, angle: float, factor: float) -> 
 		if "shell" in part.name or "pump" in part.name or "canopy_roof" in part.name:
 			var bounds: AABB = part.global_transform * part.get_aabb()
 			collider(bounds.get_center(),bounds.size.max(Vector3.ONE*0.1))
+			if scene==HOTEL and "shell" in part.name and bounds.size.y>9:
+				motel(bounds,signf(pos.x))
 		if "neon" in part.name or "trim" in part.name:
 			part.material_override = paint(Color("29ffe2"),true)
 
@@ -125,7 +176,17 @@ func load_world(data: Dictionary, scan = null) -> bool:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 43
 	add_child(sun)
-	if scan and not scan.cells.is_empty():
+	style.setup(env,sun,scan != null and scan.living_room)
+	if scan and scan.active():
+		if scan.living_room or scan.apartment!=null:
+			env.fog_enabled = false
+			env.ambient_light_color = Color("fff3e7")
+			env.ambient_light_energy = 0.73
+			env.tonemap_exposure = 0.95
+			sun.rotation_degrees = Vector3(-30, 103, 0)
+			sun.light_color = Color("fff2d6")
+			sun.light_energy = 0.28
+			sun.directional_shadow_max_distance = 185
 		scan.build(self)
 		return true
 	for chunk in data.chunks:
@@ -147,26 +208,13 @@ func load_world(data: Dictionary, scan = null) -> bool:
 			visual.material_override = paint(Color("fc7550"))
 			crate.add_child(visual)
 			add_child(crate)
-	var asphalt := paint(Color("383749"))
-	var noise := FastNoiseLite.new()
-	noise.frequency = 0.42
-	var tex := NoiseTexture2D.new()
-	tex.width = 256
-	tex.height = 256
-	tex.noise = noise
-	tex.seamless = true
-	tex.as_normal_map = true
-	asphalt.normal_enabled = true
-	asphalt.normal_texture = tex
-	asphalt.normal_scale = 0.13
-	asphalt.uv1_scale = Vector3.ONE*16
-	asphalt.roughness = 0.71
 	box(Vector3(0,-1.3,0),Vector3(700,1,700),Color("148491"))
 	# Offshore silhouettes stay outside the driveable area and share the same batches.
 	for i in range(-12,13):
 		var h := 10.0+absf(sin(i*12.7))*29
 		var pos := Vector3(i*9,h/2,120+cos(i)*12)
-		box(pos,Vector3(8,h,10),Color("594678"))
+		box(pos,Vector3(8,h,10),[Color("603665"),Color("783e68"),Color("405077")][absi(i)%3])
+		box(pos+Vector3.UP*(h/2+0.65),Vector3(5,1.3,7),Color("443258"))
 		for j in 4:
 			box(pos+Vector3(0,h/2-2-j*2,-5.1),Vector3(6,0.3,0.1),Color("ff8970"),false,0,true)
 	for side in [-1,1]:
