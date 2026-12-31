@@ -25,6 +25,20 @@ func trim(size: Vector3, pos: Vector3, color: Color) -> void:
 	m.material_override = paint
 	add_child(m)
 
+var stopped_time := 0.0
+var reversing := false
+var pedal_down := false
+
+func stopped() -> bool:
+	return stopped_time >= 0.25
+
+func cancel_pedal():
+	reversing=false
+	pedal_down=false
+	stopped_time=0
+	engine_force=0
+
+var scan_mode := false
 var spawn := Vector3(0,1.4,-32)
 
 func _ready() -> void:
@@ -71,6 +85,7 @@ func _ready() -> void:
 	position = spawn
 
 func reset_car() -> void:
+	cancel_pedal()
 	global_transform = Transform3D(Basis.IDENTITY,spawn)
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
@@ -117,7 +132,7 @@ func drift(held: bool, gas: bool, turn: float, forward: float, side: float, grou
 	blend += clampf(target-blend,-0.07,0.10)
 
 func drive(dt: float, turn: float, gas: bool, stop: bool, held: bool, boost: bool) -> void:
-	if not global_transform.is_finite() or not linear_velocity.is_finite() or not angular_velocity.is_finite() or position.y < -3 or absf(position.x)>45 or absf(position.z)>59:
+	if not global_transform.is_finite() or not linear_velocity.is_finite() or not angular_velocity.is_finite() or position.y < -3 or (not scan_mode and (absf(position.x)>45 or absf(position.z)>59)):
 		reset_car()
 		return
 	var local := global_basis.inverse()*linear_velocity
@@ -140,10 +155,17 @@ func drive(dt: float, turn: float, gas: bool, stop: bool, held: bool, boost: boo
 	boosting = boost and gas and not stop and nos>0
 	nos = clampf(nos+dt*(-0.28 if boosting else 0.055),0,1)
 	var gain := 1.5 if boosting else 1.0+float(rules.bonus[tier])
-	var reverse := stop and local.z<0.35
-	brake = 36.0 if stop and not reverse else 0.0
+	# A braking press stays a brake even after the label changes.
+	var at_rest := contacts>=3 and linear_velocity.length()<0.12 and angular_velocity.length()<0.15
+	if not stop or gas:
+		reversing=false
+	elif not pedal_down:
+		reversing=stopped() and at_rest
+	pedal_down=stop
+	stopped_time=stopped_time+dt if at_rest and not gas and not reversing else 0.0
+	brake = 36.0 if stop and not reversing else 0.0
 	engine_force = 0.0
-	if reverse and local.z > -9: engine_force = -820
+	if reversing and local.z > -9: engine_force = -820
 	elif gas and not stop and local.z < 32*gain: engine_force = (1770+100*tune)*gain
 
 func export_vehicle_state() -> Dictionary:

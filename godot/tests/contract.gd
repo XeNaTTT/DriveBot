@@ -57,7 +57,7 @@ func run():
 	check(vehicle.brake>0 and vehicle.engine_force==0,"braking")
 	vehicle.linear_velocity = Vector3.ZERO
 	vehicle.drive(1.0/60,0,false,true,false,false)
-	check(vehicle.engine_force<0,"reverse")
+	check(vehicle.brake>0 and vehicle.engine_force==0 and not vehicle.reversing,"held brake stays engaged at rest")
 	vehicle.reset_car()
 	check(vehicle.position==vehicle.spawn and vehicle.linear_velocity==Vector3.ZERO,"reset")
 	print("Contract failures: ",failures)

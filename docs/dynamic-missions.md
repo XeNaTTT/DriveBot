@@ -71,3 +71,31 @@ Das Missionssystem ist vollständig modular aufgebaut und integriert sich ereign
    - Tracking kurz verdecken → Countdown pausiert sauber.
    - Buch+Pappe-Rampe scannen → Hinweis verschwindet und Sprung-Challenge wird angeboten.
    - 90–180 s frei fahren → spontanes Ereignis erscheint einmalig und ist optional.
+
+## Godot-Modus – Sunset Rallye
+
+Über **Missionen** startet die sechsteilige Kampagne. Nach Auftrag 1, 3 und 5 wird jeweils eine Herausforderung freigeschaltet. Die Schaltfläche für den Schwierigkeitsgrad wechselt zwischen Leicht, Normal und Schwer. Der erste Abschluss aller sechs Aufträge ergibt zusammen 11.000 Punkte. Wiederholungen verbessern Sterne und Rekorde. Nach dem Finale trägt der Camper goldene Akzente.
+
+### Karten und Steuerung
+
+- Liegt ein AR-Scan vor, bietet das Menü die Küstenstadt und die digitale Scan-Karte an. Während eines Story-Auftrags speichert **Speichern und Karte wechseln** den Abschnitt. Auf der neuen Karte den markierten Auftrag wählen und **Fortsetzen** drücken.
+- Der Scan verwendet nur vom Ursprung aus über Kanten erreichbare Zellen. Die Wegweisung folgt einem kürzesten Pfad durch diese Zellen. Bei nur einer Zelle zwischen den Markern vorwärts und rückwärts fahren. Zum Anhalten BREMSE gedrückt halten. Sobald REVERSE erscheint, loslassen und erneut drücken.
+- Für Drift und Beschleunigung wird auf der Scan-Karte ein freier Bereich von 5 × 9 Zellen um den Ursprung vorausgesetzt. Auf engeren Karten treten Präzisionstore an deren Stelle. Die Rampe bleibt der Küstenstadt vorbehalten. Während eines Auftrags ist die automatische Rückkehr durchs Portal ausgesetzt. Die native AR-Taste bleibt verfügbar.
+- Im Stand **Aussteigen** oder E drücken. Der Stick links unten und WASD bewegen die Figur relativ zur Kamera. Nahe am Fahrzeug mit **Einsteigen** oder E zurückkehren. Fahrmissionen pausieren zu Fuß. RESET bringt Figur und Fahrzeug zum Start.
+- Auftragskarten, Funk und Ergebnis halten Fahrzeug und Missionszeit an. Ein Reset setzt den Wagen zurück. Abbrechen verwirft den laufenden Abschnitt.
+
+### Technik und Tests
+
+Der Katalog in `godot/data/missions.json` enthält pro Schritt Zieltyp, Anweisung und Ortskennung. Die Reihenfolge der Aufträge bestimmt die gespeicherten IDs und die native Prämientabelle. Bestehende Einträge daher beim Erweitern an ihrem Platz lassen. MissionManager wertet die Fahrzeugdaten im vorhandenen Physiktakt aus. MissionPlacement erzeugt die Strecken. MissionHUD und MissionVisuals übernehmen Eingabe und Darstellung.
+
+MissionProgress speichert einen aktiven Story-Auftrag, Sterne und Bestwerte in `user://campaign-v1.json`. In der iOS-Webansicht liefert `window.rallyCampaign` den Stand aus UserDefaults. Der Kanal `rally` empfängt `campaign:` mit JSON. RallyDigitalView prüft Reihenfolge und Sterne und schreibt die Erstprämie über RallyRecords gut. Turbo-Punkte laufen separat. Vor einem Kartenwechsel bleibt der prozentuale Zeitverbrauch erhalten.
+
+Für die automatisierten Prüfungen im Projektordner ausführen
+
+```sh
+for test in contract drive controls pause portal missions; do
+  godot --headless --path godot --fixed-fps 60 --script tests/$test.gd || exit 1
+done
+```
+
+Auf iOS zusätzlich den Web-Export mit dem bestehenden Build-Skript erstellen. Mit einem Scan starten, einen Abschnitt abschließen, die Karte wechseln und fortsetzen. Nach dem ersten Sieg die Ansicht schließen und erneut öffnen. Sterne, Prämie, Wiederholung ohne weitere Prämie, Touch-Bedienung, Rückkehr nach AR und Bildrate am Gerät kontrollieren.
