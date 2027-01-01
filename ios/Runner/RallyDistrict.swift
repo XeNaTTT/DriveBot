@@ -35,7 +35,7 @@ final class RallyDistrict {
        let model = try? Entity.load(contentsOf:url) { return model }
     RallyLog.record("DistantFacade fehlt")
     let shell = Entity()
-    box([0.06,0.022,0.04],.systemTeal,at:[0,0.011,0],in:shell)
+    box([0.06,0.022,0.04],RallyStoryArt.sand,at:[0,0.011,0],in:shell)
     box([0.063,0.002,0.044],.white,at:[0,0.023,0],in:shell)
     box([0.052,0.012,0.002],.darkGray,at:[0,0.01,0.02],in:shell)
     return shell
@@ -204,30 +204,30 @@ final class RallyDistrict {
     let vehicles = fleet.cars.filter { $0.control == .driving || $0.control == .waiting }.map(\.position)
     let interests = [camera] + [walkerPosition,parkedCar?.position(relativeTo:nil)].compactMap { $0 } + raceCars + vehicles
     streamColliders(near:interests,install:install,unload:unload)
-    updateScenery(camera:camera,time:time)
+    updateScenery(camera:camera,time:time,player:walkerPosition ?? parkedCar?.position(relativeTo:nil))
   }
 
-  func updateScenery(camera: SIMD3<Float>, time: TimeInterval) {
+  func updateScenery(camera: SIMD3<Float>, time: TimeInterval, player: SIMD3<Float>? = nil) {
     func range(_ point:SIMD3<Float>) -> Float {
       let delta = camera - point
-      return simd_length(SIMD2(delta.x,delta.z))
+      let eye = simd_length(SIMD2(delta.x,delta.z))
+      guard let player else { return eye }
+      return min(eye,hypot(player.x-point.x,player.z-point.z))
     }
     let expanded = scenery.count > 16
     let pressured = time < pressureUntil
     let detailedRange: Float = pressured ? 1.05 : expanded ? 1.85 : 2.35
     let reloadRange: Float = pressured ? 0.80 : expanded ? 1.55 : 2.0
-    let unloadRange: Float = pressured ? 1.65 : 3.1
+    // Keep a shared low-detail facade even when physics or full meshes stream out.
     for i in scenery.indices {
       guard !destroyed.contains(i) else { continue }
       let lot = scenery[i], distance = range(lot.center)
-      if (distance > detailedRange || (lot.front == nil && (distance >= reloadRange || pressured))) && distance < unloadRange && lot.silhouette == nil {
+      if (distance > detailedRange || lot.front == nil) && lot.silhouette == nil {
         let shell = facade(size:lot.facadeBounds.extents)
+        shell.name = "Street silhouette"
         shell.position = lot.facadeBounds.center
         lot.parent.addChild(shell)
         scenery[i].silhouette = shell
-      } else if distance >= unloadRange {
-        coordinator.remove(lot.silhouette)
-        scenery[i].silhouette = nil
       }
       if distance > detailedRange, let front = lot.front {
         coordinator.remove(front)
@@ -252,7 +252,6 @@ final class RallyDistrict {
         details[i].visible = true
         scenery[i].stage = streetscape(parent:lot.parent,slot:lot.slot,district:lot.district,
                                        kind:lot.kind,item:rewards[i],facade:lot.entryZ)
-        coordinator.fade(lot.parent)
         break
       }
     }
@@ -696,7 +695,7 @@ final class RallyDistrict {
       rewards[index] = item
       present(item,on:lot,roof:bounds.max.y)
       let marker = ModelEntity(mesh:.generateBox(size:[0.012,0.0004,0.002]),
-                               materials:[UnlitMaterial(color:.systemTeal)])
+                               materials:[UnlitMaterial(color:ComicControls.mint)])
       marker.position = [0,0.0005,facade + RallyScale.metres(0.7)]
       marker.name = "Entrance light"
       lot.addChild(marker)
@@ -765,7 +764,7 @@ final class RallyDistrict {
   private struct BoxMeshKey: Hashable { let sx, sy, sz: Int }
   private var boxMeshes: [BoxMeshKey: MeshResource] = [:]
   private var boxMaterials: [UInt32: SimpleMaterial] = [:]
-  private lazy var pavingMaterial = SimpleMaterial(color: UIColor(red:0.80,green:0.73,blue:0.64,alpha:1), isMetallic: false)
+  private lazy var pavingMaterial = SimpleMaterial(color: UIColor(red:0.88,green:0.73,blue:0.66,alpha:1), isMetallic: false)
 
   private func cachedMaterial(for color: UIColor) -> SimpleMaterial {
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
@@ -838,19 +837,32 @@ final class RallyDistrict {
   private func streetscape(parent:Entity,slot:Int,district:Int,kind:Int,item:RallyItem?,facade:Float) -> Entity {
     let stage = Entity()
     parent.addChild(stage)
-    // A flush paver links adjacent frontages without adding physics or covering doors.
+    // Keep the real road visible. Only the sidewalk between each pair of seams is paved.
     if neighborhoods.indices.contains(district), neighborhoods[district].lots.indices.contains(slot) {
       let corners = neighborhoods[district].paving(slot)
       if corners.allSatisfy({ simd_length($0) < 0.1 }) {
         var path = MeshDescriptor(name:"Sidewalk")
-        path.positions = MeshBuffers.Positions(corners)
-        path.primitives = .triangles([0,1,2,2,1,3])
+        // A single mesh with narrow expansion joints, even on bends.
+        var vertices: [SIMD3<Float>] = []
+        var indices: [UInt32] = []
+        for tile in 0..<4 {
+          let a = Float(tile) * 0.25 + 0.003
+          let b = a + 0.244
+          let i = UInt32(vertices.count)
+          for fraction in [a,b] {
+            vertices.append(corners[0] + (corners[2]-corners[0])*fraction)
+            vertices.append(corners[1] + (corners[3]-corners[1])*fraction)
+          }
+          indices += [i,i+1,i+2,i+2,i+1,i+3]
+        }
+        path.positions = MeshBuffers.Positions(vertices)
+        path.primitives = .triangles(indices)
         if let mesh = try? MeshResource.generate(from:[path]) {
           stage.addChild(ModelEntity(mesh:mesh,materials:[pavingMaterial]))
         }
       }
     }
-    let accent: UIColor = district.isMultiple(of:2) ? .cyan : .systemPink
+    let accent: UIColor = district.isMultiple(of:2) ? RallyStoryArt.cream : RallyStoryArt.sand
     if let item {
       let shops = ["PALM MOTOR WORKS","SUNSET MOTO","BLUE PATROL","KEYS AIR","ROCKET CLUB"]
       let letters = ModelEntity(mesh:signMesh(shops[item.storefrontID],depth:0.012),
@@ -858,12 +870,16 @@ final class RallyDistrict {
       let width = letters.visualBounds(relativeTo:letters).extents.x
       letters.scale = SIMD3(repeating:0.043/max(1,width))
       letters.position = [-0.0215,0.024,facade+0.002]
-      box([0.047,0.008,0.002],.darkGray,at:[0,0.026,facade+0.0005],in:stage)
+      box([0.047,0.008,0.002],RallyStoryArt.enamel,at:[0,0.026,facade+0.0005],in:stage)
       stage.addChild(letters)
+      // Canvas over the storefront, above the entry clearance.
+      let awning = box([0.048,0.001,0.009],RallyStoryArt.clay,at:[0,0.021,facade+0.005],in:stage)
+      awning.orientation = simd_quatf(angle:0.19,axis:[1,0,0])
+      box([0.048,0.001,0.001],RallyStoryArt.cream,at:[0,0.0195,facade+0.009],in:stage)
     }
     if slot == 0 {
       box([0.001,0.019,0.001],.lightGray,at:[-0.041,0.010,0.035],in:stage)
-      box([0.023,0.005,0.001],.systemGreen,at:[-0.041,0.019,0.035],in:stage)
+      box([0.023,0.005,0.001],RallyStoryArt.enamel,at:[-0.041,0.019,0.035],in:stage)
       let name = RallyNeighborhood.names[district % RallyNeighborhood.names.count]
       let sign = ModelEntity(mesh:signMesh(name.uppercased(),depth:0.01),materials:[UnlitMaterial(color:.white)])
       sign.scale = SIMD3(repeating:0.021/max(1,sign.visualBounds(relativeTo:sign).extents.x))
@@ -872,10 +888,11 @@ final class RallyDistrict {
     }
     // Shared street furniture occupies the gaps between lots, away from doors.
     if (slot+district).isMultiple(of:3) || kind == 2 {
-      box([0.012,0.001,0.015],.systemGreen,at:[0.041,0.0001,0.014],in:stage)
-      box([0.002,0.029,0.002],.brown,at:[0.041,0.015,0.014],in:stage)
+      box([0.012,0.001,0.015],UIColor(red:0.32,green:0.45,blue:0.23,alpha:1),at:[0.041,0.0001,0.014],in:stage)
+      box([0.002,0.029,0.002],UIColor(red:0.47,green:0.35,blue:0.26,alpha:1),at:[0.041,0.015,0.014],in:stage)
       if let crown = palmCrown?.clone(recursive:true) {
         crown.position = [0.041,0.029,0.014]
+        crown.orientation = simd_quatf(angle:Float(slot + district)*2.4,axis:[0,1,0])
         stage.addChild(crown)
       }
     } else if slot.isMultiple(of:2) {
@@ -956,7 +973,7 @@ final class RallyDistrict {
     highlight(nil)
     coordinator.remove(anchors[index].findEntity(named: "collectible"))
     if let light = anchors[index].findEntity(named: "Entrance light") as? ModelEntity {
-      light.model?.materials = [UnlitMaterial(color: .systemGreen)]
+      light.model?.materials = [UnlitMaterial(color: ComicControls.lemon)]
       light.isEnabled = true
     }
   }

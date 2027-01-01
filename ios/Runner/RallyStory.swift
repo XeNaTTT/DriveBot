@@ -156,6 +156,36 @@ struct RallyStoryCrossing {
   }
 }
 
+// Tracking holes are common while a plane is being refined. Only replace a
+// previously confirmed point after sustained misses and a validated alternative.
+struct RallyLandmarkCheck {
+  private var misses = 0
+  mutating func shouldReplace(valid: Bool) -> Bool {
+    misses = valid ? 0 : min(10, misses + 1)
+    return misses == 10
+  }
+}
+
+struct RallyStoryLayout {
+  let mission, score, radio: CGRect
+
+  init(safe: CGRect, drift: CGRect, brake: CGRect) {
+    let x = safe.minX + 60
+    let available = max(0, safe.width - 60 - 184)
+    let w = min(220, available)
+    mission = CGRect(x:x,y:safe.minY+6,width:w,height:44)
+    score = CGRect(x:x,y:safe.minY+54,width:min(w,153),height:30)
+    let left = max(safe.minX+12, drift.maxX+12)
+    let right = min(safe.maxX-12, brake.minX-12)
+    if right-left >= 218 && !drift.isEmpty && !brake.isEmpty {
+      let width = min(376,right-left)
+      radio = CGRect(x:(left+right-width)/2,y:safe.maxY-74,width:width,height:58)
+    } else {
+      radio = CGRect(x:safe.minX+12,y:safe.minY+90,width:min(352,max(0,safe.width-208)),height:58)
+    }
+  }
+}
+
 @MainActor final class RallyStoryHUD {
   private let mission=RallyStoryChapter.label("",14)
   private let score=RallyStoryChapter.label("",14,.systemYellow)
@@ -169,21 +199,22 @@ struct RallyStoryCrossing {
     lines.append((text,portrait,duration))
   }
   func hide() { for v in [mission,score,radio] { v.isHidden=true } }
-  func update(_ root:UIView,_ dt:Double,_ text:String) {
+  var views: [UIView] { [mission,score,radio] }
+  func update(_ root:UIView,_ dt:Double,_ text:String,drift:CGRect,brake:CGRect,signalHint:String?) {
     if mission.superview==nil {
       for v in [mission,score,radio] {
-        v.backgroundColor=UIColor(red:0.06,green:0.025,blue:0.15,alpha:0.89)
+        v.backgroundColor=UIColor(red:0.07,green:0.13,blue:0.16,alpha:0.92)
         v.layer.cornerRadius=10; v.clipsToBounds=true; v.isUserInteractionEnabled=false
         root.addSubview(v)
       }
       mission.numberOfLines=2
       voice.numberOfLines=3
+      voice.font = .systemFont(ofSize:14,weight:.semibold)
       radio.addSubview(face); radio.addSubview(voice)
     }
-    let r=root.safeAreaLayoutGuide.layoutFrame
-    let w=min(200,r.width*0.29)
-    mission.frame=CGRect(x:r.minX+60,y:r.minY+5,width:w,height:43)
-    score.frame=CGRect(x:r.maxX-215,y:r.minY+60,width:153,height:32)
+    let layout=RallyStoryLayout(safe:root.safeAreaLayoutGuide.layoutFrame,drift:drift,brake:brake)
+    mission.frame=layout.mission
+    score.frame=layout.score
     mission.isHidden=false; score.isHidden=false
     mission.text=text
     let total=RallyWorldPortal.score
@@ -194,41 +225,97 @@ struct RallyStoryCrossing {
       left=duration
       face.layer.contentsRect.origin=CGPoint(x:CGFloat(index%2)*0.5+0.005,y:CGFloat(index/2)*0.5+0.005)
       voice.text=(index==3 ? "NOVA   " : index==1 ? "PASSAGIER   " : "")+line
-      voice.textColor=index==3 ? .systemMint : .systemYellow
+      voice.textColor = .white
       radio.transform=CGAffineTransform(scaleX:0.88,y:0.88)
       UIView.animate(withDuration:0.25) { self.radio.transform = .identity }
     }
-    radio.isHidden=left<=0
-    let width=min(370,r.width*0.54)
-    radio.bounds=CGRect(x:0,y:0,width:width,height:60)
-    radio.center=CGPoint(x:r.midX,y:r.maxY-37)
-    face.frame=CGRect(x:4,y:4,width:52,height:52)
-    voice.frame=CGRect(x:62,y:1,width:width-68,height:58)
+    if left<=0, let hint=signalHint {
+      face.layer.contentsRect=CGRect(x:0.505,y:0.505,width:0.49,height:0.49)
+      voice.text="NOVA   "+hint
+      voice.textColor = .white
+    }
+    radio.isHidden = left<=0 && signalHint==nil
+    radio.bounds=CGRect(origin:.zero,size:layout.radio.size)
+    radio.center=CGPoint(x:layout.radio.midX,y:layout.radio.midY)
+    let side:CGFloat = layout.radio.width<268 ? 38 : 50
+    face.frame=CGRect(x:4,y:(58-side)/2,width:side,height:side)
+    voice.frame=CGRect(x:side+10,y:1,width:max(0,layout.radio.width-side-16),height:56)
   }
 }
 
 @MainActor enum RallyStoryArt {
+  static let ink = UIColor(red:0.09,green:0.14,blue:0.16,alpha:1)
+  static let steel = UIColor(red:0.48,green:0.54,blue:0.55,alpha:1)
+  static let enamel = UIColor(red:0.10,green:0.33,blue:0.40,alpha:1)
+  static let cream = UIColor(red:0.95,green:0.90,blue:0.79,alpha:1)
+  static let clay = UIColor(red:0.73,green:0.25,blue:0.19,alpha:1)
+  static let sand = UIColor(red:0.87,green:0.67,blue:0.56,alpha:1)
+
   @discardableResult static func piece(_ parent:Entity,_ size:SIMD3<Float>,_ p:SIMD3<Float>,_ color:UIColor) -> ModelEntity {
-    let v=ModelEntity(mesh:.generateBox(size:size,cornerRadius:min(size.x,size.y,size.z)*0.18),
-                      materials:[UnlitMaterial(color:color)])
+    let metal = color.isEqual(steel)
+    let material = SimpleMaterial(color:color,roughness:metal ? 0.42 : 0.78,isMetallic:metal)
+    let v=ModelEntity(mesh:.generateBox(size:size,cornerRadius:min(size.x,size.y,size.z)*0.14),
+                      materials:[material])
     v.position=p; parent.addChild(v); return v
   }
+
+  static func phone(_ parent: Entity) {
+    // A recessed, open-front payphone. Dimensions are millimetres in the AR scene.
+    func block(_ w:Float,_ h:Float,_ d:Float,_ x:Float,_ y:Float,_ z:Float,_ color:UIColor) {
+      piece(parent,[w/1000,h/1000,d/1000],[x/1000,y/1000,z/1000],color)
+    }
+    block(35,3,28,0,1.5,0,ink)
+    block(19,31,15,0,17,-2,steel)
+    block(16,22,1,0,16,5.5,ink)
+    block(38,3,30,0,33,0,steel)
+    block(35,42,3,0,54,-13,ink)
+    for side:Float in [-1,1] {
+      block(3,43,29,side*17.5,55,0,steel)
+      block(1,38,23,side*15.9,55,0,ink)
+    }
+    block(38,4,30,0,77,0,steel)
+    block(33,6,2,0,73,13,enamel)
+    block(29,34,10,0,53,-7,steel)
+    block(27,8,1,0,65,-1.5,enamel)
+    for y:Float in [64,66] { block(15,0.6,1,4,y,-1,cream) }
+    block(12,15,1,5,51,-1,ink)
+    for row in 0..<4 {
+      for col in 0..<3 { block(2.5,2.2,1.6,1.5+Float(col)*3.5,56-Float(row)*3.4,0,cream) }
+    }
+    block(8,2,2,5,40,-1,ink)
+    block(4,21,5,-8,54,4,ink)
+    for y:Float in [44,64] { block(8,6,8,-8,y,3,ink) }
+    block(1,8,1,-8,38,5,ink)
+    block(6,1,1,-5.5,34.8,5,ink)
+    block(1,6,1,-3,37.5,5,ink)
+  }
+
+  static func receiver(_ actor:Entity) {
+    piece(actor,[0.026,0.033,0.015],[0,0.017,0],ink)
+    piece(actor,[0.002,0.029,0.002],[0.008,0.047,0],steel)
+    piece(actor,[0.006,0.004,0.006],[-0.007,0.035,0],ink)
+    for side:Float in [-1,1] {
+      piece(actor,[0.020,0.009,0.001],[0,0.025,side*0.0076],cream)
+      piece(actor,[0.001,0.008,0.001],[-0.004,0.025,side*0.008],clay)
+      for i in 0..<4 { piece(actor,[0.018,0.001,0.001],[0,0.007+Float(i)*0.003,side*0.0076],steel) }
+    }
+  }
+
   static func skyline() -> Entity {
     let city=Entity()
-    piece(city,[0.113,0.053,0.002],[0,0.028,0],.systemIndigo)
-    let sun=ModelEntity(mesh:.generateSphere(radius:0.017),materials:[UnlitMaterial(color:.systemOrange)])
-    sun.position=[0.018,0.037,0]; sun.scale.z=0.1; city.addChild(sun)
-    for side:Float in [-1,1] {
-      for i in -4...4 {
-        let h:Float=0.012+Float((i*i+3)%7)*0.004
-        let x=Float(i)*0.011
-        piece(city,[0.010,h,0.002],[x,h/2,side*0.003],.black)
-        piece(city,[0.009,0.002,0.002],[x,h,side*0.005],.systemPink)
-      }
-      piece(city,[0.002,0.035,0.002],[-0.037,0.018,side*0.007],.black)
-      for i in -2...2 {
-        let leaf=piece(city,[0.023,0.003,0.002],[-0.037,0.036,side*0.007],.systemMint)
-        leaf.orientation=simd_quatf(angle:Float(i)*0.54,axis:[0,0,1])
+    piece(city,[0.119,0.003,0.047],[0,0.002,0],sand)
+    let heights: [Float] = [0.031,0.046,0.027,0.038,0.055,0.032]
+    for i in heights.indices {
+      let x=Float(i)*0.018-0.045
+      let h = heights[i]
+      let z:Float = i.isMultiple(of:2) ? -0.005 : 0.003
+      piece(city,[0.017,h,0.019],[x,h/2+0.003,z],[cream,sand,steel][i%3])
+      piece(city,[0.018,0.002,0.021],[x,h+0.003,z],cream)
+      for side:Float in [-1,1] {
+        for j in 1...3 {
+          piece(city,[0.013,0.003,0.001],[x,h*Float(j)/4+0.006,z+side*0.0096],enamel)
+        }
+        piece(city,[0.016,0.002,0.005],[x,0.011,z+side*0.011],clay)
       }
     }
     return city
@@ -238,6 +325,9 @@ struct RallyStoryCrossing {
 @MainActor final class RallyStoryDirector {
   typealias Point=SIMD3<Float>
   private let hud=RallyStoryHUD()
+  var hudViews: [UIView] { active ? hud.views.filter { $0.superview != nil } : [] }
+  private var validation = RallyLandmarkCheck()
+  private var skyline: AnchorEntity?
   private let gate=RallyGateVisual()
   private var anchor:AnchorEntity?
   private var focus=Entity(), actor=Entity(), bag=Entity()
@@ -266,9 +356,11 @@ struct RallyStoryCrossing {
   func pause() { lastTime=nil; previous=nil; hold=0; guide=nil; hud.hide() }
   func trim() { reduced=true; particles.forEach{$0.removeFromParent()}; particles=[]; gate.releaseUnusedResources() }
   func reset(_ coordinator:RallySceneCoordinator) {
+    coordinator.remove(skyline); skyline=nil
     pause(); clear(coordinator); visited=[]; explore=0; animation=0; pulseUntil=0; next=0; near=false
   }
   private func clear(_ coordinator:RallySceneCoordinator) {
+    validation = RallyLandmarkCheck()
     gate.detach(); coordinator.remove(anchor); anchor=nil; target=nil; course=nil
     guide=nil; previous=nil; particles=[]; focus=Entity(); actor=Entity(); bag=Entity()
   }
@@ -318,36 +410,34 @@ struct RallyStoryCrossing {
     } else {
       for i in 0..<20 {
         let t=Float(i)*Float.pi/10
-        let block=part(focus,[0.016,0.001,0.004],[sin(t)*0.054,0.002,cos(t)*0.054],.systemMint)
+        let block=part(focus,[0.016,0.001,0.004],[sin(t)*0.054,0.002,cos(t)*0.054],RallyStoryArt.sand)
         block.orientation=simd_quatf(angle:t,axis:[0,1,0])
       }
       a.addChild(actor)
       if m==0 {
-        _=part(actor,[0.024,0.032,0.019],[0,0.016,0],.black)
-        _=part(actor,[0.019,0.010,0.021],[0,0.021,0],.cyan)
-        _=part(actor,[0.002,0.033,0.002],[0.008,0.043,0],.systemYellow)
+        RallyStoryArt.receiver(actor)
       } else {
-        _=part(actor,[0.014,0.024,0.009],[0,0.024,0],.systemIndigo)
-        _=part(actor,[0.011,0.012,0.011],[0,0.042,0],.systemOrange)
+        _=part(actor,[0.014,0.024,0.009],[0,0.024,0],RallyStoryArt.enamel)
+        _=part(actor,[0.011,0.012,0.011],[0,0.042,0],RallyStoryArt.sand)
         _=part(actor,[0.013,0.004,0.013],[0,0.044,0],.black)
         for side:Float in [-1,1] {
           _=part(actor,[0.005,0.016,0.006],[side*0.004,0.008,0],.black)
-          _=part(actor,[0.004,0.018,0.005],[side*0.009,0.024,0],.systemPink)
+          _=part(actor,[0.004,0.018,0.005],[side*0.009,0.024,0],RallyStoryArt.clay)
         }
         actor.addChild(bag)
-        _=part(bag,[0.014,0.012,0.006],[0.015,0.012,0],.systemPurple)
+        _=part(bag,[0.014,0.012,0.006],[0.015,0.012,0],RallyStoryArt.ink)
         _=part(bag,[0.015,0.003,0.007],[0.015,0.013,0],.white)
         actor.isEnabled = !progress.boarded
       }
     }
     if !reduced {
-      for _ in 0..<9 { particles.append(part(a,[0.002,0.004,0.002],.zero,m==2 ? .systemPurple : .cyan)) }
+      for _ in 0..<9 { particles.append(part(a,[0.002,0.004,0.002],.zero,m==2 ? RallyStoryArt.clay : RallyStoryArt.cream)) }
     }
     coordinator.mount(a,in:view)
   }
 
   func tick(_ view:ARView,root:UIView,portal:RallyWorldPortal,district:RallyDistrict,
-            coordinator:RallySceneCoordinator,car:Point,speed:Float,time:Double,
+            coordinator:RallySceneCoordinator,car:Point,speed:Float,time:Double,drift:CGRect,brake:CGRect,
             sound:(String,Float,Float)->Void) {
     guard active else { return }
 
@@ -358,7 +448,9 @@ struct RallyStoryCrossing {
     let title=m==0 ? "SIGNALQUELLEN   \(p.signals) / 3" : m==1 ?
       (p.boarded ? (target==nil ? "Erkunde einen weiteren Raum." : "FAHRGAST ABLIEFERN") : "FAHRGAST ABHOLEN") :
       (p.open ? "FAHRE DURCH DAS PORTAL" : "PORTALENERGIE   \(p.gates*20) %")
-    hud.update(root,dt,RallyStoryProgress.titles[m]+"\n"+title)
+    let hint = target.map { String(format:"Zum Funkgerät · %.0f cm",simd_distance($0,car)*100) }
+    hud.update(root,dt,RallyStoryProgress.titles[m]+"\n"+title,drift:drift,brake:brake,
+               signalHint:m==0 ? (hint ?? "Scanne freien Boden für das nächste Signal.") : nil)
     let atlas=portal.atlas
     if pulseUntil>clock {
       gate.update(time:clock)
@@ -385,10 +477,13 @@ struct RallyStoryCrossing {
     if taxi { explore+=dt }
     if clock>=next {
       next=clock+0.7
-      if let q=target, !atlas.connected(q) || !district.map.covers(q,radius:0.045) || district.wallCell(RallyCell(q)) {
-        clear(coordinator)
+      var replace = target == nil
+      if let q=target {
+        let valid = atlas.connected(q) && district.map.covers(q,radius:0.045) && !district.wallCell(RallyCell(q))
+        replace = validation.shouldReplace(valid:valid)
+        if replace && district.wallCell(RallyCell(q)) { clear(coordinator) }
       }
-      if target==nil {
+      if replace {
         var q:Point?
         if taxi { q=atlas.target }
         if q==nil && p.mayPlaceLocal(after:explore) {
@@ -397,8 +492,11 @@ struct RallyStoryCrossing {
             q=atlas.storyPoint(district,from:car,excluding:[],passenger:false,gate:true)
           }
         }
-        if let q { place(q,car:car,view:view,coordinator:coordinator) }
-        else if clock>=hintAfter && p.mayPlaceLocal(after:explore) { scanHint(); hintAfter=clock+10 }
+        if let q, q != target {
+          clear(coordinator)
+          place(q,car:car,view:view,coordinator:coordinator)
+        }
+        else if target==nil && clock>=hintAfter && p.mayPlaceLocal(after:explore) { scanHint(); hintAfter=clock+10 }
       }
       if let q=target {
         let relative=view.cameraTransform.matrix.inverse * SIMD4<Float>(q,1)
@@ -426,7 +524,10 @@ struct RallyStoryCrossing {
         hud.say("Das ist kein normales Signal. Da ist etwas auf der anderen Seite.")
         hud.say("MISSION COMPLETE\n+2.000 PUNKTE",0,3)
         focus.removeFromParent(); actor.removeFromParent()
-        focus=RallyStoryArt.skyline(); anchor?.addChild(focus); focus.position.y=0.06
+        let city=AnchorEntity(world:q)
+        city.addChild(RallyStoryArt.skyline())
+        coordinator.mount(city,in:view)
+        skyline=city
         animation=clock+1.6
       } else { clear(coordinator) }
     } else if m==1 {
@@ -469,7 +570,7 @@ struct RallyStoryCrossing {
 /// A single landmark per free-drive session. Its anchor never survives a rescan.
 @MainActor final class RallyPhoneBooth {
   private var anchor: AnchorEntity?
-  private var beacon: Entity?
+  private var validation = RallyLandmarkCheck()
   private var nextCheck = 0.0
   private(set) var point: SIMD3<Float>?
   let answer = UIButton(type:.system)
@@ -487,7 +588,8 @@ struct RallyStoryCrossing {
 
   func clear(_ coordinator:RallySceneCoordinator) {
     coordinator.remove(anchor)
-    anchor=nil; beacon=nil; point=nil; nextCheck=0
+    validation = RallyLandmarkCheck()
+    anchor=nil; point=nil; nextCheck=0
     answer.isHidden=true
   }
 
@@ -505,49 +607,31 @@ struct RallyStoryCrossing {
               coordinator:RallySceneCoordinator, player:SIMD3<Float>, now:Double) {
     if now>=nextCheck {
       nextCheck=now+1
-      if let p=point, !portal.atlas.connected(p) || !district.map.covers(p,radius:0.04) || district.wallCell(RallyCell(p)) {
-        clear(coordinator)
+      var replace = point == nil
+      if let p=point {
+        let valid = portal.atlas.connected(p) && district.map.covers(p,radius:0.04) && !district.wallCell(RallyCell(p))
+        replace = validation.shouldReplace(valid:valid)
+        if replace && district.wallCell(RallyCell(p)) { clear(coordinator) }
       }
-      if point==nil, let p=portal.atlas.booth(district,from:player,portal:portal.position) {
+      if replace, let p=portal.atlas.booth(district,from:player,portal:portal.position), p != point {
+        clear(coordinator)
         let a=AnchorEntity(world:p)
         a.orientation=simd_quatf(angle:atan2(player.x-p.x,player.z-p.z),axis:[0,1,0])
-        let part=RallyStoryArt.piece
-        let red=UIColor.systemPink
-        _=part(a,[0.043,0.004,0.04],[0,0.002,0],ComicControls.ink)
-        _=part(a,[0.038,0.071,0.003],[0,0.038,-0.017],.systemIndigo)
-        for side:Float in [-1,1] {
-          for z:Float in [-0.017,0.017] {
-            _=part(a,[0.004,0.071,0.004],[side*0.018,0.038,z],red)
-          }
-          for y:Float in [0.016,0.034,0.052] {
-            _=part(a,[0.003,0.002,0.034],[side*0.018,y,0],ComicControls.mint)
-          }
-        }
-        _=part(a,[0.046,0.009,0.044],[0,0.076,0],red)
-        _=part(a,[0.027,0.032,0.012],[0,0.04,-0.01],ComicControls.ink)
-        _=part(a,[0.005,0.024,0.006],[-0.009,0.04,0],ComicControls.lemon)
-        for y:Float in [0.029,0.051] {
-          _=part(a,[0.009,0.006,0.008],[-0.007,y,0],ComicControls.lemon)
-        }
-        for i in 0..<9 {
-          _=part(a,[0.002,0.002,0.002],[0.001+Float(i%3)*0.004,0.034+Float(i/3)*0.004,-0.003],.white)
-        }
+        RallyStoryArt.phone(a)
         let sign=Entity()
         let mesh=MeshResource.generateText("STORY",extrusionDepth:0.01,font:.systemFont(ofSize:1,weight:.black))
-        let text=ModelEntity(mesh:mesh,materials:[UnlitMaterial(color:ComicControls.lemon)])
+        let text=ModelEntity(mesh:mesh,materials:[SimpleMaterial(color:RallyStoryArt.cream,isMetallic:false)])
         text.position = -text.visualBounds(relativeTo:text).center
         sign.addChild(text)
-        sign.scale=SIMD3(repeating:0.019)
+        sign.scale=SIMD3(repeating:0.005)
+        sign.position=[0,0.073,0.0145]
         a.addChild(sign)
         coordinator.mount(a,in:view)
-        anchor=a; point=p; beacon=sign
+        anchor=a; point=p
         portal.message("  ☎ STORY · Zur Telefonzelle  ")
       }
     }
     guard let p=point else { return }
-    beacon?.position.y=0.105+0.004*sin(Float(now.truncatingRemainder(dividingBy:20))*3)
-    let eye=view.cameraTransform.translation
-    beacon?.setOrientation(simd_quatf(angle:atan2(eye.x-p.x,eye.z-p.z),axis:[0,1,0]),relativeTo:nil)
     answer.isHidden = simd_distance(player,p)>0.135
   }
 }

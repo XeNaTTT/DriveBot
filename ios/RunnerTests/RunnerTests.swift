@@ -1587,6 +1587,7 @@ class RunnerTests: XCTestCase {
     marker.removeFromParent()
     for lap in 1...10 {
       district.updateScenery(camera:far,time:Double(lap))
+      XCTAssertNotNil(view.scene.anchors.first?.findEntity(named:"Street silhouette"))
       district.streamColliders(near:[far,start],install:install,unload:unload)
       XCTAssertEqual(district.residentLotCount,1)
       district.streamColliders(near:[far],install:install,unload:unload)
@@ -1597,6 +1598,7 @@ class RunnerTests: XCTestCase {
       let entry = try XCTUnwrap(district.entry(at:start))
       XCTAssertEqual(entry,original.index)
       district.updateScenery(camera:start,time:Double(lap)+0.5)
+      XCTAssertNil(view.scene.anchors.first?.findEntity(named:"Street silhouette"))
       district.streamColliders(near:[start],install:install,unload:unload)
       let restored = try XCTUnwrap(installed.last)
       XCTAssertEqual(installed.count,lap+1)
@@ -1716,6 +1718,54 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(scan.progress(span:0.4,mask:0x3f),1)
     XCTAssertFalse(scan.sample(center:nil,mask:0))
     XCTAssertEqual(scan.progress(span:0,mask:0),0)
+  }
+
+  @MainActor func testCoastalLightLimitsAndFallback() {
+    XCTAssertEqual(ArRacingView.coastalIntensity(nil),900)
+    XCTAssertEqual(ArRacingView.coastalIntensity(.nan),900)
+    XCTAssertEqual(ArRacingView.coastalIntensity(100),360)
+    XCTAssertEqual(ArRacingView.coastalIntensity(1000),900)
+    XCTAssertEqual(ArRacingView.coastalIntensity(5000),1250)
+  }
+
+  func testStoryLayoutLeavesDrivingControlsClear() {
+    for width: CGFloat in [480,568,640,713,800,1024,1194] {
+      let safe = CGRect(x:44,y:8,width:width,height:320)
+      let drift = CGRect(x:safe.minX+20,y:safe.maxY-74,width:106,height:58)
+      let brake = CGRect(x:safe.maxX-268,y:safe.maxY-74,width:92,height:58)
+      let gauge = CGRect(x:safe.maxX-172,y:safe.minY+8,width:112,height:112)
+      let exit = CGRect(x:safe.maxX-190,y:safe.maxY-126,width:170,height:44)
+      let ui = RallyStoryLayout(safe:safe,drift:drift,brake:brake)
+      for rect in [ui.mission,ui.score,ui.radio] {
+        XCTAssertTrue(safe.contains(rect))
+        for button in [drift,brake,gauge,exit] { XCTAssertFalse(button.intersects(rect)) }
+      }
+      XCTAssertFalse(ui.mission.intersects(ui.score))
+      XCTAssertFalse(ui.radio.intersects(ui.score))
+    }
+  }
+
+  func testStoryLandmarkSurvivesIntermittentFloorUpdates() {
+    var check = RallyLandmarkCheck()
+    for _ in 0..<12 {
+      for _ in 0..<9 { XCTAssertFalse(check.shouldReplace(valid:false)) }
+      XCTAssertFalse(check.shouldReplace(valid:true))
+    }
+    for _ in 0..<9 { XCTAssertFalse(check.shouldReplace(valid:false)) }
+    XCTAssertTrue(check.shouldReplace(valid:false))
+    XCTAssertFalse(check.shouldReplace(valid:true))
+  }
+
+  @MainActor func testStoryRadioKeepsGuidanceBeyondOneMinute() {
+    let root = UIView(frame:CGRect(x:0,y:0,width:900,height:420))
+    let hud = RallyStoryHUD()
+    hud.say("Drei Signale")
+    for _ in 0..<70 {
+      hud.update(root,1,"Ghost Signal",drift:.zero,brake:.zero,signalHint:"Zum Funkgerät")
+    }
+    XCTAssertTrue(hud.views.allSatisfy { !$0.isHidden })
+    hud.hide()
+    XCTAssertTrue(hud.views.allSatisfy { $0.isHidden })
   }
 
   @MainActor func testStoryStartsInFreeDriveOnlyWhenAnswering() {

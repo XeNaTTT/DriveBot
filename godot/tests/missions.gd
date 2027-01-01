@@ -66,10 +66,15 @@ func run():
 	ui.menu()
 	ui.select(0)
 	await process_frame
-	check(game.car.freeze,"menu pause")
+	check(paused,"menu pause")
+	check(not game.hud.visible and not ui.menu_button.visible,"briefing hides controls")
 	ui.launch(false)
 	await physics_frame
-	check(ui.m.active and not game.car.freeze,"launch")
+	check(ui.m.active and not paused,"launch")
+	await process_frame
+	check(game.hud.visible and ui.status.visible,"driving HUD restored")
+	for button in game.buttons.values()+[ui.menu_button,ui.hint,game.driver.action,game.speed]:
+		check(not ui.status.get_global_rect().intersects(button.get_global_rect()),"mission status clear of controls")
 	ui.menu()
 	var elapsed:float=ui.m.elapsed
 	await physics_frame
@@ -83,7 +88,8 @@ func run():
 		ui.m.finish(true)
 		ui.outcome()
 		await process_frame
-		check(ui.panel.visible and game.car.freeze,"result overlay")
+		check(ui.panel.visible and paused,"result overlay")
+		check(not game.hud.visible and not ui.status.visible,"results hide driving HUD")
 		ui.close()
 	check(ui.fx.painted and game.car.tune==ui.original_tune,"final look and tuning")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ui.m.progress.path))

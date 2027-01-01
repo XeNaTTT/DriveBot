@@ -16,6 +16,7 @@ var light:DirectionalLight3D
 var original_energy:=1.0
 var env:Environment
 var original_sky:Color
+var daylight:ShaderMaterial
 var selected:=0
 var level:=0
 var swap:=false
@@ -27,7 +28,10 @@ func setup(owner_game,city):
 	game.add_child(camera)
 	for node in city.get_children():
 		if node is DirectionalLight3D: light=node
-		if node is WorldEnvironment and node.environment.sky.sky_material is ProceduralSkyMaterial: env=node.environment
+		if node is WorldEnvironment:
+			var sky=node.environment.sky.sky_material
+			if sky is ProceduralSkyMaterial: env=node.environment
+			if sky is ShaderMaterial: daylight=sky
 	if light: original_energy=light.light_energy
 	if env: original_sky=env.sky.sky_material.sky_top_color
 	original_tune=game.car.tune
@@ -44,12 +48,18 @@ func setup(owner_game,city):
 	bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	bar.hide()
 	var fill:=StyleBoxFlat.new()
-	fill.bg_color=Color("50ffdb")
+	fill.bg_color=Color("eac585")
 	bar.add_theme_stylebox_override("fill",fill)
 	add_child(status)
 	status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	status.add_theme_font_size_override("font_size",19)
-	status.add_theme_constant_override("outline_size",6)
+	status.add_theme_constant_override("outline_size",1)
+	var card:=StyleBoxFlat.new()
+	card.bg_color=Color("142831ec")
+	card.set_corner_radius_all(10)
+	status.add_theme_stylebox_override("normal",card)
+	status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	status.hide()
 	status.add_theme_color_override("font_outline_color",Color("151020"))
 	status.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	for b in [menu_button,hint]:
@@ -58,13 +68,15 @@ func setup(owner_game,city):
 		b.add_theme_font_size_override("font_size",17)
 	menu_button.text="MISSIONEN"
 	menu_button.position=Vector2(154,70)
+	preload("res://scripts/rally_controls.gd").decorate(menu_button)
 	menu_button.pressed.connect(menu)
 	hint.text="Suchhilfe"
-	hint.position=Vector2(205,124)
+	hint.position=Vector2(205,135)
+	preload("res://scripts/rally_controls.gd").decorate(hint)
 	hint.hide()
 	hint.pressed.connect(func(): m.hint=true)
 	add_child(panel)
-	panel.color=Color("090c20ed")
+	panel.color=Color("10242ced")
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.hide()
 	resize()
@@ -72,24 +84,29 @@ func setup(owner_game,city):
 
 func resize():
 	var width:=get_viewport().get_visible_rect().size.x
-	bar.position=Vector2(300,131)
-	bar.size=Vector2(width-600,6)
-	status.position=Vector2(290,71)
-	status.size=Vector2(width-475,60)
+	var card_width:=minf(width-480,540)
+	var start:=330+(width-480-card_width)/2
+	status.position=Vector2(start,70)
+	status.size=Vector2(card_width,56)
+	bar.position=Vector2(start+12,124)
+	bar.size=Vector2(card_width-24,4)
 	for child in panel.get_children():
 		child.position.x=(width-800)/2
 
 func position2() -> Vector2:
 	return Vector2(game.car.position.x,game.car.position.z)
 
-func page(title:String,color:=Color("65ffde")) -> Control:
+func page(title:String,color:=Color("e4c795")) -> Control:
 	game.release_input()
-	game.car.freeze=true
+	game.hud.hide()
+	for widget in [menu_button,hint,status,bar]: widget.hide()
+	process_mode=Node.PROCESS_MODE_ALWAYS
+	get_tree().paused=true
 	game.camera.current=true
 	for child in panel.get_children():
 		panel.remove_child(child)
 		child.queue_free()
-	panel.color=Color("090c20ed")
+	panel.color=Color("10242ced")
 	panel.show()
 	var root:=Control.new()
 	root.position=Vector2((get_viewport().get_visible_rect().size.x-800)/2,0)
@@ -121,8 +138,11 @@ func action(root:Control,value:String,x:int,y:int,width:int,callback:Callable) -
 
 func close():
 	panel.hide()
+	game.hud.show()
+	menu_button.show()
 	game.camera.current=true
-	game.car.freeze=false
+	get_tree().paused=false
+	process_mode=Node.PROCESS_MODE_INHERIT
 	game.snap_camera()
 
 func menu():
@@ -145,7 +165,7 @@ func menu():
 		b.disabled=not m.unlocked(i)
 		b.modulate=Color(Colors[job.giver])
 	if game.has_scan:
-		action(root,"Zur Küstenstadt" if m.map.scan else "Zur Scan-Karte",424,268,376,game.switch_world)
+		action(root,"Zur Küstenstadt" if m.map.scan else "Zur Scan-Karte",424,268,376,switch_active)
 	action(root,"Freies Fahren",424,332,376,close)
 	line(root,"▶  Gespeicherter Abschnitt" if not saved.is_empty() else "Wähle eine Mission oder Herausforderung",390,17)
 
@@ -179,7 +199,7 @@ func brief():
 	action(root,"Start",565,357,190,launch.bind(false))
 	if m.progress.data.resume.get("id")==selected: action(root,"Fortsetzen",285,357,230,launch.bind(true))
 	shot=0
-	panel.color=Color("090c20b5")
+	panel.color=Color("10242cb5")
 	camera.current=true
 
 func cycle_level():
@@ -193,6 +213,7 @@ func change_route():
 func launch(resuming:bool):
 	m.start(selected,position2(),level,swap,resuming)
 	if selected==2 and m.index>0: game.car.tune=3
+	if daylight and selected==3: daylight.set_shader_parameter("evening",1.0)
 	if light and selected==3: light.light_energy=0.35
 	if env and selected==3: env.sky.sky_material.sky_top_color=Color("111335")
 	fx.show_target(m.steps[m.index])
@@ -206,9 +227,11 @@ func retry():
 
 func cleanup():
 	game.car.tune=original_tune
+	if daylight: daylight.set_shader_parameter("evening",0.0)
 	if light: light.light_energy=original_energy
 	if env: env.sky.sky_material.sky_top_color=original_sky
 	fx.marker.hide()
+	status.hide()
 	status.text=""
 	bar.hide()
 	hint.hide()
@@ -217,6 +240,7 @@ func switch_active():
 	m.checkpoint()
 	m.active=false
 	cleanup()
+	get_tree().paused=false
 	game.switch_world()
 
 func abort():
@@ -236,7 +260,7 @@ func outcome():
 	action(root,"Wiederholen",295,327,210,retry)
 	action(root,"Freies Fahren",525,327,210,close)
 	shot=0
-	panel.color=Color("090c20b5")
+	panel.color=Color("10242cb5")
 	camera.current=true
 
 func drive(dt:float):
@@ -267,6 +291,7 @@ func _process(dt:float):
 		camera.position=focus+Vector3(6,3,5).rotated(Vector3.UP,shot*0.35)
 		camera.look_at(focus)
 	if not m.active or panel.visible: return
+	status.show()
 	bar.show()
 	bar.value=100.0*m.index/m.steps.size()
 	var step:Dictionary=m.steps[m.index]

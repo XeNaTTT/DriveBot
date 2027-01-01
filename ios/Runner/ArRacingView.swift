@@ -86,7 +86,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         story.pause(); portal.interrupt(); return false
       }
       story.tick(arView,root:root,portal:portal,district:district,coordinator:coordinator,
-        car:pos,speed:lastSpeed,time:link.timestamp) { name,volume,pan in
+        car:pos,speed:lastSpeed,time:link.timestamp,drift:driftButton.frame,brake:brakeButton.frame) { name,volume,pan in
           self.play(name,volume:volume)
           self.sounds[name]?.pan=pan
         }
@@ -425,6 +425,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     let config = ARWorldTrackingConfiguration()
     config.worldAlignment = .gravity
     config.planeDetection = [.horizontal, .vertical]
+    config.isLightEstimationEnabled = true
     config.environmentTexturing = .none
     if #available(iOS 13.4, *),
       RallyIsolation.enabled("reconstruction"), ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification)
@@ -531,7 +532,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     driftButton.layer.borderColor = ComicControls.lemon.cgColor
     driftButton.addTarget(self, action:#selector(driftDown), for:[.touchDown,.touchDragEnter])
     driftButton.addTarget(self, action:#selector(driftUp), for:[.touchUpInside,.touchUpOutside,.touchDragExit,.touchCancel])
-    brakeButton.layer.borderColor = UIColor.systemPink.cgColor
+    brakeButton.layer.borderColor = UIColor(red:0.89,green:0.51,blue:0.41,alpha:1).cgColor
     brakeButton.layer.borderWidth = 3
     NSLayoutConstraint.activate([
       alternateEntry.centerXAnchor.constraint(equalTo:beaconButton.centerXAnchor),
@@ -1078,9 +1079,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     anchor.addChild(pose)
     let sun = DirectionalLight()
     sun.name = "coastal.sun"
-    sun.light.color = UIColor(red: 1, green: 0.76, blue: 0.53, alpha: 1)
-    sun.light.intensity = 1150
-    sun.look(at: .zero, from: [-1,0.64,0.36], relativeTo: nil)
+    sun.light.color = UIColor(red: 1, green: 0.94, blue: 0.84, alpha: 1)
+    sun.light.intensity = Self.coastalIntensity(arView.session.currentFrame?.lightEstimate?.ambientIntensity)
+    sun.look(at: .zero, from: [-0.48,1,0.52], relativeTo: nil)
     sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 2.8, depthBias: 0.7)
     sun.isEnabled = CACurrentMediaTime() >= pressureUntil && !ProcessInfo.processInfo.isLowPowerModeEnabled
     anchor.addChild(sun)
@@ -1266,6 +1267,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   var hasActiveDisplayLink: Bool { displayLink?.isPaused == false }
   var hasMotionLoop: Bool { motion.isDeviceMotionActive }
   var hasTrackingTimer: Bool { trackingGrace != nil }
+  // ARKit reports neutral indoor light near 1,000 lumens. Limit the fill in
+  // dark rooms and avoid washing out plaster under a bright window.
+  static func coastalIntensity(_ ambient: CGFloat?) -> Float {
+    guard let ambient, ambient.isFinite, ambient > 0 else { return 900 }
+    return Float(min(1250, max(360, ambient * 0.9)))
+  }
+
   private weak var coastalSun: DirectionalLight?
   private var pressureUntil: TimeInterval = 0
   private var memoryGuard = RallyMemoryGuard()
@@ -2132,7 +2140,14 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
       }
       let lightEnabled = link.timestamp >= pressureUntil && !ProcessInfo.processInfo.isLowPowerModeEnabled
-      if let sun = coastalSun, sun.isEnabled != lightEnabled { sun.isEnabled = lightEnabled }
+      if let sun = coastalSun {
+        if sun.isEnabled != lightEnabled { sun.isEnabled = lightEnabled }
+        if lightEnabled, let estimate = arView.session.currentFrame?.lightEstimate {
+          let target = Self.coastalIntensity(estimate.ambientIntensity)
+          let current = sun.light.intensity
+          sun.light.intensity = current + 0.25 * (target - current)
+        }
+      }
       let running = phase == .ready && !trackingInterrupted && settingsPanel.isHidden
       var jobs = checkpointRace.diagnosticJobs
       if physicsStepPending { jobs.insert("Jolt-\(physicsRequest)") }
@@ -2221,13 +2236,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           avoiding: [checkpointRace.overlay, resetButton, settingsButton, interaction, beaconButton, alternateEntry,
                      throttleButton, brakeButton, driftButton, equipmentButton, cycleButton,
                      steeringPad, speed, message, sprintButton, staminaBar, wantedHUD,
-                     missionHUD, missionOfferView, missionResultView, worldEventToast, missionActionButton])
+                     missionHUD, missionOfferView, missionResultView, worldEventToast, missionActionButton] + story.hudViews)
         if stuntHUD.presenting && stuntEnabled {
           var avoid = directionHUD.exclusions
-          for view in [checkpointRace.overlay,resetButton,settingsButton,interaction,beaconButton,
+          for view in ([checkpointRace.overlay,resetButton,settingsButton,interaction,beaconButton,
                        alternateEntry,throttleButton,brakeButton,driftButton,equipmentButton,cycleButton,
                        steeringPad,speed,message,wantedHUD,missionHUD,missionOfferView,
-                       missionResultView,worldEventToast,missionActionButton] as [UIView] where !view.isHidden && view.alpha > 0 {
+                       missionResultView,worldEventToast,missionActionButton] as [UIView]) + story.hudViews where !view.isHidden && view.alpha > 0 {
             avoid.append(view.convert(view.bounds,to:root).insetBy(dx:-4,dy:-4))
           }
           func reserve(_ p:SIMD3<Float>,_ radius:Float) {
@@ -3437,9 +3452,9 @@ enum SteeringInput {
 }
 
 enum ComicControls {
-  static let ink = UIColor(red: 0.075, green: 0.045, blue: 0.15, alpha: 1)
-  static let mint = UIColor(red: 0.24, green: 1, blue: 0.79, alpha: 1)
-  static let lemon = UIColor(red: 1, green: 0.86, blue: 0.29, alpha: 1)
+  static let ink = UIColor(red: 0.08, green: 0.16, blue: 0.19, alpha: 1)
+  static let mint = UIColor(red: 0.59, green: 0.83, blue: 0.75, alpha: 1)
+  static let lemon = UIColor(red: 0.95, green: 0.81, blue: 0.51, alpha: 1)
 
   static func lettering(_ size: CGFloat) -> UIFont {
     UIFont(name: "AvenirNext-HeavyItalic", size: size) ?? .systemFont(ofSize: size, weight: .black)

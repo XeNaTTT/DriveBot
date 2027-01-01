@@ -84,10 +84,10 @@ func setup(scene) -> void:
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	status.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	status.position.y = 83
+	status.position.y = 181
 	game.hud.add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	menu.color = Color("100c20ec")
+	menu.color = Color("10242cec")
 	menu.process_mode = Node.PROCESS_MODE_ALWAYS
 	menu.z_index = 20
 	var center := CenterContainer.new()
@@ -129,7 +129,7 @@ func _shape(parent: Node3D, mesh: Mesh, tint: Color, pos: Vector3) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.emission_enabled = true
-	mat.emission = tint
+	mat.emission = tint*0.2
 	shape.material_override = mat
 	parent.add_child(shape)
 

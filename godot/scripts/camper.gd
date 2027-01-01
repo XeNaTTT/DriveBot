@@ -73,7 +73,7 @@ func _ready() -> void:
 				lacquer.clearcoat_enabled = true
 				lacquer.clearcoat = 0.84
 				lacquer.clearcoat_roughness = 0.17
-				lacquer.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+				lacquer.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
 				part.material_override = lacquer
 		var board := model.find_child("surfboard",true,false) as MeshInstance3D
 		if board:

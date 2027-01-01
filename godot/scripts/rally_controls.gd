@@ -1,9 +1,9 @@
 extends Control
 # The stick owns one touch, leaving the other fingers free for pedals or sprint.
-const INK := Color("130b26")
-const MINT := Color("3dffc9")
-const LEMON := Color("ffdb4a")
-const PINK := Color("ff3265")
+const INK := Color("152932")
+const MINT := Color("97d3bf")
+const LEMON := Color("f3cd81")
+const PINK := Color("e48369")
 var finger := -1
 var stick := Vector2.ZERO
 var walking := false:
@@ -27,20 +27,20 @@ func _ready() -> void:
 
 static func decorate(b: Button) -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("130b26e5")
-	style.border_color = Color.WHITE
+	style.bg_color = Color("152932e5")
+	style.border_color = Color("dce6e3")
 	match b.text:
 		"GAS":
 			style.bg_color = MINT
 			style.border_color = INK
 		"NOS":
-			style.bg_color = Color("b81266")
+			style.bg_color = Color("8c4235")
 			style.border_color = INK
 		"DRIFT": style.border_color = LEMON
 		"BREMSE": style.border_color = PINK
 		"Ausrüstung": style.border_color = PINK
 	style.set_corner_radius_all(16)
-	style.set_border_width_all(3)
+	style.set_border_width_all(2)
 	style.shadow_size = 1
 	style.shadow_color = INK
 	style.shadow_offset = Vector2(2,4)
@@ -62,9 +62,9 @@ static func decorate(b: Button) -> void:
 func _draw() -> void:
 	var style := StyleBoxFlat.new()
 	style.set_corner_radius_all(int(size.y/2))
-	style.bg_color = Color("130b26d6")
+	style.bg_color = Color("152932d6")
 	style.border_color = MINT
-	style.set_border_width_all(3)
+	style.set_border_width_all(2)
 	draw_style_box(style,Rect2(Vector2.ZERO,size))
 	var point := size/2+stick*(size/2-Vector2.ONE*24)
 	draw_circle(point,21,Color.WHITE)

@@ -65,8 +65,8 @@ struct RallyVehicleVisual {
     root.name = "SunsetMoto"
     root.scale = SIMD3(repeating:0.034)
     let ink = finish(0x192132,roughness:0.48)
-    let coral = finish(0xFF435E,roughness:0.26,metallic:true)
-    let metal = finish(0xA6BFC9,roughness:0.32,metallic:true)
+    let coral = finish(0xB84739,roughness:0.26,metallic:true)
+    let metal = finish(0xAEBABA,roughness:0.32,metallic:true)
     func part(_ size:SIMD3<Float>,_ p:SIMD3<Float>,_ m:SimpleMaterial,_ tilt:Float = 0,
               parent:Entity? = nil) {
       let e = ModelEntity(mesh:.generateBox(size:size,cornerRadius:min(size.x,size.y,size.z)*0.28),materials:[m])
@@ -85,7 +85,7 @@ struct RallyVehicleVisual {
     part([0.05,0.055,0.30],[0.107,-0.06,-0.24],metal,0.28)
     part([0.34,0.026,0.032],[0,0.19,0.21],ink)
     part([0.145,0.13,0.09],[0,0.125,0.285],coral,-0.32)
-    part([0.12,0.046,0.035],[0,0.13,0.333],finish(0xCCFFFF,roughness:0.15))
+    part([0.12,0.046,0.035],[0,0.13,0.333],finish(0xF5EFDF,roughness:0.15))
     let rider = Entity()
     rider.name = "rider"
     rider.isEnabled = false
@@ -359,7 +359,7 @@ struct RallyVehicleVisual {
 
   private static func fallbackStreet(_ model: StreetModel, wheelNames: [String]) -> Entity {
     let shell = Entity()
-    let paint = finish(model == .pickup ? 0x48998D : model == .sedan ? 0x87CED2 : 0xF1BE3B, roughness: 0.27, metallic: true)
+    let paint = finish(model == .pickup ? 0x387365 : model == .sedan ? 0x52769B : 0xD99334, roughness: 0.27, metallic: true)
     let trim = finish(0x29333A, roughness: 0.45)
     let chrome = finish(0xD5D9CD, roughness: 0.17, metallic: true)
     func part(_ size: SIMD3<Float>, _ p: SIMD3<Float>, _ mat: RealityKit.Material, _ radius: Float = 0.012) {

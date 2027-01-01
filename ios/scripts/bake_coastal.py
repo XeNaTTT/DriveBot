@@ -16,21 +16,57 @@ TILE = 64
 MAPS = ("palette", "roughness", "metallic", "normal")
 
 
+# Keep the Sculta IDs as material keys. Several meshes (including fragments)
+# share the same paint, and the original ID also seeds the surface variation.
+STREET_FINISHES = {
+    # Limewash, blue-grey glazing, aged metal and brass.
+    "fff0cf":"f5efdf", "164259":"334e5b", "3b8797":"577780",
+    "233247":"273237", "55dcca":"467575", "c4dfdf":"afb5af",
+    "ffbc53":"c5a26c", "447e96":"637f87", "c4e7e2":"c5d5cf",
+    # Ocean, Downtown, Palm, Motor, Market and Cinema.
+    "ff9285":"e3b2a1", "00a99b":"38646a", "226080":"acc2c1",
+    "75eedb":"f2e6cf", "ffe4ae":"e9d8b6", "b34e42":"964433",
+    "51858c":"9eafa5", "ffae36":"bb6b49", "ffa35a":"efcda6",
+    "df4860":"aa3931", "833c79":"ce9484", "ff648b":"883c37",
+    "499852":"607a40", "2a9d8e":"436c53", "278d87":"416456",
+    # Motor works, bike shop, patrol, air and rocket storefronts.
+    "17a79c":"82aaa0", "f57874":"ba5141", "336999":"426177",
+    "e9d8b6":"e5d2b6", "38314f":"465157", "ffd7a1":"f1ddba",
+    "fe644a":"aa4637", "ff7142":"c28045", "f93958":"b84739",
+}
+VEHICLE_FINISHES = {
+    "13aaa6":"33837d", "ffd265":"e6c187", "ed6451":"bc493c",
+    "19bda5":"387365", "6094eb":"52769b", "ffae26":"d99334",
+    "637459":"616f50", "f93958":"bf2723", "164259":"293e4b",
+    "132840":"22323c", "c4dfdf":"b8c2c2", "547b99":"59707a",
+    "fff0cf":"efe8d7", "efb664":"c69a62",
+}
+
+
 @lru_cache(maxsize=128)
-def swatch(rgb, vehicle):
-    r,g,b = rgb
+def swatch(rgb, vehicle, coastal=True):
+    key = bytes(rgb).hex()
+    palette = VEHICLE_FINISHES if vehicle else STREET_FINISHES
+    r,g,b = bytes.fromhex(palette.get(key,key)) if coastal else rgb
     rng = random.Random(bytes(rgb))
     pane = rgb in [(22,66,89),(19,40,64),(59,135,151)]
     steel = rgb in [(196,223,223),(84,123,153)]
     rubber = max(rgb) < 80 and not pane
     gloss = 46 if pane else 84 if steel else 181 if rubber else 81 if vehicle else 161
     metal = 190 if steel else 0 if rubber or pane else 64 if vehicle else 4
+    if coastal:
+        if pane:
+            gloss = 60
+        elif steel:
+            gloss,metal = 83,185
+        elif not rubber:
+            gloss = 72 if vehicle else 197
     planes = [Image.new(mode,(TILE,TILE)) for mode in ("RGB","L","L","L")]
     def noise(n):
         return Image.frombytes("L",(n,n),rng.randbytes(n*n)).resize((TILE,TILE),Image.Resampling.BICUBIC)
     grime, freckles, oil = noise(6),noise(31),noise(4)
     scars = Image.new("L",(TILE,TILE))
-    for _ in range(22 if vehicle else 11):
+    for _ in range((9 if vehicle else 3) if coastal else (22 if vehicle else 11)):
         x,y = rng.randrange(TILE),rng.randrange(TILE)
         length,dy,value = rng.randint(2,17),rng.randint(-4,3),rng.randint(34,160)
         for step in range(min(length,TILE-x)):
@@ -41,10 +77,11 @@ def swatch(rgb, vehicle):
             p = (x,y)
             edge = max(0,1-min(x,y,63-x,63-y)/11)
             dust = edge*(0.14+grime.getpixel(p)/370) + (y/63)**5*0.17
-            chip = edge > .38 and freckles.getpixel(p)>175 and not pane
+            chip = edge > (.68 if coastal else .38) and freckles.getpixel(p)>175 and not pane
             smear = max(0,oil.getpixel(p)-166)/100
             scratch = scars.getpixel(p)/255
             grit = (freckles.getpixel(p)-128)/128
+            if coastal: dust *= .55
             shade = 1.04 + grit*.041 - dust*.29 - smear*.14 + scratch*.32
             if pane:
                 shade += (1-y/63)*.38 + .18*math.exp(-((y+.34*x-28)/4)**2)
@@ -148,7 +185,7 @@ def bake(path):
         for (u,v),i in colors.items():
             rgb = palette.getpixel((int(u*palette.width),int((1-v)*palette.height)))
             swatches.append(rgb)
-            for out,tile in zip(images,swatch(rgb,path.name.startswith(("Car","Street")))):
+            for out,tile in zip(images,swatch(rgb,path.name.startswith(("Car","Street")),path.stem!="CoastalBay")):
                 out.paste(tile,(i%side*TILE,i//side*TILE))
         for mesh in meshes: unwrap(mesh,colors,side)
         t = Sdf.ValueTypeNames

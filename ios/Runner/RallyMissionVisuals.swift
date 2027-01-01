@@ -79,7 +79,7 @@ final class RallyMissionVisuals {
     var mat = PhysicallyBasedMaterial()
     mat.baseColor = .init(tint: giver.uiColor)
     mat.emissiveColor = .init(color: giver.uiColor)
-    mat.emissiveIntensity = 1.5
+    mat.emissiveIntensity = 0.35
 
     let diamond = ModelEntity(
       mesh: .generateBox(size: [0.016, 0.016, 0.004], cornerRadius: 0.002),
@@ -155,7 +155,7 @@ final class RallyMissionVisuals {
       var mat = PhysicallyBasedMaterial()
       mat.baseColor = .init(tint: color)
       mat.emissiveColor = .init(color: color)
-      mat.emissiveIntensity = 1.6
+      mat.emissiveIntensity = 0.38
       let pillar = ModelEntity(mesh: .generateBox(size: [0.006, 0.045, 0.006], cornerRadius: 0.002), materials: [mat])
       pillar.position = [0, 0.035, 0]
       container.addChild(pillar)
@@ -219,7 +219,7 @@ final class RallyMissionVisuals {
       var mat = PhysicallyBasedMaterial()
       mat.baseColor = .init(tint: UIColor(red: 1, green: 0.82, blue: 0.22, alpha: 1))
       mat.emissiveColor = .init(color: color)
-      mat.emissiveIntensity = 1.9
+      mat.emissiveIntensity = 0.45
       let chest = ModelEntity(mesh: .generateBox(size: [0.016, 0.010, 0.011], cornerRadius: 0.002), materials: [mat])
       chest.position = [0, 0.006, 0]
       container.addChild(chest)
@@ -352,7 +352,7 @@ final class RallyMissionVisuals {
     )
     let tape = ModelEntity(
       mesh: .generateBox(size: [0.014, 0.002, 0.004]),
-      materials: [UnlitMaterial(color: .systemTeal)]
+      materials: [SimpleMaterial(color: RallyStoryArt.enamel, isMetallic: false)]
     )
     tape.position = [0, 0.0045, 0]
     e.addChild(box)
@@ -369,7 +369,7 @@ final class RallyMissionVisuals {
     )
     let trim = ModelEntity(
       mesh: .generateBox(size: [0.005, 0.0018, 0.0045]),
-      materials: [UnlitMaterial(color: UIColor(red: 1, green: 0.82, blue: 0.22, alpha: 1))]
+      materials: [SimpleMaterial(color: UIColor(red: 0.78, green: 0.63, blue: 0.40, alpha: 1), isMetallic: true)]
     )
     trim.position = [0, 0.0042, 0]
     e.addChild(body)
@@ -396,8 +396,8 @@ final class RallyMissionVisuals {
     var mat = PhysicallyBasedMaterial()
     mat.baseColor = .init(tint: color)
     mat.emissiveColor = .init(color: color)
-    mat.emissiveIntensity = 1.15
-    mat.roughness = 0.24
+    mat.emissiveIntensity = 0.26
+    mat.roughness = 0.53
     mat.metallic = 0.36
     let segments = 12
     let segLen = 2 * radius * sin(.pi / Float(segments))

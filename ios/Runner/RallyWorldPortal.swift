@@ -17,7 +17,7 @@ import UIKit
           startAngle:.pi,endAngle:2 * .pi,clockwise:true)
         arc.lineWidth=2
         arc.lineCapStyle = .round
-        (layer==0 ? UIColor.systemPink : ComicControls.mint).setStroke()
+        (layer==0 ? ComicControls.lemon : ComicControls.mint).setStroke()
         arc.stroke()
       }
       (open ? ComicControls.lemon : ComicControls.mint).setFill()
@@ -45,6 +45,7 @@ import UIKit
   private var displayed=RallyWorldPortal.score, previous=RallyWorldPortal.score
   private var permanent=false
   private var anchor:AnchorEntity?
+  private var validation = RallyLandmarkCheck()
   private var city:Entity?
   private var ring=Entity()
   private var sparks=[Entity]()
@@ -70,7 +71,7 @@ import UIKit
         v.translatesAutoresizingMaskIntoConstraints=false
         v.font=UIFont.systemFont(ofSize:v === label ? 17 : 13,weight:.black)
         v.textAlignment = .center
-        v.backgroundColor=UIColor(red:0.05,green:0.03,blue:0.12,alpha:0.86)
+        v.backgroundColor=UIColor(red:0.08,green:0.16,blue:0.19,alpha:0.86)
         v.textColor = v === label ? .white : .systemYellow
         v.layer.cornerRadius=10; v.clipsToBounds=true
         root.addSubview(v)
@@ -99,6 +100,7 @@ import UIKit
   }
   func clear(_ coordinator:RallySceneCoordinator) {
     coordinator.remove(anchor)
+    validation = RallyLandmarkCheck()
     anchor=nil; city=nil; position=nil; sparks.removeAll(); ring=Entity(); interrupt()
   }
   func interrupt() { last=nil; armed=false }
@@ -107,14 +109,20 @@ import UIKit
     guard permanent else { return false }
     if now>=check {
       check=now+1
-      if let p=position, !district.map.covers(p,radius:0.06) || !district.permits(p) || !atlas.connected(p) { clear(coordinator) }
-      if position==nil, let p=atlas.gate(district,near:car,story:story) {
+      var replace = position == nil
+      if let p=position {
+        let valid = district.map.covers(p,radius:0.06) && district.permits(p) && atlas.connected(p)
+        replace = validation.shouldReplace(valid:valid)
+        if replace && district.wallCell(RallyCell(p)) { clear(coordinator) }
+      }
+      if replace, let p=atlas.gate(district,near:car,story:story), p != position {
+        clear(coordinator)
         let a=AnchorEntity(world:p)
         a.orientation=simd_quatf(angle:atan2(p.x-car.x,p.z-car.z),axis:[0,1,0])
         a.addChild(ring)
         for layer in 0...1 {
           let mesh=MeshResource.generateBox(size:[0.018,0.005,0.005])
-          let mat=UnlitMaterial(color:layer==0 ? .systemMint : (story ? .systemPurple : .systemPink))
+          let mat=SimpleMaterial(color:layer==0 ? ComicControls.mint : RallyStoryArt.enamel,isMetallic:false)
           for i in 0..<18 {
             let t=Float.pi*(Float(i)+0.5)/18
             let part=ModelEntity(mesh:mesh,materials:[mat])
@@ -134,7 +142,7 @@ import UIKit
           skyline.position.z=0.012
           skyline.isEnabled=false; city=skyline; ring.addChild(skyline)
           for i in 0..<7 {
-            let shine=RallyStoryArt.piece(ring,[0.145-Float(i)*0.014,0.001,0.004],[0,0.001,-Float(i)*0.007],i%2==0 ? .systemIndigo : .systemMint)
+            let shine=RallyStoryArt.piece(ring,[0.145-Float(i)*0.014,0.001,0.004],[0,0.001,-Float(i)*0.007],i%2==0 ? RallyStoryArt.enamel : RallyStoryArt.cream)
             shine.name="reflection"
           }
           UIImpactFeedbackGenerator(style:.medium).impactOccurred()

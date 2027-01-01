@@ -5,18 +5,25 @@ import struct
 from zipfile import ZipFile, ZipInfo
 
 points, indices = [], []
-for leaf in range(8):
-    angle = leaf * pi / 4
+# Two staggered tiers of folded blades. Cut the outside edge into leaflets
+# without spawning a separate entity or material for each one.
+for leaf in range(13):
+    angle = leaf * 2.39996
+    raised = leaf >= 8
+    length = (0.012 if raised else 0.018) * (1 + 0.09*sin(leaf*4.2))
     start = len(points)
-    for segment in range(6):
-        t = segment / 5
-        distance = 0.016*t
-        width = 0.0024*sin(pi*t) + 0.00008
-        y = 0.004*sin(pi*t)-0.003*t
-        for offset in [-width, 0, width]:
-            points.append((distance*sin(angle)+offset*cos(angle),
-                           y + (0.0008*sin(pi*t) if offset == 0 else 0),
-                           distance*cos(angle)-offset*sin(angle)))
+    for segment in range(15):
+        t = segment / 14
+        distance = length*t
+        width = 0.0026*sin(pi*t)**0.7 + 0.00006
+        y = (0.005 if raised else 0.003)*sin(pi*t) + (0.006 if raised else -0.006)*t*t
+        for sign in (-1,0,1):
+            edge = 0.61 if segment%2 else 1.0
+            offset = sign*width*edge + sin(t*pi)*0.0008*cos(leaf)
+            reach = distance + (width*0.32 if sign else 0)
+            points.append((reach*sin(angle)+offset*cos(angle),
+                           y + (0.32*width if not sign else 0),
+                           reach*cos(angle)-offset*sin(angle)))
         if segment:
             for side in range(2):
                 k = start + (segment-1)*3 + side
@@ -45,7 +52,7 @@ def Mesh "PalmCrown" (
         def Shader "Surface"
         {{
             uniform token info:id = "UsdPreviewSurface"
-            color3f inputs:diffuseColor = (0.05,0.36,0.13)
+            color3f inputs:diffuseColor = (0.092,0.205,0.046)
             float inputs:roughness = 0.8
             token outputs:surface
         }}

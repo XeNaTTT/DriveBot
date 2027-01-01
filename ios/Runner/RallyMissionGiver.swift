@@ -43,7 +43,7 @@ struct RallyMissionGiver: Sendable {
     id: .rico,
     name: "RICO",
     roleTitle: "Automechaniker",
-    colorHex: 0xFF8C1A, // Orange
+    colorHex: 0xED914C, // Orange
     initial: "R",
     symbolName: "wrench.and.screwdriver.fill",
     personality: "Entspannter Automechaniker mit trockenem Humor und Öl an den Fingern.",
@@ -68,7 +68,7 @@ struct RallyMissionGiver: Sendable {
     id: .valentina,
     name: "VALENTINA",
     roleTitle: "Rennfahrerin",
-    colorHex: 0xFF3385, // Pink
+    colorHex: 0xDF7082, // Pink
     initial: "V",
     symbolName: "flag.checkered",
     personality: "Selbstbewusste Rennfahrerin, die Tempo und saubere Linien respektiert.",
@@ -93,7 +93,7 @@ struct RallyMissionGiver: Sendable {
     id: .frankie,
     name: "FRANKIE",
     roleTitle: "Geschäftsmann",
-    colorHex: 0xFFD033, // Gold
+    colorHex: 0xEAC46A, // Gold
     initial: "F",
     symbolName: "briefcase.fill",
     personality: "Geheimnisvoller Geschäftsmann, der Diskretion und schnelle Fahrer bezahlt.",
@@ -118,7 +118,7 @@ struct RallyMissionGiver: Sendable {
     id: .maya,
     name: "MAYA",
     roleTitle: "Kurierfahrerin",
-    colorHex: 0x1AD9D9, // Türkis
+    colorHex: 0x65BDB7, // Türkis
     initial: "M",
     symbolName: "shippingbox.fill",
     personality: "Sportliche Kurierfahrerin mit dem besten Überblick über jede Abkürzung.",

@@ -34,7 +34,7 @@ func paint(color:Color) -> StandardMaterial3D:
 	var mat:=StandardMaterial3D.new()
 	mat.albedo_color=color
 	mat.emission_enabled=true
-	mat.emission=color*0.65
+	mat.emission=color*0.18
 	return mat
 
 func sunset(car:Node3D):
@@ -88,7 +88,7 @@ func show_target(step:Dictionary):
 			var medal:=SphereMesh.new()
 			piece(medal,Vector3.UP*1.6,Color.GOLD)
 		_:
-			block(Vector3(0.13,4,0.13),Vector3.UP*2,Color.CYAN)
+			block(Vector3(0.13,4,0.13),Vector3.UP*2,Color("68b2b5"))
 	var pointer:=CylinderMesh.new()
 	pointer.top_radius=0.7
 	pointer.bottom_radius=0

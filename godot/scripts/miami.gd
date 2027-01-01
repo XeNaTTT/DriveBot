@@ -34,13 +34,15 @@ func setup(env: Environment, sun: DirectionalLight3D, indoor: bool) -> void:
 	if indoor: return
 	var sunset := ShaderMaterial.new()
 	sunset.shader = preload("res://shaders/sundown.gdshader")
+	sunset.set_shader_parameter("weather",SURFACE)
 	env.sky.sky_material = sunset
 	env.fog_sky_affect = 0.04
-	env.ambient_light_color = Color("ffc5dd")
-	env.ambient_light_energy = 0.59
-	env.tonemap_exposure = 1.02
-	sun.rotation_degrees = Vector3(-16,10,0)
-	sun.light_energy = 1.36
+	env.ambient_light_color = Color("d5e6f4")
+	env.ambient_light_energy = 0.51
+	env.tonemap_exposure = 0.91
+	sun.rotation_degrees = Vector3(-55,42,0)
+	sun.light_color = Color("fff0d6")
+	sun.light_energy = 0.87
 	road.shader = preload("res://shaders/avenue.gdshader")
 	road.set_shader_parameter("finish",SURFACE)
 	road.set_shader_parameter("bumps",NORMAL)
@@ -52,7 +54,7 @@ func atmosphere(env: Environment, indoor: bool) -> void:
 		env.ssao_enabled = true
 		env.volumetric_fog_enabled = not indoor
 		env.volumetric_fog_density = 0.008
-		env.volumetric_fog_albedo = Color("ff9966")
+		env.volumetric_fog_albedo = Color("c4d6e0")
 	var veil := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2,2)

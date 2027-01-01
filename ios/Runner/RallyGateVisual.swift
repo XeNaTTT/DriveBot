@@ -62,7 +62,7 @@ final class RallyGateVisual {
     if sparks.isEmpty {
       let mesh = MeshResource.generateBox(size:[0.002,0.003,0.001])
       for i in 0..<10 {
-        let e = ModelEntity(mesh:mesh,materials:[UnlitMaterial(color:i.isMultiple(of:2) ? .white : .systemTeal)])
+        let e = ModelEntity(mesh:mesh,materials:[UnlitMaterial(color:i.isMultiple(of:2) ? .white : ComicControls.mint)])
         root.addChild(e)
         sparks.append(e)
       }
@@ -97,9 +97,9 @@ final class RallyGateVisual {
   }
 
   private func buildArch() -> ModelEntity {
-    let pink = UIColor(red:1,green:0.045,blue:0.43,alpha:1)
+    let amber = UIColor(red:0.94,green:0.61,blue:0.21,alpha:1)
     pulseMaterials = (0..<16).map { i in
-      emissive(pink,intensity:1.7+0.4*sin(Float(i) * .pi / 8))
+      emissive(amber,intensity:0.32+0.09*sin(Float(i) * .pi / 8))
     }
     let path = (0...40).map { i -> Point in
       let a = Float(i) * .pi / 40
@@ -118,7 +118,7 @@ final class RallyGateVisual {
   private func buildFinish() -> Entity {
     let e = Entity()
     let radius: Float = 0.018
-    let neon = emissive(.systemTeal,intensity:2.1)
+    let enamel = emissive(ComicControls.mint,intensity:0.34)
     var path: [Point] = [[-opening,0,0]]
     for i in 0...12 {
       let angle = Float(i) * .pi / 24
@@ -135,7 +135,7 @@ final class RallyGateVisual {
     // A thin turquoise strip on each face keeps both uprights visible on a dark floor.
     if let stripe = tube(path,radius:0.0014) {
       for z: Float in [-0.0038,0.0038] {
-        let trim = ModelEntity(mesh:stripe,materials:[neon])
+        let trim = ModelEntity(mesh:stripe,materials:[enamel])
         trim.position.z = z
         e.addChild(trim)
       }

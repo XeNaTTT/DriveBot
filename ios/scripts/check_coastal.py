@@ -35,8 +35,20 @@ def validate(reference=None):
                     old.write_bytes(subprocess.check_output(["git","show",reference+":ios/Runner/RallyAssets/"+path.name]))
                     assert signature(stage)==signature(Usd.Stage.Open(str(old))),path
             count+=1
-    print(count,"USDZ packages validated")
     assert count>=73
+    # The crown uses one two-sided mesh with a solid colour, without an atlas.
+    crown = Usd.Stage.Open(str(ROOT / "PalmCrown.usdz"))
+    errors = checks.Validate(crown)
+    assert not errors, [e.GetMessage() for e in errors][:4]
+    mesh = UsdGeom.Mesh(crown.GetDefaultPrim())
+    assert mesh and mesh.GetDoubleSidedAttr().Get()
+    points = mesh.GetPointsAttr().Get()
+    indices = mesh.GetFaceVertexIndicesAttr().Get()
+    counts = mesh.GetFaceVertexCountsAttr().Get()
+    assert len(points) and len(indices) and sum(counts) == len(indices)
+    assert min(indices) >= 0 and max(indices) < len(points)
+    assert all(abs(n) < 0.025 for p in points for n in p), "Check crown scale in metres"
+    print(count + 1,"USDZ packages validated")
 
 if __name__=="__main__":
     validate(sys.argv[1] if len(sys.argv)>1 else None)

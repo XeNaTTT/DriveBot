@@ -114,7 +114,7 @@ func relayout() -> void:
 	if driver:
 		driver.attack.position.y = base-96
 		driver.attack.position.x = size.x-182
-	speed.size.x=size.x-320
+	speed.size.x=size.x-480
 	stats.size.x=size.x
 
 func snap_camera() -> void:
@@ -168,11 +168,11 @@ func controls() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.size.x = size.x
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	speed.position.y = 19
-	speed.position.x = 180
-	speed.size.x = size.x-320
-	speed.add_theme_font_size_override("font_size",23)
-	stats.position.y = 68
+	speed.position.y = 13
+	speed.position.x = 330
+	speed.size.x = size.x-480
+	speed.add_theme_font_size_override("font_size",19)
+	stats.position.y = 211
 	stats.hide()
 
 func _input(e:InputEvent) -> void:
@@ -289,7 +289,7 @@ func _process(dt:float) -> void:
 		var hint := "WOHNZIMMER" if scan.living_room else "AR  /  CYAN PORTAL"
 		speed.text+="\n%d PTS · $%d · %s" % [display_points,scan.cash,hint]
 	speed.modulate = [Color.WHITE,Color("65dfff"),Color("ffb64a"),Color("ef81ff")][maxi(car.tier,car.level())]
-	for k in buttons: buttons[k].modulate = Color("ff60af") if k in held.values() else Color.WHITE
+	for k in buttons: buttons[k].modulate = Color("efbb89") if k in held.values() else Color.WHITE
 	if stats.visible: stats.text = session.diagnostics(average)
 
 func _notification(what:int) -> void:
@@ -302,7 +302,7 @@ func _notification(what:int) -> void:
 	elif what in [NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN]:
 		pad.calibrate()
 		RenderingServer.render_loop_enabled = true
-		get_tree().paused = jobs!=null and (jobs.menu.visible or driver.weapon_wheel.visible)
+		get_tree().paused = missions.panel.visible or (jobs!=null and (jobs.menu.visible or driver.weapon_wheel.visible))
 
 func _exit_tree() -> void:
 	if session.running and is_instance_valid(car): save_game()

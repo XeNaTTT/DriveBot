@@ -56,7 +56,7 @@ static func attach(parent: Node3D, id: String) -> MeshInstance3D:
 		lacquer.clearcoat_enabled = true
 		lacquer.clearcoat = 0.82
 		lacquer.clearcoat_roughness = 0.19
-		lacquer.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		lacquer.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
 	parent.add_child(part)
 	return part
 

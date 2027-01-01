@@ -77,7 +77,7 @@ func build(city) -> void:
 			if cells.has(edge): continue
 			var out := Vector3(step.x,0,step.y)
 			if apartment and (decorated.size()>=5 or apartment.blocked.has(edge) or apartment.blocked.has(key)): continue
-			city.box(center+out*5.94,Vector3(12,0.22,0.13) if step.y else Vector3(0.13,0.22,12),Color("50ffdb"),false,0,true)
+			city.box(center+out*5.94,Vector3(12,0.22,0.13) if step.y else Vector3(0.13,0.22,12),Color("ead0ac"),false,0,true)
 			if edge.length_squared()<3 or decorated.size()>95 or decorated.has(edge): continue
 			decorated[edge]=true
 			var index := decorated.size()-1
@@ -93,7 +93,7 @@ func build(city) -> void:
 	for i in 56:
 		var t := PI*(i+0.5)/56
 		# Arch in the XY plane, visible from both directions.
-		city.box(Vector3(cos(t)*4.6,sin(t)*4.6,0),Vector3(0.32,0.32,0.32),Color("53ffeb"),false,0,true)
+		city.box(Vector3(cos(t)*4.6,sin(t)*4.6,0),Vector3(0.32,0.32,0.32),Color("72c5ca"),false,0,true)
 	city.finish_batches()
 
 func routable(cell:Vector2i) -> bool:
