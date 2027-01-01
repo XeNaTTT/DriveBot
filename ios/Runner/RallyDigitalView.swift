@@ -332,6 +332,10 @@ struct RallyWorldStore {
 
   func files() throws -> [URL] {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var folder = directory
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = true
+    try folder.setResourceValues(flags)
     return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
       .filter { $0.pathExtension == "json" }
       .sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -341,6 +345,7 @@ struct RallyWorldStore {
     let cells: [[Int]]
     let points: Int
     var surfaces: [RallySurface]? = nil
+    var worldID: UUID? = nil
   }
 
   private func decode(_ data: Data) throws -> MapData {
@@ -357,12 +362,12 @@ struct RallyWorldStore {
     // Keep the original order on disk because it determines landmark placement.
     let cells = Array(map.cells.prefix(8192))
     let canonical = try JSONEncoder().encode(cells.sorted { $0.lexicographicallyPrecedes($1) })
-    let key = SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
+    let key = map.worldID?.uuidString ?? SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
     let existing = try files()
     let saved = existing.first { $0.lastPathComponent.hasSuffix("-"+key+".json") }
     if saved != nil && map.surfaces == nil { return }
     let name = String(format: "%08d-", existing.count+1) + key + ".json"
-    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces))
+    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces, worldID: map.worldID))
       .write(to: saved ?? directory.appendingPathComponent(name), options: .atomic)
   }
 

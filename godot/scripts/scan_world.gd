@@ -61,6 +61,7 @@ func build(city) -> void:
 	if arrival_speed>0: preload("res://scripts/story_arrival.gd").boulevard(city,cells)
 	if apartment:
 		apartment.build(city,arrival_speed>0)
+	preload("res://scripts/room_boundary.gd").build(city,cells,WIDTH)
 	var decorated := {}
 	var low := Vector2i.ZERO
 	var high := Vector2i.ZERO
@@ -76,8 +77,7 @@ func build(city) -> void:
 			var edge := key+step
 			if cells.has(edge): continue
 			var out := Vector3(step.x,0,step.y)
-			if apartment and (decorated.size()>=5 or apartment.blocked.has(edge) or apartment.blocked.has(key)): continue
-			city.box(center+out*5.94,Vector3(12,0.22,0.13) if step.y else Vector3(0.13,0.22,12),Color("50ffdb"),false,0,true)
+			if apartment: continue
 			if edge.length_squared()<3 or decorated.size()>95 or decorated.has(edge): continue
 			decorated[edge]=true
 			var index := decorated.size()-1
@@ -100,6 +100,7 @@ func routable(cell:Vector2i) -> bool:
 	return cells.has(cell) and (not apartment or not apartment.blocked.has(cell))
 
 func supported(p:Vector3) -> bool:
+	if not p.is_finite() or p.y < -2.0: return false
 	if living_room: return LivingRoom.contains(p)
 	return cells.has(Vector2i(roundi(p.x/WIDTH),roundi(p.z/WIDTH)))
 

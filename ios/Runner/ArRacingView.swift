@@ -31,6 +31,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var world = RallyGameWorld()
   private enum PlacementPhysicsMode { case fullJolt, visualOnly }
   fileprivate static let logger = Logger(subsystem: "de.drivebot", category: "ARPlacement")
+  private static let roomFiles = DispatchQueue(label:"rally.room.files",qos:.utility)
+  private var pendingRoom: RRRoomArchive?
+  private var matchedSince: Double?
+  private var nextRoomSave = 0.0, nextArchive = 0.0, roomDeadline = 0.0
+  private var savingRoom = false, roomSaved = false
   private let root = UIView()
   private let story = RallyStoryDirector()
   private let booth = RallyPhoneBooth()
@@ -143,6 +148,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       }
     }
     interrupted()
+    scanGuide.resetPlacement()
     arView.session.pause()
     arView.isHidden=true
     return true
@@ -235,7 +241,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var trimVisible = true
   private var phase: RallyGameWorld.Phase {
     get { world.phase }
-    set { world.phase = newValue; updateMessage() }
+    set {
+      world.phase = newValue
+      if newValue != .scanning && newValue != .aiming { scanGuide.resetPlacement() }
+      updateMessage()
+    }
   }
   private var displayLink: CADisplayLink?
   private var previousTime: CFTimeInterval = 0
@@ -398,10 +408,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   private func requestCameraAndStart() {
     switch AVCaptureDevice.authorizationStatus(for: .video) {
-    case .authorized: startSession()
+    case .authorized: chooseRoom()
     case .notDetermined:
       AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-        DispatchQueue.main.async { granted ? self?.startSession() : self?.showCameraDenied() }
+        DispatchQueue.main.async { granted ? self?.chooseRoom() : self?.showCameraDenied() }
       }
     default: showCameraDenied()
     }
@@ -412,7 +422,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     message.text = "Kamerazugriff in Einstellungen erlauben"
   }
 
-  private func startSession() {
+  private func startSession(_ restored:ARWorldMap? = nil) {
     booth.clear(coordinator)
     story.reset(coordinator)
     portal.clear(coordinator)
@@ -423,6 +433,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       return
     }
     let config = ARWorldTrackingConfiguration()
+    config.initialWorldMap = restored
     config.worldAlignment = .gravity
     config.planeDetection = [.horizontal, .vertical]
     config.environmentTexturing = .none
@@ -1021,7 +1032,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @MainActor @objc private func place(_ gesture: UITapGestureRecognizer) {
     Self.logger.notice("[Placement] 01 tap received")
-    guard phase == .aiming, let candidate = placementCandidate,
+    guard pendingRoom == nil, phase == .aiming, let candidate = placementCandidate,
       settingsPanel.isHidden, let frame = arView.session.currentFrame,
       case .normal = frame.camera.trackingState,
       let (fresh, surface) = scanGuide.sample(arView,free:district.permits),
@@ -1220,7 +1231,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     checkpointRace.reset()
     for id in checkpointRace.drainRemoved() { physics.removeStaticMesh(id) }
     destruction.reset()
+    let existingCity = district.archiveLayout()
     district.reset()
+    district.restoreLayout(existingCity)
     targetCar = nil
     currentCar = nil
     nearbyCar = nil
@@ -1433,7 +1446,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   @objc private func interrupted() {
     portal.interrupt()
     story.pause()
-    portal.atlas.save()
+    nextArchive = 0
+    nextRoomSave = 0
+    checkpointRoom(CACurrentMediaTime())
     wantedHUD.audio.silence()
     invalidateStunts()
     destruction.reset()
@@ -2035,6 +2050,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
   @MainActor private func frame(_ link: CADisplayLink) {
     guard !portal.digital.active, !booth.presenting else { return }
+    guard alignRoom(link.timestamp) else { return }
+    checkpointRoom(link.timestamp)
     if let stamp=returningAfter, let frame=arView.session.currentFrame,
        frame.timestamp>stamp, case .normal=frame.camera.trackingState {
       returningAfter=nil
@@ -3086,11 +3103,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @MainActor private func updatePlacementCandidate() {
-    guard phase == .aiming || phase == .scanning, settingsPanel.isHidden,
+    guard pendingRoom == nil, phase == .aiming || phase == .scanning, settingsPanel.isHidden,
           !trackingInterrupted, !physicsFailed else { return }
     let now = CACurrentMediaTime()
     guard now >= nextScanSample else { return }
     nextScanSample = now + 0.12
+    scanGuide.showMesh(in:arView,enabled:hasSceneReconstruction && now >= pressureUntil)
     let sample = scanGuide.sample(arView,free:district.permits)
     placementCandidate = sample?.0
     placementPlane = sample?.1
@@ -3464,5 +3482,161 @@ private final class RallyCaption: UILabel {
   }
   override func drawText(in rect:CGRect) {
     super.drawText(in:rect.insetBy(dx:12,dy:3))
+  }
+}
+
+// Physical room alignment and logical game worlds are deliberately separate.
+// A named marker in the archived coordinate space must appear in a normal
+// tracking frame before a saved address can influence gameplay.
+private struct RRRoomArchive: Codable, Sendable {
+  let id: UUID
+  let layout: RallyDistrict.Layout
+  let survey: RallyRoomAtlas.Survey
+  let alignment: Data
+
+  static func folder() throws -> URL {
+    let fm = FileManager.default
+    var folder = try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,
+      appropriateFor:nil,create:true).appendingPathComponent("RoomRalley-AR-v1",isDirectory:true)
+    try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = true
+    try folder.setResourceValues(flags)
+    return folder
+  }
+
+  static func list() throws -> [URL] {
+    try FileManager.default.contentsOfDirectory(at:folder(),includingPropertiesForKeys:[.contentModificationDateKey])
+      .filter { $0.pathExtension == "room" && UUID(uuidString:$0.deletingPathExtension().lastPathComponent) != nil }
+      .sorted { $0.lastPathComponent < $1.lastPathComponent }
+  }
+
+  static func read(_ file:URL) throws -> Self {
+    let raw = try Data(contentsOf:file,options:.mappedIfSafe)
+    guard raw.count <= 64*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
+    let item = try PropertyListDecoder().decode(Self.self,from:raw)
+    guard item.id.uuidString == file.deletingPathExtension().lastPathComponent,
+      item.layout.valid, item.survey.surfaces.count <= 128, item.survey.heights.count <= 8192, item.survey.doors.count <= 256,
+      item.survey.heights.allSatisfy({ (-20000...20000).contains($0.key.x) &&
+        (-20000...20000).contains($0.key.z) && abs($0.value) < 1500 })
+      else { throw CocoaError(.fileReadCorruptFile) }
+    return item
+  }
+
+  func write() throws {
+    let data = try PropertyListEncoder().encode(self)
+    guard data.count <= 64*1024*1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+    try data.write(to: Self.folder().appendingPathComponent(id.uuidString+".room"),
+                   options:[.atomic,.completeFileProtection])
+  }
+}
+
+private extension ArRacingView {
+  func chooseRoom(_ notice:String? = nil) {
+    guard let host = root.window?.rootViewController else { startSession(); return }
+    let files = (try? RRRoomArchive.list()) ?? []
+    guard !files.isEmpty || notice != nil else { startSession(); return }
+    let panel = UIAlertController(title:"Meine AR-Welten",
+      message:notice ?? "Wähle deine Stadt und scanne den bekannten Bereich. Eine neue Welt hat eine eigene Karte. Punkte und Story bleiben erhalten.",
+      preferredStyle:.alert)
+    for file in files {
+      let date = (try? file.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate
+      let stamp = date.map { DateFormatter.localizedString(from:$0,dateStyle:.short,timeStyle:.short) } ?? ""
+      let label = "Stadt " + String(file.lastPathComponent.prefix(5)) + " · " + stamp
+      panel.addAction(UIAlertAction(title:label,style:.default) { [weak self] _ in
+        self?.loadRoom(file)
+      })
+    }
+    panel.addAction(UIAlertAction(title:"Neue Welt erstellen",style:.default) { [weak self] _ in
+      self?.startSession()
+    })
+    var top = host
+    while let next = top.presentedViewController { top = next }
+    top.present(panel,animated:true)
+  }
+
+  func loadRoom(_ url:URL) {
+    message.text = "Stadt laden …"
+    Self.roomFiles.async { [weak self] in
+      let item = try? RRRoomArchive.read(url)
+      DispatchQueue.main.async {
+        guard let self, self.root.window != nil else { return }
+        guard let item, let map = try? NSKeyedUnarchiver.unarchivedObject(ofClass:ARWorldMap.self,from:item.alignment),
+              map.anchors.contains(where:{ $0.name == item.id.uuidString }) else {
+          self.chooseRoom("Karte konnte nicht geladen werden. Die gespeicherte Welt bleibt erhalten.")
+          return
+        }
+        self.pendingRoom = item
+        self.roomDeadline = CACurrentMediaTime()+25
+        self.startSession(map)
+      }
+    }
+  }
+
+  func alignRoom(_ time:Double) -> Bool {
+    guard let room = pendingRoom else { return true }
+    if let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState,
+       frame.anchors.contains(where:{ $0.name == room.id.uuidString }) {
+      if matchedSince == nil { matchedSince = time }
+      if time - (matchedSince ?? time) >= 0.6 {
+        district.restoreLayout(room.layout)
+        portal.atlas.worldID = room.id
+        portal.atlas.restore(room.survey)
+        pendingRoom = nil
+        matchedSince = nil
+        message.text = "Stadt erkannt · Boden scannen"
+        return true
+      }
+    } else { matchedSince = nil }
+    message.text = "Bekannte Ecke langsam scannen"
+    if time >= roomDeadline {
+      pendingRoom = nil
+      matchedSince = nil
+      displayLink?.invalidate()
+      displayLink = nil
+      arView.session.pause()
+      chooseRoom("Raum nicht erkannt. Versuche es am ursprünglichen Startpunkt oder wähle eine andere Welt.")
+    }
+    return false
+  }
+
+  func checkpointRoom(_ now:Double) {
+    guard !savingRoom, now >= nextRoomSave, now >= pressureUntil, phase == .ready,
+          !trackingInterrupted, !recovering, let frame = arView.session.currentFrame,
+          case .normal = frame.camera.trackingState else { return }
+    nextRoomSave = now+2
+    portal.atlas.sampleAppearance(frame,view:arView)
+    if let car = currentCar { portal.atlas.observe(frame.anchors,base:car.position.y) }
+    guard now >= nextArchive, frame.worldMappingStatus == .mapped ||
+          frame.worldMappingStatus == .extending else { return }
+    let survey = portal.atlas.survey
+    guard !survey.heights.isEmpty else { return }
+    nextArchive = now+25
+    savingRoom = true
+    let id = portal.atlas.worldID
+    let layout = district.archiveLayout()
+    arView.session.getCurrentWorldMap { [weak self] map,_ in
+      var saved = false
+      if let map {
+        // Never archive temporary game entities or reconstructed mesh anchors.
+        map.anchors = [ARAnchor(name:id.uuidString,transform:matrix_identity_float4x4)]
+        if let bytes = try? NSKeyedArchiver.archivedData(withRootObject:map,requiringSecureCoding:true) {
+          do {
+            try RRRoomArchive(id:id,layout:layout,survey:survey,alignment:bytes).write()
+            saved = true
+          } catch { saved = false }
+        }
+      }
+      let success = saved
+      DispatchQueue.main.async {
+        guard let self, self.portal.atlas.worldID == id else { return }
+        self.savingRoom = false
+        if !success { self.nextArchive = CACurrentMediaTime()+5 }
+        if !success || !self.roomSaved {
+          self.portal.message(success ? "Stadt lokal gespeichert" : "Speichern fehlgeschlagen")
+        }
+        self.roomSaved = success
+      }
+    }
   }
 }

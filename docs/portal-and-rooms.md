@@ -8,7 +8,9 @@ Der gemeinsame Zähler verwendet den lokalen Gesamtwert der Rekorde. Stunts, Ver
 
 RallyRoomAtlas verfolgt zusammenhängende bestätigte 8-cm-Zellen, gesperrte Flächen und Engstellen entlang des Kamerawegs. Eine offene Tür ist eine geometrische Schätzung. Bei fehlender Verbindung geht das Taxi in die zeitfreie Erkundung zurück. Der Pfeil führt zum nächsten Wegstück. Geschlossene Türen, die der Scan noch nicht erfasst hat, können nicht zuverlässig erkannt werden.
 
-Die Karte speichert höchstens 8192 Bodenzellen und 256 Durchgänge sowie Abholung und Ziel lokal. Frühere Koordinaten werden nie als aktuelle AR-Ziele verwendet. Beim Durchfahren übergibt die App die aktuelle Wohnung ohne künstliche Verbindung zu älteren Scans. Das Fahrzeug behält im Nachbau seine Spielzeuggröße. Acht Zentimeter in AR entsprechen zwölf Spieleinheiten in Godot.
+Die App speichert je Stadt eine lokale ARWorldMap mit bis zu 8192 Bodenzellen, 256 Durchgängen und 128 vereinfachten Oberflächen. Der erste Speicherpunkt benötigt ein platziertes Fahrzeug, bestätigten Boden und den ARKit-Kartenstatus extending oder mapped. Weitere Speicherpunkte folgen bei geeigneter Qualität alle 25 Sekunden. Bei Speicherdruck pausiert die Sicherung. Ein Abbruch kann die letzten Änderungen kosten. AR-Karten und Godot-Karten liegen in getrennten, vom Backup ausgeschlossenen Ordnern. Kamerabilder werden nur im Speicher für grobe Flächenfarben ausgewertet. ARWorldMap enthält sensible räumliche Merkmale. Keine Standortabfrage.
+
+Beim AR-Start eine Stadt wählen und den ursprünglichen Bereich langsam zeigen. Nur nach normalem Tracking mit dem passenden Kartenanker wird die Stadt geladen. Nach 25 Sekunden ohne Treffer erneut wählen. „Neue Welt erstellen“ vergibt eine eigene ID. Adressen, eingesammelte Ladenbelohnungen und zerstörte Gebäude gehören zur Stadt. Punkte, Garage und Story-Fortschritt bleiben spielerweit. Aktive Fahrten, laufende Missionsziele und NPC-Positionen werden neu berechnet. Frühere Godot-Exporte ohne ARWorldMap bleiben im Menü abrufbar. Beim Durchfahren des Portals wird der aktuelle Nachbau für diese Stadt exportiert. Das Fahrzeug behält im Nachbau seine Spielzeuggröße. Acht Zentimeter in AR entsprechen zwölf Spieleinheiten in Godot.
 
 ### Wohnungsnachbau und Ladebild
 
@@ -98,3 +100,11 @@ Beim Portaldurchgang nutzt die Webansicht die laufenden CoreMotion-Daten aus AR.
 Im Stand **Aussteigen** oder **E** drücken. Den linken Stick in die gewünschte Richtung ziehen. Die Figur bewegt sich relativ zur Kamera und dreht sich in Laufrichtung. Der Ausschlag bestimmt das Tempo. **RENNEN** verbraucht Ausdauer. In Fahrzeugnähe mit **Einsteigen** oder **E** zurückwechseln. Das funktioniert in gescannten Räumen, im Wohnzimmer und an der Küste.
 
 Geräteprüfung für beide Querformate und beide Einstiege durchführen. Neutralstellung, Sperrbildschirm, gleichzeitiges Gasgeben und Neigen, Fußmodus und Rückkehr nach AR prüfen. Der Godot-Test `tests/controls.gd` verwendet simulierte Messwerte.
+
+
+## Abnahmetest für gespeicherte Räume
+
+1. Auf LiDAR-Gerät das native Mesh beim Platzieren prüfen. Ohne Mesh-Unterstützung muss die Flächenplatzierung funktionieren.
+2. Zwei Städte am selben Ort speichern, je einen anderen Laden besuchen und beide nach Kaltstart am ursprünglichen Ort prüfen. In einem fremden Raum darf ein fehlgeschlagener Abgleich keine bestehende Datei ersetzen.
+3. Tracking kurz verdecken, dann wiederherstellen. Gebäudepositionen, Ladenstatus, Missionsziel und Verkehr prüfen. Nach einem Fahrzeugreset dieselben Adressen kontrollieren.
+4. Eine Fläche mit fehlenden Zellen exportieren. Außenkante, Loch und Wand mit Höchstgeschwindigkeit und im Sprung testen. Im Godot-Verzeichnis zusätzlich `godot --headless --script tests/room_boundary_test.gd` ausführen.

@@ -20,12 +20,10 @@ struct RallyScanCoverage {
   }
 }
 
-/// Display the actual extent of each detected surface, clipped to its boundary.
-/// Only projected strokes survive this frame. No camera images or mesh buffers are held.
+/// ARKit owns reconstruction. The overlay contains only placement feedback.
 @preconcurrency @MainActor
 final class RallyScanGuide: UIView {
   private var coverage = RallyScanCoverage()
-  private let net = CAShapeLayer()
   private let crosshair = UIImageView(image:UIImage(systemName:"scope"))
   private let bar = UIProgressView(progressViewStyle:.bar)
   private(set) var hint = "Boden scannen"
@@ -35,10 +33,6 @@ final class RallyScanGuide: UIView {
     translatesAutoresizingMaskIntoConstraints = false
     isUserInteractionEnabled = false
     clipsToBounds = true
-    net.strokeColor = ComicControls.mint.withAlphaComponent(0.73).cgColor
-    net.fillColor = nil
-    net.lineWidth = 1.3
-    layer.addSublayer(net)
     addSubview(crosshair)
     bar.trackTintColor = ComicControls.ink
     bar.progressTintColor = ComicControls.mint
@@ -52,7 +46,6 @@ final class RallyScanGuide: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    net.frame = bounds
     crosshair.frame = CGRect(x:bounds.midX-15,y:bounds.midY-15,width:30,height:30)
     bar.bounds = CGRect(x:0,y:0,width:250,height:2)
     bar.center = CGPoint(x:bounds.midX,y:bounds.midY+76)
@@ -62,67 +55,25 @@ final class RallyScanGuide: UIView {
 
   func reset() { resetPlacement() }
   func resetPlacement() {
+    if let view = meshView { showMesh(in:view,enabled:false) }
     isHidden = true
-    net.path = nil
     coverage = RallyScanCoverage()
     bar.progress = 0
     hint = "Boden scannen"
   }
 
-  private func grid(_ frame: ARFrame, _ view: ARView) {
-    let path = CGMutablePath()
-    let camera = frame.camera.transform.columns.3
-    let back = frame.camera.transform.columns.2
-    var segments = 0
-    for case let plane as ARPlaneAnchor in frame.anchors {
-      let transform = plane.transform
-      let center = transform * SIMD4<Float>(plane.center,1)
-      guard simd_distance(center,camera)<6, segments<420 else { continue }
-      let boundary = plane.geometry.boundaryVertices
-      guard boundary.count>=3, boundary.count<=256 else { continue }
-      for axis in 0...1 {
-        let u = axis*2, v = 2-u
-        let first = plane.center[u] - plane.extent[u]*0.5
-        let step = max(0.12,plane.extent[u]/36)
-        for t in stride(from:first,through:first+plane.extent[u],by:step) {
-          if segments>=420 { break }
-          var cuts = [Float]()
-          var a = boundary[boundary.count-1]
-          for b in boundary {
-            if (a[u] <= t) != (b[u] <= t) {
-              cuts.append(a[v]+(b[v]-a[v])*(t-a[u])/(b[u]-a[u]))
-            }
-            a = b
-          }
-          cuts.sort()
-          func world(_ k:Float) -> SIMD4<Float> {
-            var local = SIMD4<Float>(0,0,0,1)
-            local[u] = t
-            local[v] = k
-            return transform * local
-          }
-          for i in stride(from:1,to:cuts.count,by:2) {
-            if segments >= 420 { break }
-            // A floor can extend behind the camera. Clip before projecting.
-            var p = world(cuts[i-1]), q = world(cuts[i])
-            let d = simd_dot(camera-p,back), e = simd_dot(camera-q,back)
-            let near: Float = 0.05
-            guard max(d,e) > near else { continue }
-            if d < near { p += (q-p)*((near-d)/(e-d)) }
-            if e < near { q += (p-q)*((near-e)/(d-e)) }
-            guard let start = view.project([p.x,p.y,p.z]),
-                  let end = view.project([q.x,q.y,q.z]) else { continue }
-            path.move(to:start)
-            path.addLine(to:end)
-            segments += 1
-          }
-        }
+  private weak var meshView: ARView?
+  func showMesh(in view: ARView, enabled: Bool) {
+    guard #available(iOS 13.4, *) else { return }
+    if enabled {
+      if meshView !== view {
+        meshView = view
+        view.debugOptions.insert(.showSceneUnderstanding)
       }
+    } else {
+      meshView?.debugOptions.remove(.showSceneUnderstanding)
+      meshView = nil
     }
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    net.path = path
-    CATransaction.commit()
   }
 
   func sample(_ view:ARView, free:(SIMD3<Float>)->Bool) -> (SIMD3<Float>,ARPlaneAnchor)? {
@@ -132,7 +83,6 @@ final class RallyScanGuide: UIView {
       resetPlacement()
       return nil
     }
-    grid(frame,view)
     func hit(_ point:CGPoint) -> (SIMD3<Float>,ARPlaneAnchor)? {
       guard let result = view.raycast(from:point,allowing:.existingPlaneGeometry,alignment:.horizontal).first,
             let plane = result.anchor as? ARPlaneAnchor, plane.classification.isRallyFloor() else { return nil }
