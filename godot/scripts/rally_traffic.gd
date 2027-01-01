@@ -20,8 +20,8 @@ func setup(scene) -> void:
 			_spawn(bay,Models.PROFILES[index])
 		return
 	if game.scan.living_room:
-		for x in [-47,-37,34]:
-			_spawn(Vector3(x,1.32,-65),Models.PROFILES[3+vehicles.size()])
+		for x in [41,51,61]:
+			_spawn(Vector3(x,1.32,-55),Models.PROFILES[3+vehicles.size()])
 		# Stay outside the course used by the living room time trials.
 		road.assign([Vector3(46,1.32,-33),Vector3(46,1.32,32),Vector3(35,1.32,39),
 			Vector3(-36,1.32,39),Vector3(-40,1.32,-29),Vector3(-29,1.32,-37)])
@@ -95,6 +95,9 @@ func damage(spot: StaticBody3D, impact: Vector3, strength: int) -> void:
 	vehicles.erase(spot)
 	replacements.append({"time":35.0,"position":spot.position,"angle":spot.rotation.y,
 		"profile":profile,"next":spot.get_meta("next",-1),"speed":spot.get_meta("speed",0.0)})
+	wreck(spot,model)
+
+func wreck(spot: PhysicsBody3D, model: Node3D) -> void:
 	var drop := Loot.new()
 	drop.position = spot.position*Vector3(1,0,1)
 	add_child(drop)

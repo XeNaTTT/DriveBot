@@ -20,6 +20,13 @@ func finish(kind: String, tint: Color, scale: float, photo := "") -> StandardMat
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE/scale
+	if kind in ["rose","lagoon"]:
+		mat.albedo_texture = load(base+".png")
+		mat.normal_enabled = true
+		mat.normal_texture = preload("res://data/room/linen_normal.png")
+		mat.normal_scale = 0.1
+		mat.roughness = 0.86
+		return mat
 	mat.albedo_color = tint
 	mat.albedo_texture = load(base+".png")
 	mat.normal_enabled = true

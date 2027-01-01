@@ -191,6 +191,10 @@ func _input(e:InputEvent) -> void:
 		_pointer(1000,e.position,false,false)
 
 func _pointer(id: int, pos: Vector2, down: bool, up: bool) -> void:
+	# A release and a new touch can arrive between two physics frames.
+	if up and held.get(id)=="BREMSE" and held.values().count("BREMSE")==1:
+		car.pedal_down = false
+		car.reversing = false
 	held.erase(id)
 	if pad.pointer(id,pos,down,up) or up: return
 	for k in buttons:

@@ -298,11 +298,19 @@ func pursue(level: int) -> void:
 	police = preload("res://scripts/rally_patrol.gd").new()
 	add_child(police)
 	police.build(stars)
-	police.position = route[0]+Vector3.UP*1.32
+	var player: Vector3 = game.driver.walker.position if game.driver.walking else car.position
+	var best := 7.0
 	for p in route:
-		if p.distance_to(car.position)>24:
-			police.position = p+Vector3.UP*1.32
-			break
+		var at := p+Vector3.UP*1.32
+		var distance := player.distance_to(at)
+		if distance>best and police.clear_pose(Transform3D(Basis.IDENTITY,at)):
+			police.position = at
+			best = distance
+			if best>24: break
+	if best==7.0:
+		police.queue_free()
+		police = null
+		stars = 0
 	chase_delay = 0
 
 func _chase(dt: float) -> void:
@@ -316,11 +324,10 @@ func _chase(dt: float) -> void:
 		var path := patrol_path.get_point_path(patrol_path.get_closest_point(police.position),patrol_path.get_closest_point(player))
 		chase_target = player if path.size()<2 or distance<16 else path[1]
 		chase_target.y = 1.32
-	var delta: Vector3 = chase_target-police.position
-	if delta.length()>0.1:
-		police.rotation.y = atan2(delta.x,delta.z)
-		police.position = police.position.move_toward(chase_target,(10+stars*2)*dt)
-	caught = caught+dt if distance<5.5 else 0
+	police.approach(chase_target,distance,game.driver.walking,10+stars*2,dt)
+	var near := distance<(5.5 if game.driver.walking else 7.5)
+	var stopped: bool = game.driver.walking or car.linear_velocity.length()<2
+	caught = caught+dt if near and stopped else 0
 	escape = escape+dt if distance>22 else 0
 	if caught>2:
 		arrests += 1
@@ -334,15 +341,35 @@ func _chase(dt: float) -> void:
 		game.reset_player()
 	elif escape>=5:
 		police.queue_free()
-		police = null
-		stars = 0
-		if job==4 and stage==1:
-			stage+=1
-			_next()
+		end_chase()
+
+func end_chase() -> void:
+	police = null
+	stars = 0
+	caught = 0
+	escape = 0
+	if job==4 and stage==1:
+		stage+=1
+		_next()
+
+func hit_patrol(unit: Node, impact: Vector3, strength: int) -> void:
+	if not is_instance_valid(unit) or unit!=police: return
+	police.impacts += strength
+	caught = 0
+	game.driver.traffic.Loot.sparks(self,impact)
+	game.fx("crunch")
+	if police.impacts<3:
+		police.model.get_child(0).rotation.x = 0.045*police.impacts
+		notify("Streifenwagen · %d/3 Treffer" % police.impacts)
+		return
+	game.driver.traffic.wreck(police,police.model)
+	end_chase()
 
 func _collision(other: Node) -> void:
 	if hit_delay>0 or previous_speed<9: return
-	if car.linear_velocity.length()>previous_speed-2 and not other.has_meta("asset"): return
+	if other==police:
+		hit_patrol.call_deferred(other,car.position.lerp(other.position,0.5),3 if previous_speed>=23 else 1)
+	elif car.linear_velocity.length()>previous_speed-2 and not other.has_meta("asset"): return
 	game.fx("crunch")
 	hit_delay = 0.65
 	clean = false

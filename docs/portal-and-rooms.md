@@ -111,3 +111,11 @@ Beim Übernehmen hält der Fahrer das Zielauto am Standort des Verkehrsfahrzeugs
 Die Tests `gameplay.gd` und `salvage.gd` prüfen den Wechsel nach mehreren Physikschritten, beim Reset und beim Laden der Küstenstadt. Die Verfolgung ist an ein befahrbares Routennetz gebunden. Auf der Küstenkarte gibt es geparkte Autos und Kampagnenfahrten, aber keine freie Polizeiverfolgung wie im Wohnzimmer. Ein dichtes Fußgängersystem und animierte Tür- und Einsteigesequenzen fehlen.
 
 Für die Innenraummaterialien erzeugt `python3 ios/scripts/room_materials.py` mit NumPy, Pillow und DejaVu Serif Bold die Farb-, Normalen- und Rauheitskarten sowie die Buchrücken. Bei einem Neuimport Mipmaps aktiviert lassen. `visuals.gd` prüft auch einen JPEG-Testausschnitt auf Tisch und Boden. Auf dem iPhone eine neue Welt speichern und aus der Garage erneut öffnen. Die Holzmaserung und den Bezug mit dem Original vergleichen und zusätzlich eine alte Welt ohne Fotos starten.
+
+## Bremsen, Verfolgung und Wohnungsdetails
+
+Beim Bremsen bleibt der Wagen stehen, solange die Taste gedrückt ist. Zum Rückwärtsfahren im Stand loslassen und erneut drücken. Die Eingabe berücksichtigt auch zwei Berührungen innerhalb eines Physikschritts. Auf dem iPhone nach längerem Stillstand und mit gleichzeitiger Lenkung prüfen.
+
+Streifenwagen bremsen vor dem Spieler ab und prüfen beim Lenken und Fahren ihre Kollisionsform. Drei Treffer mit Messer oder Gewehr, ein Raketentreffer oder ein harter Fahrzeugaufprall können den Streifenwagen zerstören. Treffer unterbrechen die Festnahme. Nach der Zerstörung endet die Verfolgung und ein Geldbündel bleibt zurück.
+
+Das Wohnzimmer enthält eine Küchenzeile, Deckenlicht und eine Lichterkette. In gescannten Räumen bleiben Fototexturen erhalten. Wände ohne Foto erhalten eine der beiden mit `python3 ios/scripts/room_wallpaper.py` erzeugten Tapeten. Die Küche ist Teil des mitgelieferten Wohnzimmers.

@@ -78,8 +78,9 @@ func run() -> void:
 	for i in 180: await physics_frame
 	check(car.stopped() and game.buttons.BREMSE.text=="REVERSE","stop and change label")
 	check(not car.reversing and car.engine_force==0,"holding brake cannot reverse")
+	# On touch screens a new tap can arrive before another physics tick.
 	touch(game,0,brake,false)
-	await physics_frame
+	car.sleeping=true
 	touch(game,0,brake,true)
 	for i in 35: await physics_frame
 	check(car.reversing and car.linear_velocity.z< -0.5,"reverse on new press")

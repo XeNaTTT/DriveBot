@@ -24,7 +24,7 @@ var reversing := false
 var pedal_down := false
 
 func stopped() -> bool:
-	return stopped_time >= 0.25
+	return stopped_time >= 0.10
 
 func cancel_pedal():
 	reversing=false
@@ -215,16 +215,18 @@ func drive(dt: float, turn: float, gas: bool, stop: bool, held: bool, boost: boo
 	if tier>0 and contacts>=2 and local.z<32*gain and damage<1:
 		apply_central_force(global_basis.z*mass*(4+3*tier))
 	# A braking press stays a brake even after the label changes.
-	var at_rest := contacts>=3 and linear_velocity.length()<0.12 and angular_velocity.length()<0.15
-	if not stop or gas:
+	# Wheel contact may go stale while sleeping. Ignore suspension movement.
+	var at_rest := Vector2(local.x,local.z).length()<0.24 and absf(linear_velocity.y)<0.6
+	if stop or gas: sleeping = false
+	if not stop:
 		reversing=false
 	elif not pedal_down:
-		reversing=stopped() and at_rest
+		reversing=at_rest and not gas
 	pedal_down=stop
 	stopped_time=stopped_time+dt if at_rest and not gas and not reversing else 0.0
 	brake = 36.0 if stop and not reversing else 0.0
 	engine_force = 0.0
-	if reversing and local.z > -9: engine_force = -820
+	if reversing and local.z > -9: engine_force = -1250
 	elif (gas or tier>0) and not stop and local.z < 32*gain: engine_force = (1770+100*tune)*gain
 	if not profile.is_empty():
 		var power := 0.0 if damage>=1 else (0.32 if damage>=0.9 else (0.6 if damage>=0.7 else (0.84 if damage>=0.4 else 1.0)))

@@ -27,6 +27,10 @@ func build(city: Node3D) -> void:
 	_media_wall()
 	_lamp()
 	_plant()
+	var decor = preload("res://scripts/room_details.gd")
+	decor.new(room,SCALE,Vector3(-1.73,0,-2.49)*SCALE).kitchen()
+	decor.new(room,SCALE,Vector3.ZERO).ceiling()
+	decor.new(room,SCALE,Vector3(-0.25,0,2.4)*SCALE,Basis(Vector3.UP,PI)).garland()
 	# Miniature blocks along the walls leave the centre and the table open.
 	for i in 5:
 		Models.building(room,"Shop"+str(i),Vector3(-39+i*13,0,-49),10)
@@ -66,17 +70,21 @@ func _shell() -> void:
 		while x < 2.5:
 			var length := minf(2.5-x, 0.25*(1+row%4) if board == 0 else 1.0)
 			var pos := Vector3(x+length/2,0,-2.5+(row+0.5)*0.125)
-			_box(pos, Vector3(length-0.003,0.002,0.122), wood[(row*7+board*3+floori(row*0.25))%4])
+			var tone: Color = wood[(row*7+board*3+floori(row*0.25))%4]
+			room.material_box(pos*SCALE,Vector3(length-0.003,0.002,0.122)*SCALE,
+				room.finishes.finish("oak",tone.darkened(0.26),27.0))
 			x += length
 			board += 1
 	for signum in [-1,1]:
 		var z: float = signum * 2.55
-		_box(Vector3(0,1.35,z), Vector3(5,2.7,0.1), Color("b0c1ac") if z>0 else LINEN, true)
+		room.material_box(Vector3(0,1.35,z)*SCALE,Vector3(5,2.7,0.1)*SCALE,
+			room.finishes.finish("lagoon" if z>0 else "rose",Color.WHITE,36),Basis.IDENTITY,true)
 		_box(Vector3(0,0.06,signum*2.49), Vector3(5,0.12,0.02), LINEN)
 		_box(Vector3(signum*2.49,0.06,0), Vector3(0.02,0.12,5), LINEN)
 		_box(Vector3(0,2.63,signum*2.47), Vector3(5,0.14,0.06), LINEN)
 		_box(Vector3(signum*2.47,2.63,0), Vector3(0.06,0.14,5), LINEN)
-	_box(Vector3(-2.55,1.35,0), Vector3(0.1,2.7,5), Color("f1d8b7"), true)
+	room.material_box(Vector3(-2.55,1.35,0)*SCALE,Vector3(0.1,2.7,5)*SCALE,
+		room.finishes.finish("rose",Color.WHITE,36),Basis.IDENTITY,true)
 	_box(Vector3(0,2.75,0), Vector3(5,0.1,5), LINEN)
 	# Paneled door with a brass handle.
 	_box(Vector3(-2.48,1.06,-1.46), Vector3(0.05,2.12,1.04), LINEN)

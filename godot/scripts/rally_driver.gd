@@ -361,6 +361,9 @@ func _slash() -> void:
 		var ray := PhysicsRayQueryParameters3D.create(origin,origin+forward.rotated(Vector3.UP,angle)*2.65)
 		ray.exclude = [walker.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit and hit.collider==game.jobs.police:
+			game.jobs.hit_patrol(hit.collider,hit.position,1)
+			return
 		if hit and hit.collider in traffic.vehicles:
 			game.jobs.pursue(1)
 			traffic.damage(hit.collider,hit.position,1)
@@ -389,7 +392,9 @@ func attack_target() -> void:
 	if hit:
 		end = hit.position
 		var obj = hit.collider
-		if obj in traffic.vehicles:
+		if obj==game.jobs.police:
+			game.jobs.hit_patrol(obj,hit.position,1)
+		elif obj in traffic.vehicles:
 			game.jobs.pursue(1)
 			traffic.damage(obj,hit.position,1)
 		elif obj.has_meta("asset") and obj.get_meta("asset").begins_with("House_"):
@@ -426,7 +431,9 @@ func fire() -> void:
 	tween.tween_callback(func():
 		shot.queue_free()
 		if not hit or not is_instance_valid(hit.collider) or hit.collider.is_queued_for_deletion(): return
-		if hit.collider in traffic.vehicles:
+		if hit.collider==game.jobs.police:
+			game.jobs.hit_patrol(hit.collider,hit.position,3)
+		elif hit.collider in traffic.vehicles:
 			game.jobs.pursue(2)
 			traffic.damage(hit.collider,hit.position,3)
 		elif hit.collider.has_meta("asset"):
