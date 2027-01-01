@@ -157,7 +157,11 @@ class ArRacingIosCompatibilityTest < Minitest::Test
   end
 
   def test_scan_and_driving_hud_follow_real_state
-    refute_includes SOURCE, '.showSceneUnderstanding'
+    guide = File.read(File.expand_path('../ios/Runner/RallyScanGuide.swift', __dir__))
+    assert_includes guide, 'insert(.showSceneUnderstanding)'
+    assert_includes guide, 'remove(.showSceneUnderstanding)'
+    refute_includes guide, 'private func grid('
+    assert_includes SOURCE, 'scanGuide.showMesh(in:arView,enabled:hasSceneReconstruction'
     refute_includes SOURCE, 'inputDiagnostics'
     assert_includes SOURCE, 'scanGuide.sample(arView,free:district.permits)'
     assert_includes SOURCE, 'allowing: .existingPlaneGeometry'

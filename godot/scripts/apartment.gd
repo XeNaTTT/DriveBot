@@ -40,6 +40,12 @@ func part(city, local: Vector3, size: Vector3, tint: Color, solid := false) -> v
 		for cell in covered: blocked[cell] = true
 	city.oriented_box(pos,size,tint,axes,solid)
 
+func measured(surface: Dictionary, base: Color) -> Color:
+	var encoded = surface.get("tint")
+	if not State.number(encoded,0,16777215): return base
+	var rgb := int(encoded)
+	return base.lerp(Color8((rgb>>16)&255,(rgb>>8)&255,rgb&255),0.65)
+
 func build(city, arrival: bool) -> void:
 	story = arrival
 	for s in surfaces:
@@ -51,24 +57,24 @@ func build(city, arrival: bool) -> void:
 		match s.kind:
 			"window","wall":
 				var tint := Color("78bdc4") if s.kind=="window" else Color("ffddae")
-				part(city,Vector3.UP*h/2,Vector3(w,h,d),tint,true)
+				part(city,Vector3.UP*h/2,Vector3(w,h,d),measured(s,tint),true)
 				part(city,Vector3.UP*4,Vector3(w,8,d+1.4),Color("935037"))
 				if s.kind=="window":
 					part(city,Vector3.UP*h/2,Vector3(3,h,d+1),Color("fff1d2"))
 					part(city,Vector3.UP*h*0.6,Vector3(w,3,d+1),Color("fff1d2"))
 			"table":
-				part(city,Vector3.UP*(h-3),Vector3(w,6,d),Color("af5936"),true)
+				part(city,Vector3.UP*(h-3),Vector3(w,6,d),measured(s,Color("af5936")),true)
 				part(city,Vector3.UP*(h-6),Vector3(w*0.94,1,d*0.94),Color("ffb64d"))
 				legs(city,w,d,h-6)
 			"seat":
 				legs(city,w,d,h*0.28)
-				part(city,Vector3.UP*h*0.59,Vector3(w,h*0.62,d),Color("147679"),true)
+				part(city,Vector3.UP*h*0.59,Vector3(w,h*0.62,d),measured(s,Color("147679")),true)
 				var cushions := clampi(roundi(w/80),1,5)
 				for i in cushions:
 					part(city,Vector3(w*((i+0.5)/cushions-0.5),h*0.95,0),Vector3(w/cushions-0.6,h*0.1,d),Color("36aaaa"))
 				part(city,Vector3(0,h*1.35,-d*0.43),Vector3(w,h*0.9,d*0.14),Color("258e91"),true)
 			"cabinet":
-				part(city,Vector3.UP*h/2,Vector3(w,h,d),Color("80422f"),true)
+				part(city,Vector3.UP*h/2,Vector3(w,h,d),measured(s,Color("80422f")),true)
 				for i in 3:
 					part(city,Vector3(0,h*(i+0.5)/3,d/2),Vector3(w-1,h/3-1,1.5),Color("cf8153"))
 					part(city,Vector3(0,h*(i+0.5)/3,d/2+1),Vector3(8,1,1),Color("ffda66"))

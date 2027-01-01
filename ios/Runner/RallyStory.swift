@@ -241,6 +241,7 @@ struct RallyStoryCrossing {
   private let gate=RallyGateVisual()
   private var anchor:AnchorEntity?
   private var focus=Entity(), actor=Entity(), bag=Entity()
+  private var invalidSamples = 0
   private var target:Point?
   private var visited:[Point]=[]
   private var course:RallyCourse?
@@ -306,6 +307,7 @@ struct RallyStoryCrossing {
   }
 
   private func place(_ p:Point,car:Point,view:ARView,coordinator:RallySceneCoordinator) {
+    invalidSamples = 0
     target=p
     let a=AnchorEntity(world:p)
     anchor=a; a.addChild(focus)
@@ -386,8 +388,10 @@ struct RallyStoryCrossing {
     if clock>=next {
       next=clock+0.7
       if let q=target, !atlas.connected(q) || !district.map.covers(q,radius:0.045) || district.wallCell(RallyCell(q)) {
+        invalidSamples += 1
+        if invalidSamples < 4 { return }
         clear(coordinator)
-      }
+      } else { invalidSamples = 0 }
       if target==nil {
         var q:Point?
         if taxi { q=atlas.target }
@@ -406,6 +410,7 @@ struct RallyStoryCrossing {
               max(-1,min(1,relative.x*2)))
       }
     }
+    guard invalidSamples == 0 else { return }
     guard let q=target else { guide=taxi ? atlas.waypoint : nil; return }
     let distance=simd_distance(q,car)
     guide=atlas.guide(to:q,from:car)
