@@ -394,7 +394,9 @@ func tick(dt: float, turbo: bool) -> void:
 			notify("Spontanes Ereignis")
 	var line := result if notice>0 else ""
 	if car.damage>0 and notice<=0: line = "Schaden %d%%" % int(car.damage*100)
-	if stars: line = "★".repeat(stars)+"   Flucht %d/5" % int(escape)
+	if stars:
+		var chase := "★".repeat(stars)+"   Flucht %d/5" % int(escape)
+		line = chase+"   "+line if notice>0 and job<0 else chase
 	if job>=0:
 		remaining -= dt
 		if remaining<=0:

@@ -2124,6 +2124,23 @@ final class RallyRaceHUDTests: XCTestCase {
 }
 
 extension RunnerTests {
+  func testDigitalBillsPayOnlyOnceInOrder() {
+    var bills = RallyDigitalBills()
+    var ids = Set<String>()
+    var total = 0
+    func credit(_ id: String, _ amount: Int) -> Bool {
+      total += amount
+      return ids.insert(id).inserted
+    }
+    XCTAssertFalse(bills.collect("bill:1000", credit:credit))
+    XCTAssertFalse(bills.collect("bill:1:500", credit:credit))
+    XCTAssertTrue(bills.collect("bill:1", credit:credit))
+    XCTAssertFalse(bills.collect("bill:1", credit:credit))
+    XCTAssertTrue(bills.collect("bill:2", credit:credit))
+    XCTAssertEqual(total,100)
+    XCTAssertEqual(ids.count,2)
+  }
+
   @MainActor func testDigitalPayloadIncludesGarageAndMissionCatalog() throws {
     var inventory = RallyInventory.starter()
     XCTAssertTrue(inventory.pick(.siren))

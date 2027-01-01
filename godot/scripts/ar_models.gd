@@ -141,6 +141,8 @@ static func building(city: Node3D, id: String, pos: Vector3, width: float, angle
 	body.set_meta("model",model)
 	body.set_meta("asset",id)
 	body.add_to_group("lots")
+	if id.begins_with("Shop"):
+		preload("res://scripts/storefronts.gd").dress(city,body,id.right(1).to_int(),bounds.size*factor)
 	return body
 
 # Procedural counterpart of RallyVehicleVisual.motorcycle, in AR model coordinates.

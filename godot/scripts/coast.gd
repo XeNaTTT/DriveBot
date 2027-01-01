@@ -318,6 +318,11 @@ func load_world(data: Dictionary, scan = null) -> bool:
 					box(Vector3(16.5*side,height-1,j),Vector3(0.55,0.16,12.5),Color("f2e4cf"),false,0,true)
 			box(Vector3(23*side,0.06,j),Vector3(18,0.12,19),Color("a67568"))
 			box(Vector3(14*side,0.14,j),Vector3(0.16,0.05,19),Color("e9d8bd"),false,0,true)
+	# Street-facing stores in the gaps between the hotels and service stations.
+	var lots := [Vector2(-18,-15),Vector2(18,-15),Vector2(-18,15),Vector2(18,15),Vector2(-18,-48)]
+	for i in lots.size():
+		var p: Vector2 = lots[i]
+		preload("res://scripts/ar_models.gd").building(self,"Shop"+str(i),Vector3(p.x,0,p.y),8.6,-signf(p.x)*PI/2)
 	box(Vector3(0,0.79,11),Vector3(6,0.24,10),Color("aa6149"),true,-0.18)
 	for x in [-2.7,2.7]:
 		box(Vector3(x,0.93,11),Vector3(0.2,0.04,10),Color("ffe1a3"),false,-0.18,true)

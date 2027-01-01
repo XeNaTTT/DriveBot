@@ -31,7 +31,7 @@ func trim(size: Vector3, pos: Vector3, color: Color) -> void:
 	paint.metallic = 0.26
 	paint.roughness = 0.29
 	m.material_override = paint
-	add_child(m)
+	body_visual.add_child(m)
 
 var stopped_time := 0.0
 var reversing := false
@@ -63,8 +63,10 @@ func _ready() -> void:
 	add_child(shape)
 	var legacy: Array = []
 	if profile.is_empty():
+		body_visual = Node3D.new()
+		add_child(body_visual)
 		var model := VAN.instantiate() as Node3D
-		add_child(model)
+		body_visual.add_child(model)
 		model.scale = Vector3(54,54,60)
 		for paint_id in ["body_paint","camper_shell","front_cab","lower_accent","surfboard"]:
 			var part := model.find_child(paint_id,true,false) as MeshInstance3D

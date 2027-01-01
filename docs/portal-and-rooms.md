@@ -26,11 +26,15 @@ Im iOS-Profilmenü der Garage öffnet „Wohnzimmer“ ohne Anmeldung, AR-Scan o
 
 ## Gespeicherte Godot-Welten
 
-Nach der ersten Godot-Meldung `ready` speichert iOS die betretene Karte lokal in Application Support/RallyWorlds-v1. Gleiche Zellmengen teilen sich einen Eintrag. Die ursprüngliche Reihenfolge bleibt für die Gebäude erhalten. Die Welten sind wie die Rekorde gerätebezogen und auch für Gäste verfügbar. Im Profilmenü der Garage startet „Godot-Welt 1“ direkt am Portal mit aktuellem Punktestand. Rückportal und „‹ Menü“ führen zur Garage.
+Nach der ersten Godot-Meldung `ready` speichert iOS die betretene Karte lokal in Application Support/RallyWorlds-v1. Gleiche Zellmengen teilen sich einen Eintrag. Die Reihenfolge des Scans bestimmt die Wohnhäuser. Für Läden sucht das Spiel vom Portal aus erreichbare Straßenränder. Die Welten sind wie die Rekorde gerätebezogen und auch für Gäste verfügbar. Im Profilmenü der Garage startet „Godot-Welt 1“ direkt am Portal mit aktuellem Punktestand. Rückportal und „‹ Menü“ führen zur Garage.
 
 ## Fahrzeuge, Aufträge und Fortschritt
 
 Im Stand führt „Aussteigen“ in den Fußmodus. Über „Ausrüstung“ wählt man ein eingesammeltes Werkzeug. Nahe einem Fahrzeug wird „Übernehmen“ angeboten. Bei einem Laden erscheint der Artikel mit Preis. Die fünf Läden bieten NOS, Motorrad, Sirene, Flügel und Raketen an. Beim Start über die Garage gilt das Inventar für die aktuelle Fahrt. Beim Portalstart bucht die App Käufe im Inventar der laufenden AR-Sitzung. Geld, Punkte und Auftragsfortschritt bleiben lokal gespeichert.
+
+In der Küstenstadt stehen die fünf Läden an beiden Seiten des Boulevards. Das Schild über dem Eingang zeigt den Preis. Zu Fuß an die grüne Bodenmarkierung gehen und den Artikel antippen. NOS kostet 50 Dollar, das Motorrad 250, Sirene und Flügel je 150 und die Rakete 300. Auf kleinen Scans teilen sich zwei Geschäfte bei Bedarf eine Straßenkante.
+
+Für einen Messerschlag ein fremdes Fahrzeug aus kurzer Distanz ansehen und „Messer“ antippen. Drei Treffer zerstören den Wagen. Ein Geldbündel bleibt am Boden liegen und bringt beim Darüberlaufen oder Darüberfahren einmalig 50 Dollar. Nach 34 Sekunden verfällt es. Das Fahrzeug kann nach 35 Sekunden wieder erscheinen, wenn der Platz frei ist. Eigene Fahrzeuge, Missionsobjekte und Läden werfen kein Geld ab.
 
 „JOBS“ öffnet die zehn Auftragsarten. Das iOS-Spiel übergibt die 30 Vorlagen aus RallyMissionCatalog mit Titel, Stufe, Prämie und Fahndungssternen. Die nächste Auswahl zeigt Varianten und gesperrte Stufen. Rampenaufgaben und Rennen mit vier Gegnern stehen im Wohnzimmer zur Verfügung. Beim Abschluss prüft iOS die Auftrags-ID und die Stufe und zahlt über RallyMissionRewards aus. Freie Fahrt kann nach 90–180 Sekunden eines von sechs zeitlich begrenzten Ereignissen auslösen.
 
@@ -40,7 +44,7 @@ Godot nutzt eigene Fahrphysik, Wegpunkte, Verkehrs- und Verfolgungslogik. Insbes
 
 Die Binärdateien in `godot/data/ar` werden mit `python3 tools/export_ar.py` aus den USDZ-Dateien unter `ios/Runner/RallyAssets` erzeugt. Dafür werden usd-core und numpy benötigt. Die erzeugten Dateien gehören ins Repository. Der iOS-Build verwendet sie offline. Die Positionsdaten und Normalen bleiben erhalten, die Dreiecksreihenfolge und UV-Achse werden an Godot angepasst. Zusammengefallene Texturkoordinaten der Fahrzeugenden werden innerhalb derselben Lackfläche neu projiziert. Räder, Motorrad und Polizeifahrzeuge folgen den prozeduralen Vorlagen aus Swift. Godot baut sie mit eigenen Meshes auf.
 
-Der Build führt zusätzlich `tests/gameplay.gd` aus. Dieser Test prüft Modelle, die zehn Auftragsabläufe mit simulierten Positionen, Abbruch, Zeitlimit, Ausrüstung, Hubschrauber, Fahrzeugwechsel und Trümmer. Die native WebKit-Kommunikation muss separat auf iOS geprüft werden.
+Der Build führt zusätzlich `tests/gameplay.gd` aus. Dieser Test prüft Modelle, die zehn Auftragsabläufe mit simulierten Positionen, Abbruch, Zeitlimit, Ausrüstung, Hubschrauber, Fahrzeugwechsel und Trümmer. `tests/salvage.gd` prüft die Trefferphase, Fahrzeugzerstörung, Abholung zu Fuß und im Wagen sowie Ladenstandorte und Käufe. iOS verbucht pro fortlaufender Abholnummer im WebView eine feste Summe. Beim Gerätetest Geld einsammeln, die Karte wechseln, einkaufen und nach der Rückkehr in AR den Kontostand überprüfen.
 
 ## Abnahme auf dem iPhone
 

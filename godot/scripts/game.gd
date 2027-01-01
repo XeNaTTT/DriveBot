@@ -50,7 +50,7 @@ func _ready() -> void:
 		return
 	scan.read_bridge()
 	has_scan=scan.active()
-	if has_scan and prefer_coast: scan=preload("res://scripts/scan_world.gd").new()
+	if has_scan and prefer_coast: scan.use_coast()
 	display_points=scan.points
 	var city := Coast.new()
 	add_child(city)
@@ -101,7 +101,7 @@ func _ready() -> void:
 		car.linear_velocity = car.transform.basis.z*scan.arrival_speed
 		snap_camera()
 		preload("res://scripts/story_arrival.gd").welcome(self)
-	if scan.active(): scan.send("ready")
+	if scan.native_wallet(): scan.send("ready")
 
 func relayout() -> void:
 	var size := get_viewport().get_visible_rect().size
@@ -272,6 +272,13 @@ func _process(dt:float) -> void:
 	elapsed = 0
 	speed.text = "%d km/h   NOS %d%%   %s %d" % [car.linear_velocity.length()*3.6,car.nos*100,"TURBO" if car.tier else "DRIFT",maxi(car.tier,car.level())]
 	if driver.walking: speed.text = "ZU FUSS · Ausdauer %d%%" % int(driver.endurance*100)
+	if scan.native_wallet():
+		var cash = JavaScriptBridge.get_interface("window").rallyCash
+		if cash is float or cash is int: scan.cash = int(cash)
+		var purchase = JavaScriptBridge.get_interface("window").rallyPurchase
+		if (purchase is float or purchase is int) and int(purchase)>=0:
+			driver.equip(int(purchase))
+			JavaScriptBridge.get_interface("window").rallyPurchase = -1
 	if scan.active():
 		var score = JavaScriptBridge.get_interface("window").rallyScore if OS.has_feature("web") else null
 		if score is float and int(score)>scan.points:
@@ -279,15 +286,10 @@ func _process(dt:float) -> void:
 			award_time=1.6
 		display_points=mini(scan.points,display_points+25)
 		award_time-=0.12
-		if OS.has_feature("web"):
-			var cash = JavaScriptBridge.get_interface("window").rallyCash
-			if cash is float: scan.cash = int(cash)
-			var purchase = JavaScriptBridge.get_interface("window").rallyPurchase
-			if purchase is float and int(purchase)>=0:
-				driver.equip(int(purchase))
-				JavaScriptBridge.get_interface("window").rallyPurchase = -1
 		var hint := "WOHNZIMMER" if scan.living_room else "AR  /  CYAN PORTAL"
 		speed.text+="\n%d PTS · $%d · %s" % [display_points,scan.cash,hint]
+	else:
+		speed.text+="\n$%d  ·  KÜSTENSTADT" % scan.cash
 	speed.modulate = [Color.WHITE,Color("65dfff"),Color("ffb64a"),Color("ef81ff")][maxi(car.tier,car.level())]
 	for k in buttons: buttons[k].modulate = Color("efbb89") if k in held.values() else Color.WHITE
 	if stats.visible: stats.text = session.diagnostics(average)
