@@ -33,7 +33,7 @@ workflows:
         - push
 
       branch_patterns:
-        - pattern: main
+        - pattern: build/testflight-bdabb745
           include: true
           source: true
 
