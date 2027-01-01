@@ -22,7 +22,7 @@ struct RallyMissionProgressSnapshot: Codable, Sendable {
 
 /// Persistent local store for mission completion, giver progression and once-only reward IDs.
 final class RallyMissionProgressStore {
-  static let storageKey = "room_rallye.missions.progress.v1"
+  static var storageKey:String { RRSlots.key("room_rallye.missions.progress.v1") }
 
   private let defaults: UserDefaults
   private let config: RallyMissionConfiguration

@@ -7,6 +7,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('a fresh game requires confirmation and can switch back', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('drivebot/worlds');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final actions = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'list') return <String>[];
+      if (call.method == 'slots') {
+        return [{'id': 'original', 'title': 'Spiel 1 · 800 Punkte', 'active': 'no'}];
+      }
+      actions.add(call.method);
+      if (call.method == 'switchGame') expect(call.arguments, 'original');
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: WorldMenu())));
+    Future<void> select(String item) async {
+      await tester.tap(find.byKey(const Key('world-menu-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item));
+      await tester.pumpAndSettle();
+    }
+
+    await select('Neues Spiel');
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(actions, isEmpty);
+    await select('Neues Spiel');
+    await tester.tap(find.text('Neu starten'));
+    await tester.pumpAndSettle();
+    expect(actions, ['newGame']);
+    await select('Spielstände');
+    await tester.tap(find.text('Spiel 1 · 800 Punkte'));
+    await tester.pumpAndSettle();
+    expect(actions, ['newGame', 'switchGame']);
+  });
+
   testWidgets('startup opens the garage with a local game menu', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const DriveAssistantApp());

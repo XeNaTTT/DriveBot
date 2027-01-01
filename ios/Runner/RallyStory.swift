@@ -14,6 +14,8 @@ struct RallyStoryProgress: Codable, Equatable {
   private(set) var paid = 0
   private(set) var arrived = false
   var open: Bool { gates == 5 }
+  var cityUnlocked:Bool { mission >= 1 }
+  func canRace(completed:Int) -> Bool { arrived && completed > 0 }
   var mission: Int { arrived ? 3 : key ? 2 : signals == 3 ? 1 : 0 }
   func mayPlaceLocal(after seconds: Double) -> Bool {
     mission != 1 || !boarded || seconds >= 24
@@ -331,6 +333,7 @@ struct RallyStoryLayout {
   private let gate=RallyGateVisual()
   private var anchor:AnchorEntity?
   private var focus=Entity(), actor=Entity(), bag=Entity()
+  private var targetSupported = true
   private var target:Point?
   private var visited:[Point]=[]
   private var course:RallyCourse?
@@ -398,6 +401,7 @@ struct RallyStoryLayout {
   }
 
   private func place(_ p:Point,car:Point,view:ARView,coordinator:RallySceneCoordinator) {
+    targetSupported = true
     target=p
     let a=AnchorEntity(world:p)
     anchor=a; a.addChild(focus)
@@ -480,6 +484,7 @@ struct RallyStoryLayout {
       var replace = target == nil
       if let q=target {
         let valid = atlas.connected(q) && district.map.covers(q,radius:0.045) && !district.wallCell(RallyCell(q))
+        targetSupported = valid
         replace = validation.shouldReplace(valid:valid)
         if replace && district.wallCell(RallyCell(q)) { clear(coordinator) }
       }
@@ -504,6 +509,7 @@ struct RallyStoryLayout {
               max(-1,min(1,relative.x*2)))
       }
     }
+    guard targetSupported else { return }
     guard let q=target else { guide=taxi ? atlas.waypoint : nil; return }
     let distance=simd_distance(q,car)
     guide=atlas.guide(to:q,from:car)
@@ -617,14 +623,14 @@ struct RallyStoryLayout {
         clear(coordinator)
         let a=AnchorEntity(world:p)
         a.orientation=simd_quatf(angle:atan2(player.x-p.x,player.z-p.z),axis:[0,1,0])
-        RallyStoryArt.phone(a)
+        if !RallyProp.mount("Booth", on:a, width:0.039) { RallyStoryArt.phone(a) }
         let sign=Entity()
         let mesh=MeshResource.generateText("STORY",extrusionDepth:0.01,font:.systemFont(ofSize:1,weight:.black))
         let text=ModelEntity(mesh:mesh,materials:[SimpleMaterial(color:RallyStoryArt.cream,isMetallic:false)])
         text.position = -text.visualBounds(relativeTo:text).center
         sign.addChild(text)
         sign.scale=SIMD3(repeating:0.005)
-        sign.position=[0,0.073,0.0145]
+        sign.position=[0,0.073,0.017]
         a.addChild(sign)
         coordinator.mount(a,in:view)
         anchor=a; point=p

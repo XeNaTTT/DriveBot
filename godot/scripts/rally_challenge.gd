@@ -1,4 +1,5 @@
 extends Node3D
+const Space = preload("res://scripts/vehicle_space.gd")
 const Models = preload("res://scripts/ar_models.gd")
 var variant := ""
 var car
@@ -14,15 +15,27 @@ var hint := ""
 var entry_speed := 0.0
 var direction := 0.0
 
-func setup(vehicle, template: String, room: bool) -> void:
+var scan
+
+func setup(vehicle, template: String, room: bool, world = null, route := []) -> void:
 	car = vehicle
+	scan = world
 	variant = template.get_slice(".",2) if "." in template else ""
 	if variant=="npc":
 		for i in 4:
+			var slots := []
+			for row in 5:
+				for side in [-1,1]:
+					var slot: Vector3 = car.position+car.basis.orthonormalized()*Vector3(side*4.3,0,-8*(row+1))
+					slot.y = 1.32
+					slots.append(slot)
+			for p in route: slots.append(p+Vector3.UP*1.32)
+			var pos := Space.choose(slots,Space.occupied(self)+[car.position],scan)
+			if not pos.is_finite(): break
 			var model := Models.parked(Models.PROFILES[i+2])
 			add_child(model)
-			model.position = car.position+Vector3((i%2*2-1)*4.2,0,-6*(1+floori(i/2.0)))
-			model.position.y = 1.32
+			Space.register(model,pos)
+			model.rotation.y = car.rotation.y
 			rivals.append(model)
 	if room and variant in ["jump","airtime","record","cleanLanding"]:
 		var ramp := StaticBody3D.new()
@@ -46,12 +59,12 @@ func lost_race(dt: float, route: Array[Vector3]) -> bool:
 		var rival := rivals[i]
 		var goal := route[rival_stage[i]%route.size()]+Vector3.UP*1.32
 		var delta := goal-rival.position
-		if delta.length()<2:
+		if delta.length()<4.5:
 			rival_stage[i]+=1
 			if rival_stage[i]>=5: return true
 		else:
 			rival.rotation.y = atan2(delta.x,delta.z)
-			rival.position = rival.position.move_toward(goal,(11+i*1.4)*dt)
+			Space.advance(rival,goal,(11+i*1.4)*dt,scan)
 	return false
 
 func stunt(dt: float, turbo: bool) -> bool:

@@ -178,44 +178,14 @@ func terrace(side:int,z:int):
 func payphone(side:int,z:float):
 	var base:=Vector3(11.8*side,0.08,z)
 	var frame:=Basis(Vector3.UP,-side*PI/2)
-	var enamel:=Color("225263")
-	var steel:=Color("7c8788")
-	var ink:=Color("172023")
-	var ivory:=Color("e0d4b8")
-	paint(steel).metallic=0.36
-	paint(steel).roughness=0.48
-	var pieces:=[
-		[Vector3(0,0.04,0),Vector3(0.94,0.08,0.78),ink],
-		[Vector3(0,0.48,-0.05),Vector3(0.5,0.88,0.42),steel],
-		[Vector3(0,0.44,0.17),Vector3(0.41,0.6,0.02),ink],
-		[Vector3(0,0.9,0),Vector3(1,0.08,0.81),steel],
-		[Vector3(0,1.49,-0.33),Vector3(1,1.12,0.1),ink],
-		[Vector3(0,2.07,0),Vector3(1,0.1,0.81),steel],
-		[Vector3(0,1.94,0.36),Vector3(0.88,0.16,0.07),enamel],
-		[Vector3(0,1.43,-0.16),Vector3(0.75,0.91,0.28),steel],
-		[Vector3(0,1.73,0),Vector3(0.73,0.22,0.05),enamel],
-		[Vector3(0.13,1.38,0),Vector3(0.33,0.41,0.05),ink],
-		[Vector3(0.13,1.09,0),Vector3(0.23,0.05,0.06),ink],
-		[Vector3(-0.2,1.45,0.12),Vector3(0.11,0.57,0.12),ink],
-		[Vector3(-0.2,1.06,0.12),Vector3(0.025,0.21,0.025),ink],
-		[Vector3(-0.13,0.96,0.12),Vector3(0.16,0.025,0.025),ink],
-		[Vector3(-0.06,1.02,0.12),Vector3(0.025,0.13,0.025),ink],
-		[Vector3(-0.06,1.08,0.06),Vector3(0.025,0.025,0.13),ink],
-		[Vector3(0.11,1.76,0.028),Vector3(0.35,0.017,0.01),ivory],
-		[Vector3(0.08,1.7,0.028),Vector3(0.29,0.017,0.01),ivory]
-	]
-	for edge in [-1,1]:
-		pieces.append([Vector3(edge*0.41,1.48,0),Vector3(0.022,1,0.64),ink])
-		pieces.append([Vector3(edge*0.46,1.48,0),Vector3(0.08,1.1,0.78),steel])
-		pieces.append([Vector3(-0.2,1.45+edge*0.27,0.09),Vector3(0.21,0.16,0.22),ink])
-	for row in 4:
-		for col in 3:
-			pieces.append([Vector3(0.04+col*0.09,1.51-row*0.09,0.04),Vector3(0.063,0.054,0.04),ivory])
-	for piece in pieces: oriented_box(base+frame*piece[0],piece[1],piece[2],frame)
+	var ivory:=Color("18212c")
+	var booth:=preload("res://data/props/Booth.glb").instantiate() as Node3D
+	booth.transform=Transform3D(frame,base)
+	add_child(booth)
 	collider(base+Vector3.UP*1.05,Vector3(1,2.1,0.8),frame)
 	var sign:=Label3D.new()
 	sign.text="TELEFON"
-	sign.position=base+frame*Vector3(0,1.94,0.401)
+	sign.position=base+frame*Vector3(0,2.04,0.465)
 	sign.basis=frame
 	sign.pixel_size=0.004
 	sign.modulate=ivory

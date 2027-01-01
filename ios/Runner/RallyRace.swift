@@ -680,7 +680,7 @@ final class RallyRace: NSObject {
           let crossingTime = max(0,clock-delta*(1-Double(fraction)))
           finish[0] = crossingTime; phase = .results; nextHUD = clock; buttons.isHidden = false
           if time < pressureUntil { gate.detach() } else { gate.celebrate(at:clock) }
-          let key = "rally.best."+track.key, best = UserDefaults.standard.double(forKey:key)
+          let key = RRSlots.key("rally.best."+track.key), best = UserDefaults.standard.double(forKey:key)
           UserDefaults.standard.set(best == 0 ? crossingTime : min(best,crossingTime),forKey:key)
         } else { showGate(track) }
       }
@@ -703,14 +703,14 @@ final class RallyRace: NSObject {
     }.count
     if phase == .results, finalRank == nil {
       finalRank = rank
-      UserDefaults.standard.set(rank,forKey:"rally.lastRank."+track.key)
+      UserDefaults.standard.set(rank,forKey:RRSlots.key("rally.lastRank."+track.key))
     }
     label.textColor = clock < flashUntil ? .systemGreen : .white
     let rankLabel = cars.isEmpty ? "Solo" : "Platz \(finalRank ?? rank)/\(cars.count + 1)"
     label.text = String(format:"%@   ·   Tor %d/%d\n%02d:%05.2f", rankLabel, progress[0],track.gates.count, Int(finish[0] ?? clock)/60,(finish[0] ?? clock).truncatingRemainder(dividingBy:60))
     if phase == .results {
       if finalRank == 1 && !suppressStandaloneVictoryPrize { label.text! += "   +$\(RallyInventory.victoryPrize)" }
-      label.text! += String(format:"\nBestzeit %.2f s",UserDefaults.standard.double(forKey:"rally.best."+track.key))
+      label.text! += String(format:"\nBestzeit %.2f s",UserDefaults.standard.double(forKey:RRSlots.key("rally.best."+track.key)))
       for i in cars.indices { label.text! += "\nNPC \(i + 1)  "+(finish[i + 1].map { String(format:"%.2f s",$0) } ?? "unterwegs") }
       if replayRequested { label.text! += "\nStartaufstellung belegt" }
     }
