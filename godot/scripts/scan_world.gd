@@ -64,6 +64,7 @@ func load_map(data:Dictionary) -> void:
 	if data.get("surfaces") is Array:
 		apartment = Apartment.new()
 		apartment.read(data.surfaces)
+		if data.get("floorPhoto") is String: apartment.floor_photo = data.floorPhoto
 	arrival_speed = State.arrival_speed(data.get("story",{}))
 	arrival = data.story if arrival_speed>0 else {}
 	if data.get("vehicle","") in Models.PROFILES or data.get("vehicle","")=="motorcycle": profile = data.vehicle

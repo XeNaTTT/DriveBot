@@ -41,7 +41,15 @@ func run() -> void:
 	game.driver.switch_mode()
 	game.driver.walker.position = parked.position+Vector3.RIGHT*3
 	game.driver.walk(0.016,0,false,false,false)
+	var old_pose: Vector3 = game.car.position
+	parked.rotation.y = 0.73
+	var destination: Vector3 = parked.position
 	game.driver.use()
+	for i in 12: await physics_frame
+	check(game.car.position.distance_to(destination)<0.7 and absf(game.car.rotation.y-0.73)<0.02,"In-place takeover")
+	check(parked.position.distance_to(old_pose)<0.8,"Old car remains behind")
+	game.reset_player()
+	check(game.car.position.distance_to(destination)<0.7 and absf(game.car.rotation.y-0.73)<0.02,"Reset at takeover site")
 	check(game.car.profile=="sedan" and parked.get_meta("profile")=="offroad","Vehicle takeover")
 	jobs.pursue(3)
 	jobs.tick(0.1,false)

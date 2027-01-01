@@ -371,6 +371,7 @@ struct RallyWorldStore {
     let cells: [[Int]]
     let points: Int
     var surfaces: [RallySurface]? = nil
+    var floorPhoto: String? = nil
   }
 
   private func decode(_ data: Data) throws -> MapData {
@@ -392,8 +393,12 @@ struct RallyWorldStore {
     let saved = existing.first { $0.lastPathComponent.hasSuffix("-"+key+".json") }
     if saved != nil && map.surfaces == nil { return }
     let name = String(format: "%08d-", existing.count+1) + key + ".json"
-    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces))
-      .write(to: saved ?? directory.appendingPathComponent(name), options: .atomic)
+    var file = saved ?? directory.appendingPathComponent(name)
+    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces, floorPhoto: map.floorPhoto))
+      .write(to: file, options: [.atomic,.completeFileProtection])
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = true
+    try file.setResourceValues(flags)
   }
 
   func replay(id: String, points: Int) throws -> String {
@@ -401,7 +406,7 @@ struct RallyWorldStore {
       throw CocoaError(.fileNoSuchFile)
     }
     let map = try decode(Data(contentsOf: file))
-    let data = try JSONEncoder().encode(MapData(cells: map.cells, points: points, surfaces: map.surfaces))
+    let data = try JSONEncoder().encode(MapData(cells: map.cells, points: points, surfaces: map.surfaces, floorPhoto: map.floorPhoto))
     return String(decoding: data, as: UTF8.self)
   }
 }

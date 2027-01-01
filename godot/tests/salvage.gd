@@ -10,11 +10,13 @@ func check(ok: bool, label: String) -> void:
 func _init() -> void:
 	run.call_deferred()
 
-func game_for(data: Dictionary):
+func game_for(data: Dictionary, resume := false):
 	var scene = load("res://DigitalWorldPrototype.tscn").instantiate()
 	scene.scan.load_map(data)
 	scene.session.marker = "user://test-salvage"
 	scene.session.save_path = "user://test-salvage.json"
+	if not resume and FileAccess.file_exists(scene.session.save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(scene.session.save_path))
 	root.add_child(scene)
 	for i in 55: await physics_frame
 	scene.driver.switch_mode()
@@ -82,6 +84,26 @@ func run() -> void:
 	check(game.scan.cash==initial+50,"Collect from car")
 	traffic._salvage(36.0)
 	check(traffic.vehicles.size()==3 and traffic.replacements.size()==1,"Respawn only at clear locations")
+	game.queue_free()
+	await process_frame
+	game = await game_for({})
+	driver = game.driver
+	var bay = driver.traffic.vehicles[0]
+	var start: Vector3 = game.car.position
+	var goal: Vector3 = bay.position
+	driver.walker.position = goal+Vector3.RIGHT*3
+	for i in 3: await physics_frame
+	driver.use()
+	for i in 30: await physics_frame
+	check(game.car.position.distance_to(goal)<0.8 and bay.position.distance_to(start)<0.8,"Coast takeover in place")
+	check(bay.get_meta("profile")=="sunset_van","Original van remains parked")
+	var active_profile: String = game.car.profile
+	game.queue_free()
+	await process_frame
+	game = await game_for({},true)
+	check(game.car.position.distance_to(goal)<0.8 and game.car.profile==active_profile,"Resume in claimed vehicle")
+	for parked in game.driver.traffic.vehicles:
+		check(parked.position.distance_to(goal)>7,"No overlapping spawn on reload")
 	game.queue_free()
 	await process_frame
 	for data in [{"cells":[[0,0]]},{"cells":[[0,0],[0,1],[0,2],[9,9]],"surfaces":[]},{"preset":"living-room"}]:

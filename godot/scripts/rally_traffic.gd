@@ -11,8 +11,13 @@ func setup(scene) -> void:
 	game = scene
 	if not game.scan.active():
 		# Parallel parking leaves the centre lanes and the ramp free.
+		var index := 1
 		for bay in [Vector3(-8.5,1.32,-26),Vector3(8.5,1.32,-9),Vector3(-8.5,1.32,23),Vector3(8.5,1.32,40)]:
-			_spawn(bay,Models.PROFILES[vehicles.size()+2])
+			index += 1
+			var offset: Vector3 = game.car.position-bay
+			# A resumed player may already occupy this space.
+			if Vector2(offset.x,offset.z).length()<7: continue
+			_spawn(bay,Models.PROFILES[index])
 		return
 	if game.scan.living_room:
 		for x in [-47,-37,34]:
@@ -63,11 +68,11 @@ func _spawn(pos: Vector3, profile: String) -> StaticBody3D:
 	vehicles.append(spot)
 	return spot
 
-func park(spot: StaticBody3D, profile: String) -> void:
+func park(spot: StaticBody3D, profile: String, wear := 0.0) -> void:
 	if spot.has_meta("next"): spot.remove_meta("next")
-	spot.set_meta("impacts",0)
+	spot.set_meta("impacts",2 if wear>=0.7 else (1 if wear>=0.2 else 0))
 	spot.set_meta("profile",profile)
-	var model := Models.parked(profile)
+	var model := Models.parked(profile,wear)
 	spot.add_child(model)
 	spot.set_meta("visual",model)
 

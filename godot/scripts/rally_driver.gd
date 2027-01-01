@@ -248,14 +248,23 @@ func use() -> void:
 		return
 	if closest.is_queued_for_deletion(): return
 	if closest.has_meta("profile"):
-		var old: String = "sport" if car.profile.is_empty() else car.profile
-		var transform_before: Transform3D = car.transform
-		car.transform = closest.transform
-		car.change_vehicle(closest.get_meta("profile"))
-		closest.transform = transform_before
-		closest.position.y = 1.32
-		closest.get_meta("visual").queue_free()
-		traffic.park(closest,old)
+		var old: String = "sunset_van" if car.profile.is_empty() else car.profile
+		var target := closest.global_transform
+		var profile: String = closest.get_meta("profile")
+		var impacts: int = closest.get_meta("impacts",0)
+		var wear: float = car.damage
+		# Remove the traffic visual before relocating its collider. Never render
+		# the selected vehicle at the old parking spot, even for one frame.
+		closest.get_meta("visual").free()
+		closest.global_transform = Transform3D(Basis(Vector3.UP,car.global_rotation.y),car.global_position)
+		closest.global_position.y = 1.32
+		closest.reset_physics_interpolation()
+		traffic.park(closest,old,wear)
+		car.take_over(target,profile,impacts)
+		game.scan.previous = car.position
+		game.scan.armed = false
+		game.flip_time = 0
+		game.jobs.previous_speed = 0
 		enter()
 		game.jobs.pursue(1)
 		return

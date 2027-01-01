@@ -2167,7 +2167,7 @@ extension RunnerTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = RallyWorldStore(directory: directory)
     try store.save(#"{"cells":[[0,0]],"points":10000}"#)
-    try store.save(#"{"cells":[[0,0]],"points":10000,"surfaces":[{"kind":"table","x":1,"z":2,"width":0.8,"depth":1.1,"height":0.75,"yaw":0.6}]}"#)
+    try store.save(#"{"cells":[[0,0]],"points":10000,"floorPhoto":"floor","surfaces":[{"photo":"surface","kind":"table","x":1,"z":2,"width":0.8,"depth":1.1,"height":0.75,"yaw":0.6}]}"#)
     let files = try store.files()
     XCTAssertEqual(files.count,1)
     let replay = try store.replay(id:files[0].lastPathComponent,points:13000)
@@ -2175,6 +2175,8 @@ extension RunnerTests {
     XCTAssertEqual(map.points,13000)
     XCTAssertEqual(map.surfaces?.first?.kind,"table")
     XCTAssertEqual(map.surfaces?.first?.yaw,0.6)
+    XCTAssertEqual(map.surfaces?.first?.photo,"surface")
+    XCTAssertEqual(map.floorPhoto,"floor")
   }
 
   func testSavedWorldsSurviveRestartAndIgnoreScoreAndCellOrder() throws {

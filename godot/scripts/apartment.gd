@@ -9,6 +9,9 @@ var blocked := {}
 var center: Vector3
 var axes: Basis
 var story := false
+var floor_photo := ""
+var photo := ""
+var surface_kind := ""
 
 func read(data: Array) -> void:
 	for s in data.slice(0,128):
@@ -20,7 +23,8 @@ func read(data: Array) -> void:
 
 func floor_tile(city, p: Vector3, cell: Vector2i) -> void:
 	var grain := posmod(cell.x*19+floori((cell.y+posmod(cell.x,4))/6.0),4)
-	city.box(p-Vector3.UP*0.1,Vector3(11.93,0.2,11.98),WOOD[grain])
+	var material: Material = city.finishes.finish("oak",WOOD[grain] if floor_photo.is_empty() else Color.WHITE,48.0,floor_photo)
+	city.material_box(p-Vector3.UP*0.1,Vector3(11.93,0.2,11.98),material)
 
 func part(city, local: Vector3, size: Vector3, tint: Color, solid := false) -> void:
 	var pos := center+axes*local
@@ -38,11 +42,22 @@ func part(city, local: Vector3, size: Vector3, tint: Color, solid := false) -> v
 				if x==0 and z>=-1 and z<=(5 if story else 0): return
 				covered.append(Vector2i(x,z))
 		for cell in covered: blocked[cell] = true
-	city.oriented_box(pos,size,tint,axes,solid)
+	var legs_only := size.x==6 and size.z==6
+	var main := not legs_only and (surface_kind=="seat" or solid or surface_kind=="cabinet" and size.z==1.5)
+	if surface_kind in ["window","wall"] and (not main or photo.is_empty()):
+		city.oriented_box(pos,size,tint,axes,solid)
+		return
+	var finish := "linen" if surface_kind=="seat" and main else "oak"
+	var capture := photo if main else ""
+	var mat: Material = city.finishes.finish(finish,tint if capture.is_empty() else Color.WHITE,
+		28.0 if finish=="linen" and capture.is_empty() else 48.0,capture)
+	city.material_box(pos,size,mat,axes,solid)
 
 func build(city, arrival: bool) -> void:
 	story = arrival
 	for s in surfaces:
+		surface_kind = s.kind
+		photo = s.get("photo","") if s.get("photo") is String else ""
 		center = Vector3(s.x,0,s.z)*SCALE
 		axes = Basis(Vector3.UP,s.yaw)
 		var w := float(s.width)*SCALE

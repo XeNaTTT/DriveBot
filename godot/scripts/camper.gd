@@ -3,7 +3,6 @@ const State = preload("res://scripts/state.gd")
 const Models = preload("res://scripts/ar_models.gd")
 var profile := ""
 var body_visual: Node3D
-const VAN = preload("res://data/sunset_van.glb")
 var wheels: Array[VehicleWheel3D] = []
 var rules := State.read("res://data/drift.json")
 var charge := 0
@@ -20,19 +19,6 @@ var nos := 1.0
 var boosting := false
 var damage := 0.0
 var tune := 1
-func trim(size: Vector3, pos: Vector3, color: Color) -> void:
-	var m := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	m.mesh = box
-	m.position = pos
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = color
-	paint.metallic = 0.26
-	paint.roughness = 0.29
-	m.material_override = paint
-	body_visual.add_child(m)
-
 var stopped_time := 0.0
 var reversing := false
 var pedal_down := false
@@ -47,6 +33,7 @@ func cancel_pedal():
 	engine_force=0
 
 
+var spawn_basis := Basis.IDENTITY
 var spawn := Vector3(0,1.4,-32)
 
 func _ready() -> void:
@@ -63,29 +50,9 @@ func _ready() -> void:
 	add_child(shape)
 	var legacy: Array = []
 	if profile.is_empty():
-		body_visual = Node3D.new()
+		body_visual = Models.van()
 		add_child(body_visual)
-		var model := VAN.instantiate() as Node3D
-		body_visual.add_child(model)
-		model.scale = Vector3(54,54,60)
-		for paint_id in ["body_paint","camper_shell","front_cab","lower_accent","surfboard"]:
-			var part := model.find_child(paint_id,true,false) as MeshInstance3D
-			if part and part.get_active_material(0) is StandardMaterial3D:
-				var lacquer := part.get_active_material(0).duplicate() as StandardMaterial3D
-				lacquer.clearcoat_enabled = true
-				lacquer.clearcoat = 0.84
-				lacquer.clearcoat_roughness = 0.17
-				lacquer.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
-				part.material_override = lacquer
-		var board := model.find_child("surfboard",true,false) as MeshInstance3D
-		if board:
-			board.rotation.x = PI/2
-			board.position = Vector3(0,0.034,0)-board.basis*board.get_aabb().get_center()
-		trim(Vector3(1.95,0.76,0.13),Vector3(0,0.83,-2.045),Color("153455"))
-		trim(Vector3(0.06,0.8,0.15),Vector3(0,0.83,-2.05),Color("ffd19a"))
-		trim(Vector3(2.31,0.14,0.09),Vector3(0,0.19,-2.055),Color("10aaac"))
-		trim(Vector3(0.66,0.2,0.06),Vector3(0,-0.23,-3.04),Color("ffba41"))
-		legacy = model.find_children("wheel_*","MeshInstance3D",true,false)
+		legacy = body_visual.find_children("wheel_*","MeshInstance3D",true,false)
 	for i in 4:
 		var part = legacy[i] if not legacy.is_empty() else null
 		var front: bool = "front" in part.name if part else i<2
@@ -111,14 +78,25 @@ func _ready() -> void:
 	if not profile.is_empty(): change_vehicle(profile)
 	position = spawn
 
-func change_vehicle(id: String) -> void:
-	if not id in Models.PROFILES and id!="motorcycle": return
+func trim(size: Vector3, pos: Vector3, color: Color) -> void:
+	Models.trim(body_visual,size,pos,color)
+
+func take_over(target: Transform3D, id: String, impacts: int) -> void:
+	# Player physics uses a lower origin than the parked visual's axle rig.
+	spawn = target.origin - Vector3.UP*0.42
+	spawn_basis = Basis(Vector3.UP,target.basis.get_euler().y)
+	change_vehicle(id, minf(0.8, impacts*0.4))
+	reset_car()
+	PhysicsServer3D.body_set_state(get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,global_transform)
+
+func change_vehicle(id: String, wear := 0.0) -> void:
+	if not id in Models.PROFILES and id not in ["motorcycle","sunset_van"]: return
 	clear_drift()
 	profile = id
-	damage = 0
+	damage = wear
 	refresh_body()
 	for wheel in wheels:
-		for old in wheel.get_children(): old.queue_free()
+		for old in wheel.get_children(): old.free()
 		if id!="motorcycle" or wheel.position.x>0:
 			var visual := Models.wheel(id=="offroad")
 			if id=="motorcycle": visual.position.x = -1.38
@@ -127,14 +105,15 @@ func change_vehicle(id: String) -> void:
 		wheel.position.z = signf(wheel.position.z)*1.98
 
 func refresh_body() -> void:
-	if body_visual: body_visual.queue_free()
+	if body_visual: body_visual.free()
 	body_visual = Models.body(profile,damage*100)
 	body_visual.position.y = 0.42
 	add_child(body_visual)
 
 func reset_car() -> void:
 	cancel_pedal()
-	global_transform = Transform3D(Basis.IDENTITY,spawn)
+	global_transform = Transform3D(spawn_basis,spawn)
+	reset_physics_interpolation()
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	steering = 0
@@ -256,16 +235,17 @@ func export_vehicle_state() -> Dictionary:
 	var p := position
 	var v := linear_velocity
 	var w := angular_velocity
-	return {"id":"sunset_van","version":1,"position":[p.x,p.y,p.z],"rotation":[q.x,q.y,q.z,q.w],
+	return {"id":profile if profile in Models.PROFILES else "sunset_van","version":1,"position":[p.x,p.y,p.z],"rotation":[q.x,q.y,q.z,q.w],
 		"linearVelocity":[v.x,v.y,v.z],"angularVelocity":[w.x,w.y,w.z],"damage":damage,
 		"nos":nos,"tuning":{"engine":tune},"driftCharge":charge,"miniTurbo":{"tier":tier,"ticks":remaining}}
 
 func import_vehicle_state(d: Dictionary) -> bool:
-	if not State.vehicle(d) or d.id not in ["sunset_van","family"]: return false
+	if not State.vehicle(d) or (d.id not in ["sunset_van","family"] and d.id not in Models.PROFILES): return false
 	var p := State.point(d.position)
 	var v := State.point(d.linearVelocity)
 	var w := State.point(d.angularVelocity)
 	if absf(p.x)>43 or absf(p.z)>57 or p.y<0 or p.y>20 or v.length()>70 or w.length()>25: return false
+	if d.id in Models.PROFILES: change_vehicle(d.id,d.damage)
 	var q: Array = d.rotation
 	transform = Transform3D(Basis(Quaternion(q[0],q[1],q[2],q[3]).normalized()),p)
 	linear_velocity = v

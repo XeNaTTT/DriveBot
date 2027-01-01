@@ -9,6 +9,7 @@ var foliage: ArrayMesh
 var pavements := []
 var materials := {}
 var batches := {}
+var finishes := preload("res://scripts/room_materials.gd").new()
 
 func _init() -> void:
 	add_child(style)
@@ -31,7 +32,9 @@ func box(pos: Vector3, size: Vector3, color: Color, solid := false, angle := 0.0
 	return oriented_box(pos,size,color,Basis(Vector3.RIGHT,angle),solid,glow)
 
 func oriented_box(pos: Vector3, size: Vector3, color: Color, basis3: Basis, solid := false, glow := false) -> Node3D:
-	var mat := paint(color,glow)
+	return material_box(pos,size,paint(color,glow),basis3,solid)
+
+func material_box(pos: Vector3, size: Vector3, mat: Material, basis3 := Basis.IDENTITY, solid := false) -> Node3D:
 	if not batches.has(mat): batches[mat] = []
 	batches[mat].append(Transform3D(basis3.scaled_local(size),pos))
 	if solid: return collider(pos,size,basis3)
@@ -53,7 +56,7 @@ func finish_batches() -> void:
 		var inst := MultiMeshInstance3D.new()
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = BoxMesh.new()
+		mm.mesh = QuadMesh.new() if mat.get_meta("spine",false) else BoxMesh.new()
 		mm.instance_count = batches[mat].size()
 		for i in mm.instance_count: mm.set_instance_transform(i,batches[mat][i])
 		inst.multimesh = mm
