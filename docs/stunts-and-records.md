@@ -63,6 +63,6 @@ Die Generation entwertet ausstehende Resultate bei Spielmodus-, Session- und Tra
 - ios/DriveBotJolt/Sources mit DriveBotJolt.h, DriveBotJolt.mm, RallyChassis.h und RallyStunts.h
 - ios/Runner mit ArRacingView, SerializedJoltWorld, RallyRecords, RallyRecordsView, RallyStuntHUD, RallySteeringPanel, RallyDirectionHUD, RallyDiagnostics und RallyDiagnosticUI sowie RallyAssets mit bank.wav, best.wav, chain.wav und trick.wav
 - ios/Runner.xcodeproj/project.pbxproj, ios/RunnerTests/RunnerTests.swift und ios/scripts/run_portable_physics.sh
-- lib/features/ar_racing/application/rally_diagnostics.dart und lib/features/auth/presentation/auth_gate.dart
-- test/features/auth/auth_presentation_test.dart und test/rally_stunts.cpp
+- lib/features/ar_racing/application/rally_diagnostics.dart und lib/features/ar_racing/presentation/world_menu.dart
+- test/features/ar_racing/world_menu_test.dart und test/rally_stunts.cpp
 - docs/gameplay-physics-v3.md und docs/stunts-and-records.md
