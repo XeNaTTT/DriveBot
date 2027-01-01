@@ -47,7 +47,7 @@ Rückfallstand ist 6dec41d. Die historische iPhone-Messung bei 7f119ea ergab 638
 
 | Ausführung und Besitz | Arbeit im Ausgangsstand |
 |---|---|
-| Flutter UI-Isolate | Auth, Garage, Auswahl, Plattformansicht und Navigation. Der Rennkanal meldet WASTED. Ein Diagnosetimer sendet alle zwei Sekunden einen Puls. Weitere Abonnements in Standort, Auth und allgemeinem HUD gehören zur App-Oberfläche. |
+| Flutter UI-Isolate | Garage, Auswahl, Plattformansicht und Navigation. Der Rennkanal meldet WASTED. Ein Diagnosetimer sendet alle zwei Sekunden einen Puls. Weitere Abonnements in Standort und allgemeinem HUD gehören zur App-Oberfläche. |
 | ARKit auf Main | Kamera, Tracking, Plane-/Mesh-Delegates. Die Spielansicht besitzt eine Session und pausiert sie beim Abbau. Es gibt zusätzlich eine AR-Vorschau und die separate Garage mit einer RealityKit-Update-Subscription. |
 | CADisplayLink auf Main | Schwaches Ziel. Die Spielansicht koordiniert Bewegung, NPCs, Interaktion, Sichtbarkeit und HUD. CoreMotion liefert Neigungswerte unabhängig. Die Tracking-Gnadenfrist, WASTED-Anzeige, Warnungsaggregation und visuelle Effekte verwenden einmalige verzögerte Aktionen. |
 | Jolt-Queue und native Worker | SerializedJoltWorld serialisiert Eingaben und Ausgaben. DBJoltWorld besitzt Allocator, Jobs, Bodies, Constraints und Step-Listener. Vier Gegner und der Spieler teilen eine dreidimensionale Welt. SI-Einheiten, Y nach oben, Fahrzeuglängsachse Z. |
