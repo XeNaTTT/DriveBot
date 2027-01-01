@@ -59,6 +59,7 @@ func _ready() -> void:
 		push_error(session.error)
 		return
 	car = Camper.new()
+	car.spawn_world = scan
 	if scan.active(): car.profile = scan.profile
 	add_child(car)
 	if car.wheels.size()!=4:
@@ -67,6 +68,7 @@ func _ready() -> void:
 	if scan.active():
 		car.spawn=scan.spawn()
 		car.reset_car()
+		car.rotation.y=scan.entry_yaw
 	elif not car.import_vehicle_state(State.read(session.save_path)): car.reset_car()
 	arm.spring_length = 9
 	var sphere := SphereShape3D.new()

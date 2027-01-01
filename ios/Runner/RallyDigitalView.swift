@@ -68,7 +68,7 @@ import WebKit
   }
   private weak var browser:WKWebView?
   private var finish:(()->Void)?
-  private static let campaignKey = "room_rallye.digital.campaign.v1"
+  private static var campaignKey:String { RRSlots.key("room_rallye.digital.campaign.v1") }
   private static let campaignRewards = [500, 800, 1200, 1500, 2000, 5000]
   private var crossing=RallyStoryCrossing()
   private var timeout:DispatchWorkItem?
@@ -159,6 +159,7 @@ import WebKit
         "yaw":storyYaw,"wings":inventory.wings,"siren":inventory.sirenActive,
         "nos":min(1,max(0,inventory.remaining/10))] as [String:Any]
     }
+    result["entryYaw"] = storyYaw
     result["cash"] = inventory.cash
     result["gear"] = shops.indices.filter { inventory.collected.contains(shops[$0]) }
     result["levels"] = levels(progress)
@@ -327,11 +328,15 @@ struct RallyWorldStore {
   static func local() throws -> Self {
     let base = try FileManager.default.url(for: .applicationSupportDirectory,
       in: .userDomainMask, appropriateFor: nil, create: true)
-    return Self(directory: base.appendingPathComponent("RallyWorlds-v1"))
+    return Self(directory: base.appendingPathComponent(RRSlots.key("RallyWorlds-v1")))
   }
 
   func files() throws -> [URL] {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var folder = directory
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = true
+    try folder.setResourceValues(flags)
     return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
       .filter { $0.pathExtension == "json" }
       .sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -341,6 +346,7 @@ struct RallyWorldStore {
     let cells: [[Int]]
     let points: Int
     var surfaces: [RallySurface]? = nil
+    var worldID: UUID? = nil
   }
 
   private func decode(_ data: Data) throws -> MapData {
@@ -357,12 +363,12 @@ struct RallyWorldStore {
     // Keep the original order on disk because it determines landmark placement.
     let cells = Array(map.cells.prefix(8192))
     let canonical = try JSONEncoder().encode(cells.sorted { $0.lexicographicallyPrecedes($1) })
-    let key = SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
+    let key = map.worldID?.uuidString ?? SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
     let existing = try files()
     let saved = existing.first { $0.lastPathComponent.hasSuffix("-"+key+".json") }
     if saved != nil && map.surfaces == nil { return }
     let name = String(format: "%08d-", existing.count+1) + key + ".json"
-    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces))
+    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces, worldID: map.worldID))
       .write(to: saved ?? directory.appendingPathComponent(name), options: .atomic)
   }
 
@@ -392,6 +398,17 @@ struct RallyWorldStore {
       MainActor.assumeIsolated {
         do {
           switch call.method {
+          case "slots":
+            RallyRecords.shared.flush()
+            reply(RRSlots.ids.enumerated().map { index, id in
+              ["id":id, "title":"Spiel \(index+1) · \(RRSlots.score(id)) Punkte",
+               "active":id == RRSlots.current ? "yes" : "no"]
+            })
+          case "newGame":
+            reply(!game.active && RRSlots.activate(nil))
+          case "switchGame":
+            guard !game.active, let id = call.arguments as? String else { reply(false); return }
+            reply(RRSlots.activate(id))
           case "list": reply(try RallyWorldStore.local().files().map(\.lastPathComponent))
           case "open":
             let options = call.arguments as? [String:String]

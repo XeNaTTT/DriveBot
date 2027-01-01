@@ -110,7 +110,7 @@ final class RallyStuckMonitor {
   }
 }
 
-struct RallyCell: Hashable {
+struct RallyCell: Hashable, Codable, Sendable {
   let x, z: Int
   static let width: Float = 0.08
   init(_ x: Int, _ z: Int) { self.x = x; self.z = z }
@@ -428,7 +428,7 @@ struct RallyFloorMap {
   }
 }
 
-struct RallyNeighborhood {
+struct RallyNeighborhood: Codable, Sendable {
   let cell: RallyCell
   let center: SIMD3<Float>
   let kind: Int

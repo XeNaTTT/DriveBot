@@ -16,7 +16,7 @@ and increase its visible damage value.
   the room's vanishing point as it accelerates. The race now uses ARKit world
   tracking on supported iOS hardware and a live rear-camera view on other
   devices, with a high-contrast fallback when no camera is available.
-- Authentication remains optional and wraps the game through `AuthGate`.
+- The app opens directly in the garage. Worlds and records are available in the local game menu without an account.
 
 The race uses real accelerometer tilt input on iOS and Android and integrates it
 into the caravan's lateral track position. Large hold-to-drive brake and gas
