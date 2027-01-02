@@ -3259,6 +3259,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       let hadPlane = floors.forget(anchor.identifier)
       localMeshes.remove(anchor.identifier)
       dirtyMeshes.remove(anchor.identifier)
+      portal.atlas.meshFloors[anchor.identifier] = nil
       meshRevisions.removeValue(forKey: anchor.identifier)
       if hadPlane || published { physics.removeStaticMesh(anchor.identifier) }
     }
@@ -3334,6 +3335,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard isFiniteTransform(transform), abs(simd_determinant(transform)-1)<0.01 else { return }
     meshRevisions[id] = revision
     let previous = meshSignatures[id]
+    let collectFloor = GrandPrixFeature.enabled && CACurrentMediaTime() >= pressureUntil
     let item = DispatchWorkItem { [weak self] in
       var hash = Hasher()
       hash.combine(snapshot.vertices)
@@ -3342,15 +3344,24 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       hash.combine(snapshot.indexWidth)
       for column in 0..<4 { hash.combine(transform[column]) }
       let signature = hash.finalize()
+      var samples = [RallyCell:Float]()
+      let sample: ((SIMD3<Float>) -> Void)? = collectFloor ? { p in
+        if samples.count<256 { samples[RallyCell(p)] = p.y }
+      } : nil
       let decoded = signature == previous ? nil : RallyPerformance.measure("Decode room mesh") {
-        snapshot.decode(transform:transform,includeFloor:true)
+        snapshot.decode(transform:transform,includeFloor:true,sampleFloor:sample)
       }
+      let floorPatch = samples
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
         guard self.meshRevisions[id] == revision else { self.meshWork[id] = nil; return }
         guard !self.dirtyMeshes.contains(id), let (vertices,indices) = decoded else {
           self.meshWork.removeValue(forKey:id)
           return
+        }
+        if collectFloor {
+          let atlas = self.portal.atlas
+          if atlas.meshFloors.count<48 || atlas.meshFloors[id] != nil { atlas.meshFloors[id] = floorPatch }
         }
         self.meshSignatures[id] = signature
         self.meshUpdates += 1

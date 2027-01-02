@@ -11,6 +11,16 @@ import simd
   typealias Cell = RallyCell
   private var previous = [Cell:Cell]()
   private var floor = [Cell:Float]()
+  var meshFloors = [UUID:[RallyCell:Float]]()
+  func planningFloor() -> [Cell:Float] {
+    var map = floor
+    for patch in meshFloors.values {
+      for (cell,y) in patch where map.count<16384 && floor[cell] == nil {
+        map[cell] = min(map[cell] ?? y,y)
+      }
+    }
+    return map
+  }
   private var doors = Set<Cell>()
   private var walked = Set<Cell>()
   private var pickup: Cell?

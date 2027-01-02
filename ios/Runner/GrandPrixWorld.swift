@@ -7,6 +7,8 @@ import UIKit
   private let directory: URL
   private var worker: Task<Void,Never>?
   private var next = 0.0
+  private var capturedCells = 0
+  private var generation = UUID()
   private var destination: SIMD3<Float>?
   private var visited = [SIMD3<Float>]()
   private var marker: AnchorEntity?
@@ -15,7 +17,7 @@ import UIKit
   private(set) var guide: SIMD3<Float>?
   var state: GrandPrixCampaign { store.campaign }
   var phone: Bool { state.mission == .phone }
-  var ready: Bool { state.phase == .portalReady && descriptor != nil }
+  var ready: Bool { state.phase == .portalReady && descriptor != nil && worker == nil }
   private let label = UILabel()
   private var status = ""
   private let vehicle: String
@@ -36,25 +38,37 @@ import UIKit
   }
 
   private func prepare(_ atlas: RallyRoomAtlas, now: Double) {
-    guard worker == nil, descriptor == nil, now>=next else { return }
+    guard worker == nil, now>=next else { return }
+    if descriptor != nil && state.phase != .arMission { return }
     next = now+3
     let round = state.round, id = state.tracks[round]
-    let floor = atlas.survey.heights
+    let floor = atlas.planningFloor()
+    let replacing = descriptor != nil
+    if replacing && floor.count < capturedCells + max(40,capturedCells/5) { return }
     let room = atlas.worldID, scenery = atlas.landmarks()
     guard floor.count>=4 || state.build == .saved else { return }
     let file = directory.appendingPathComponent(id.uuidString+".json")
-    status = "STRECKENBAU · Bodenkarte"
+    status = "STRECKENBAU 0 %"
+    generation = UUID()
+    let token = generation
+    let report: @Sendable (Int) -> Void = { [weak self] value in
+      Task { @MainActor in
+        guard let self, self.generation == token, self.worker != nil else { return }
+        self.status = "STRECKENBAU \(value) %"
+      }
+    }
     worker = Task { [weak self] in
       let plan = Task.detached(priority:.utility) { () throws -> TrackDescriptor in
-        if let bytes = try? Data(contentsOf:file), bytes.count<131072,
+        if !replacing, let bytes = try? Data(contentsOf:file), bytes.count<131072,
            let saved = try? JSONDecoder().decode(TrackDescriptor.self,from:bytes),
            saved.track == id, saved.round == round, TrackValidator.valid(saved) { return saved }
         let samples = floor.map { FloorSample(x:$0.key.x,z:$0.key.z,height:Double($0.value)) }
-        var track = try TrackGenerationPipeline.generate(samples,round:round,track:id,cancelled:{ Task.isCancelled })
+        var track = try TrackGenerationPipeline.generate(samples,round:round,track:id,cancelled:{ Task.isCancelled },progress:report)
         track.room = room
         track.scenery = scenery
         try Task.checkCancellation()
         let bytes = try JSONEncoder().encode(track)
+        report(90)
         try bytes.write(to:file,options:[.atomic,.completeFileProtection])
         let persisted = try JSONDecoder().decode(TrackDescriptor.self,from:Data(contentsOf:file))
         guard TrackValidator.valid(persisted) else { throw GPError.invalidSave }
@@ -70,8 +84,9 @@ import UIKit
             for stage in GPBuild.allCases.dropFirst() { try campaign.processed(stage,track:id) }
           }
         }
+        self.capturedCells = floor.count
         self.descriptor = track
-        self.status = "Kurs geprüft"
+        self.status = "STRECKENBAU 100 %"
       } catch { self?.status = "Mehr Boden erkunden" }
     }
   }

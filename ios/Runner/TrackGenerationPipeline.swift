@@ -85,9 +85,10 @@ enum TrackGenerationPipeline {
   }
 
   static func generate(_ samples: [FloorSample], round: Int, track: UUID,
-                       cancelled: () -> Bool = { false }) throws -> TrackDescriptor {
+                       cancelled: () -> Bool = { false }, progress: (Int) -> Void = { _ in }) throws -> TrackDescriptor {
     guard (0..<4).contains(round) else { throw Failure.noCourse }
     let map = try component(samples)
+    progress(15)
     let xs = map.keys.map(\.x), zs = map.keys.map(\.y)
     let cx = Double(xs.min()!+xs.max()!)/2, cz = Double(zs.min()!+zs.max()!)/2
     let rx = max(1,Double(xs.max()!-xs.min()!)*0.4)
@@ -143,6 +144,7 @@ enum TrackGenerationPipeline {
         origin:[cx,cz],line:line,length:length,bridges:bridges)
       let merit = Double(coverage)-Double(bridges.count)+amplitude*600-abs(length-700)*0.1
       if merit>score && TrackValidator.valid(candidate) { best = candidate; score = merit }
+      progress(20+10*(attempt+1))
     }
     guard let best else { throw Failure.noCourse }
     return best

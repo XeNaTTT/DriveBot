@@ -5,7 +5,7 @@ Grand Prix is enabled by default. Set the roomRalley.grandPrix.v3 preference to 
 
 1. Swift campaign, slots, scoring and mission chains implemented. Connected to AR placement and booth.
 2. Keyframe checks implemented. Extend native room atlas with privacy, depth and motion checks and bounded mesh snapshots.
-3. Planner and geometry tests passed. Persist circuits off the main thread and integrate Godot.
+3. Planner and geometry tests passed. Protected descriptors feed Godot. Mesh floor sampling and coverage replanning added.
 4. Six-car simulation running. Connect scene, controls and results.
 5. Effects and gap selection implemented. Connect HUD and visuals.
 6. Basic coastal scene implemented. Furniture and small swatches connected. Tune lighting and verify placement on device.

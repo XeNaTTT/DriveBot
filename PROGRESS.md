@@ -42,3 +42,7 @@ ArRacingView now limits room archives to 256 MiB per slot and offers deletion of
 # Phase 8, regression checkpoint
 
 GrandPrixCampaign and GrandPrixWorld persist intermediate objective counts. tools/grand_prix/campaign.swift passed restart during each objective. Flutter 3.44.0 analyze clean, 221 tests passed after platform cleanup in world_menu_test.dart. Godot 4.6.3 passed contract, controls, drive, gameplay, living_room, missions, pause, portal, room_boundary_test, room_vehicles, salvage, story, visuals, gp_scene and gp_items with fixed FPS. Local Web release exported and tools/package_world.py succeeded (37,700,666 bytes WASM, 26,278,908 bytes PCK). Display capture, iOS type checking and physical device validation remain open.
+
+# Phase 3 follow-up
+
+RallyMeshSnapshot now samples classified floor triangles using their world normals during the existing bounded mesh decode. ArRacingView hands the atlas at most 48 patches of 256 cells. GrandPrixWorld merges these with plane observations, reports actual component/candidate/save progress, and replans after meaningful coverage growth. TrackGenerationPipeline still passes 400 deterministic fixtures. Swift syntax checked, no iOS runtime validation.
