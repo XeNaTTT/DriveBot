@@ -4,6 +4,20 @@ import Flutter
 import UIKit
 import WebKit
 
+// A pickup identifies a bill, never an amount. The sequence survives map
+// changes within this web view and starts over with a new wallet session.
+struct RallyDigitalBills {
+  private let session = UUID().uuidString
+  private var last = 0
+
+  mutating func collect(_ event: String, credit: (String, Int) -> Bool) -> Bool {
+    guard event.hasPrefix("bill:"), let number = Int(event.dropFirst(5)),
+          number == last + 1, credit("bill-\(session)-\(number)", 50) else { return false }
+    last = number
+    return true
+  }
+}
+
 @MainActor final class RallyDigitalView: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
   // Portal runs reuse the AR motion stream. Only garage launches need a sensor owner.
   private var garageMotion: CMMotionManager?
@@ -78,6 +92,7 @@ import WebKit
   private var buy: ((RallyItem)->Bool)?
   private var confiscate: (() -> Void)?
   private var lastArrest = 0
+  private var bills = RallyDigitalBills()
   private var credit: ((String,Int)->Bool)?
   private var progress: RallyMissionProgressStore?
   private var rewards: RallyMissionRewards?
@@ -97,6 +112,7 @@ import WebKit
     self.buy = buy
     self.confiscate = confiscate
     lastArrest = 0
+    bills = RallyDigitalBills()
     self.credit = credit
     job = nil
     guard let payload = Self.payload(map:map,vehicle:vehicle,progress:progress,inventory:inventory,storySpeed:storySpeed,storyYaw:storyYaw)
@@ -185,12 +201,18 @@ import WebKit
       meter?.setProgress(Float(percent)/100,animated:true)
       return
     }
+    if event.hasPrefix("bill:") {
+      guard pendingMap == nil, let credit, bills.collect(event, credit:credit) else { return }
+      let cash = RallyInventory.starter().cash
+      web.evaluateJavaScript("window.rallyCash=\(cash)",completionHandler:nil)
+      return
+    }
     if event.hasPrefix("arrest:"), let id = Int(event.dropFirst(7)), id>lastArrest, pendingMap == nil {
       lastArrest=id
       job=nil
       confiscate?()
       RallyRecords.shared.deductArrestPenalty()
-      web.evaluateJavaScript("window.rallyScore=\(RallyWorldPortal.score);window.rallyCash=0;window.rallyPurchase=-1",completionHandler:nil)
+      web.evaluateJavaScript("window.rallyScore=\(RallyWorldPortal.score);window.rallyCash=0;window.rallyPurchase=-1;window.rallyMap=JSON.stringify({...JSON.parse(window.rallyMap),gear:[]})",completionHandler:nil)
       return
     }
     if event.hasPrefix("buy:") {
@@ -198,7 +220,15 @@ import WebKit
       guard let index = Int(event.dropFirst(4)), items.indices.contains(index),
             buy?(items[index]) == true else { return }
       let cash = RallyInventory.starter().cash
-      web.evaluateJavaScript("window.rallyCash=\(cash);window.rallyPurchase=\(index)",completionHandler:nil)
+      web.evaluateJavaScript("""
+        (() => {
+          window.rallyCash=\(cash);
+          window.rallyPurchase=\(index);
+          const map=JSON.parse(window.rallyMap);
+          map.gear.push(\(index));
+          window.rallyMap=JSON.stringify(map);
+        })()
+        """,completionHandler:nil)
       return
     }
     if event.hasPrefix("job:") {
@@ -347,6 +377,7 @@ struct RallyWorldStore {
     let points: Int
     var surfaces: [RallySurface]? = nil
     var worldID: UUID? = nil
+    var floorPhoto: String? = nil
   }
 
   private func decode(_ data: Data) throws -> MapData {
@@ -368,8 +399,12 @@ struct RallyWorldStore {
     let saved = existing.first { $0.lastPathComponent.hasSuffix("-"+key+".json") }
     if saved != nil && map.surfaces == nil { return }
     let name = String(format: "%08d-", existing.count+1) + key + ".json"
-    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces, worldID: map.worldID))
-      .write(to: saved ?? directory.appendingPathComponent(name), options: .atomic)
+    var file = saved ?? directory.appendingPathComponent(name)
+    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces, worldID: map.worldID, floorPhoto: map.floorPhoto))
+      .write(to: file, options: [.atomic,.completeFileProtection])
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = true
+    try file.setResourceValues(flags)
   }
 
   func replay(id: String, points: Int) throws -> String {
@@ -377,7 +412,7 @@ struct RallyWorldStore {
       throw CocoaError(.fileNoSuchFile)
     }
     let map = try decode(Data(contentsOf: file))
-    let data = try JSONEncoder().encode(MapData(cells: map.cells, points: points, surfaces: map.surfaces))
+    let data = try JSONEncoder().encode(MapData(cells: map.cells, points: points, surfaces: map.surfaces, floorPhoto: map.floorPhoto))
     return String(decoding: data, as: UTF8.self)
   }
 }

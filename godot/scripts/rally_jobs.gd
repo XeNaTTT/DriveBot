@@ -327,11 +327,10 @@ func _chase(dt: float) -> void:
 		var path := patrol_path.get_point_path(patrol_path.get_closest_point(police.position),patrol_path.get_closest_point(player))
 		chase_target = player if path.size()<2 or distance<16 else path[1]
 		chase_target.y = 1.32
-	var delta: Vector3 = chase_target-police.position
-	if delta.length()>0.1:
-		police.rotation.y = atan2(delta.x,delta.z)
-		Space.advance(police,chase_target,(10+stars*2)*dt,game.scan,5.0)
-	caught = caught+dt if distance<5.5 else 0
+	police.approach(chase_target,distance,game.driver.walking,10+stars*2,dt)
+	var near: bool = distance<(5.5 if game.driver.walking else 7.5)
+	var stopped: bool = game.driver.walking or car.linear_velocity.length()<2
+	caught = caught+dt if near and stopped else 0
 	escape = escape+dt if distance>22 else 0
 	if caught>2:
 		arrests += 1
@@ -345,15 +344,35 @@ func _chase(dt: float) -> void:
 		game.reset_player()
 	elif escape>=5:
 		police.queue_free()
-		police = null
-		stars = 0
-		if job==4 and stage==1:
-			stage+=1
-			_next()
+		end_chase()
+
+func end_chase() -> void:
+	police = null
+	stars = 0
+	caught = 0
+	escape = 0
+	if job==4 and stage==1:
+		stage+=1
+		_next()
+
+func hit_patrol(unit: Node, impact: Vector3, strength: int) -> void:
+	if not is_instance_valid(unit) or unit!=police: return
+	police.impacts += strength
+	caught = 0
+	game.driver.traffic.Loot.sparks(self,impact)
+	game.fx("crunch")
+	if police.impacts<3:
+		police.model.get_child(0).rotation.x = 0.045*police.impacts
+		notify("Streifenwagen · %d/3 Treffer" % police.impacts)
+		return
+	game.driver.traffic.wreck(police,police.model)
+	end_chase()
 
 func _collision(other: Node) -> void:
 	if hit_delay>0 or previous_speed<9: return
-	if car.linear_velocity.length()>previous_speed-2 and not other.has_meta("asset"): return
+	if other==police:
+		hit_patrol.call_deferred(other,car.position.lerp(other.position,0.5),3 if previous_speed>=23 else 1)
+	elif car.linear_velocity.length()>previous_speed-2 and not other.has_meta("asset"): return
 	game.fx("crunch")
 	hit_delay = 0.65
 	clean = false
@@ -405,7 +424,9 @@ func tick(dt: float, turbo: bool) -> void:
 			notify("Spontanes Ereignis")
 	var line := result if notice>0 else ""
 	if car.damage>0 and notice<=0: line = "Schaden %d%%" % int(car.damage*100)
-	if stars: line = "★".repeat(stars)+"   Flucht %d/5" % int(escape)
+	if stars:
+		var chase := "★".repeat(stars)+"   Flucht %d/5" % int(escape)
+		line = chase+"   "+line if notice>0 and job<0 else chase
 	if job>=0:
 		remaining -= dt
 		if remaining<=0:

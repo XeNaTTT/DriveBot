@@ -2176,6 +2176,23 @@ final class RallyRaceHUDTests: XCTestCase {
 }
 
 extension RunnerTests {
+  func testDigitalBillsPayOnlyOnceInOrder() {
+    var bills = RallyDigitalBills()
+    var ids = Set<String>()
+    var total = 0
+    func credit(_ id: String, _ amount: Int) -> Bool {
+      total += amount
+      return ids.insert(id).inserted
+    }
+    XCTAssertFalse(bills.collect("bill:1000", credit:credit))
+    XCTAssertFalse(bills.collect("bill:1:500", credit:credit))
+    XCTAssertTrue(bills.collect("bill:1", credit:credit))
+    XCTAssertFalse(bills.collect("bill:1", credit:credit))
+    XCTAssertTrue(bills.collect("bill:2", credit:credit))
+    XCTAssertEqual(total,100)
+    XCTAssertEqual(ids.count,2)
+  }
+
   @MainActor func testDigitalPayloadIncludesGarageAndMissionCatalog() throws {
     var inventory = RallyInventory.starter()
     XCTAssertTrue(inventory.pick(.siren))
@@ -2202,7 +2219,7 @@ extension RunnerTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = RallyWorldStore(directory: directory)
     try store.save(#"{"cells":[[0,0]],"points":10000}"#)
-    try store.save(#"{"cells":[[0,0]],"points":10000,"surfaces":[{"kind":"table","x":1,"z":2,"width":0.8,"depth":1.1,"height":0.75,"yaw":0.6}]}"#)
+    try store.save(#"{"cells":[[0,0]],"points":10000,"floorPhoto":"floor","surfaces":[{"photo":"surface","kind":"table","x":1,"z":2,"width":0.8,"depth":1.1,"height":0.75,"yaw":0.6}]}"#)
     let files = try store.files()
     XCTAssertEqual(files.count,1)
     let replay = try store.replay(id:files[0].lastPathComponent,points:13000)
@@ -2210,6 +2227,8 @@ extension RunnerTests {
     XCTAssertEqual(map.points,13000)
     XCTAssertEqual(map.surfaces?.first?.kind,"table")
     XCTAssertEqual(map.surfaces?.first?.yaw,0.6)
+    XCTAssertEqual(map.surfaces?.first?.photo,"surface")
+    XCTAssertEqual(map.floorPhoto,"floor")
   }
 
   func testSavedWorldsSurviveRestartAndIgnoreScoreAndCellOrder() throws {

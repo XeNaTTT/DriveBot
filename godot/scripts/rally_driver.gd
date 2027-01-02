@@ -1,7 +1,9 @@
 extends Node3D
 const Models = preload("res://scripts/ar_models.gd")
-const GOODS := ["NOS","Motorrad","Sirene","Flügel","Rakete"]
-const PRICE := [50,250,150,150,300]
+const Stores = preload("res://scripts/storefronts.gd")
+const GOODS = Stores.GOODS
+const PRICE = Stores.PRICE
+var knife := preload("res://scripts/knife_swing.gd").new()
 var game
 var car
 var walker := CharacterBody3D.new()
@@ -44,6 +46,15 @@ func setup(scene) -> void:
 	for clip in ["Idle","Walk","Run"]:
 		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	animator.play("Idle")
+	var upper := Node3D.new()
+	walker.add_child(upper)
+	var right := Node3D.new()
+	var left := Node3D.new()
+	upper.add_child(right)
+	upper.add_child(left)
+	right.position = Vector3(-0.22,1.31,0)
+	left.position = Vector3(0.22,1.31,0)
+	knife.attach_to(upper,right,left)
 	walker.scale = Vector3.ONE*1.65
 	walker.hide()
 	walker.process_mode = Node.PROCESS_MODE_DISABLED
@@ -65,8 +76,9 @@ func setup(scene) -> void:
 	game.jobs._shape(wings,wing,Color("55e4d7"),Vector3(0,1.8,0))
 	add_child(traffic)
 	traffic.setup(game)
-	for item in game.scan.gear:
+	for item in game.scan.gear.duplicate():
 		if int(item)!=1: equip(int(item))
+		elif not 1 in owned: owned.append(1)
 	gear = game.button("Ausrüstung",Vector2(205,124),Vector2(138,46))
 	gear.pressed.connect(show_gear)
 	attack = game.button("Messer",Vector2(56,game.get_viewport().get_visible_rect().size.y-176),Vector2(126,72))
@@ -144,6 +156,8 @@ func switch_mode() -> void:
 	game.jobs.notify("Kein Platz zum Aussteigen")
 
 func enter() -> void:
+	knife.reset()
+	interact.hide()
 	walker.hide()
 	walker.process_mode = Node.PROCESS_MODE_DISABLED
 	game.arm.remove_excluded_object(walker.get_rid())
@@ -193,14 +207,24 @@ func walk(dt: float, turn: float, forward: bool, back: bool, run: bool) -> void:
 	var clip := "Idle" if pace<0.15 else ("Run" if pace>7.5 else "Walk")
 	if animator.current_animation != clip: animator.play(clip,0.15)
 	animator.speed_scale = 0.42 if clip=="Idle" else clampf(pace/(3.95 if clip=="Run" else 2.65),0.38,2.65)
+	if knife.advance(dt): _slash()
 	game.arm.rotation = Vector3(-0.2,game.yaw,0)
-	game.arm.position = walker.position+Vector3.UP*2.8
+	# Keep the blade visible to the right of the character's silhouette.
+	game.arm.position = walker.position+Vector3.UP*2.8+game.arm.basis.x*1.05
 	game.arm.spring_length = 7
 	closest = null
 	var distance := 9.0
 	for lot in get_tree().get_nodes_in_group("lots")+traffic.vehicles:
 		if not lot.is_visible_in_tree(): continue
-		var d := Vector2(walker.position.x-lot.position.x,walker.position.z-lot.position.z).length()
+		if lot.is_queued_for_deletion(): continue
+		var point: Vector3 = lot.get_meta("entrance",lot.position)
+		var offset := walker.position-point
+		var d := Vector2(offset.x,offset.z).length()
+		if lot.has_meta("entrance"):
+			if d>4.8 or offset.dot(lot.basis.z)<0: continue
+			# A parked vehicle beside the entrance must not hide the buy button.
+			d *= 0.6
+		if lot.has_meta("profile") and d>=5: continue
 		if d<distance:
 			distance = d
 			closest = lot
@@ -222,16 +246,25 @@ func use() -> void:
 	if not walking or not is_instance_valid(closest):
 		if 4 in owned: fire()
 		return
-	if not is_instance_valid(closest): return
+	if closest.is_queued_for_deletion(): return
 	if closest.has_meta("profile"):
-		var old: String = car.profile
-		var transform_before: Transform3D = car.transform
-		car.transform = closest.transform
-		car.change_vehicle(closest.get_meta("profile"))
-		closest.transform = transform_before
-		closest.position.y = 1.32
-		closest.get_meta("visual").queue_free()
-		traffic.park(closest,old)
+		var old: String = "sunset_van" if car.profile.is_empty() else car.profile
+		var target := closest.global_transform
+		var profile: String = closest.get_meta("profile")
+		var impacts: int = closest.get_meta("impacts",0)
+		var wear: float = car.damage
+		# Remove the traffic visual before relocating its collider. Never render
+		# the selected vehicle at the old parking spot, even for one frame.
+		closest.get_meta("visual").free()
+		closest.global_transform = Transform3D(Basis(Vector3.UP,car.global_rotation.y),car.global_position)
+		closest.global_position.y = 1.32
+		closest.reset_physics_interpolation()
+		traffic.park(closest,old,wear)
+		car.take_over(target,profile,impacts)
+		game.scan.previous = car.position
+		game.scan.armed = false
+		game.flip_time = 0
+		game.jobs.previous_speed = 0
 		enter()
 		game.jobs.pursue(1)
 		return
@@ -240,11 +273,19 @@ func use() -> void:
 		game.jobs.notify(id.split("_")[1]+" · "+id.split("_")[2]+" Etagen")
 		return
 	var item := id.right(1).to_int()
-	if item in owned: return
+	if item in owned:
+		if item==1 and car.profile!="motorcycle":
+			car.change_vehicle("motorcycle")
+			game.jobs.notify("Motorrad einsatzbereit")
+		return
 	if game.scan.cash<PRICE[item]:
 		game.jobs.notify("Zu wenig Geld")
 		return
-	game.scan.send("buy:"+str(item))
+	if game.scan.native_wallet():
+		game.scan.send("buy:"+str(item))
+	else:
+		game.scan.cash -= PRICE[item]
+		equip(item)
 	cooldown = 0.5
 
 func confiscate() -> void:
@@ -260,14 +301,17 @@ func confiscate() -> void:
 	wings.hide()
 	weapons.erase("Rakete")
 	selected = 0
+	knife.reset()
+	knife.show()
 	attack.text = weapons[0]
 	interact.hide()
 	car.nos = 0
 	car.boosting = false
 
 func equip(item: int) -> void:
-	if item in owned: return
+	if item in owned or item<0 or item>=GOODS.size(): return
 	owned.append(item)
+	if not item in game.scan.gear: game.scan.gear.append(item)
 	if item==4: weapons.append("Rakete")
 	if item==0: car.nos = 1
 	if item==1: car.change_vehicle("motorcycle")
@@ -303,19 +347,44 @@ func show_gear() -> void:
 func select_weapon(i: int) -> void:
 	if i<weapons.size():
 		selected = i
+		knife.reset()
+		knife.visible = i==0
 		attack.text = weapons[i]
 	weapon_wheel.hide()
 	get_tree().paused = false
+
+func _slash() -> void:
+	var origin := walker.position+Vector3.UP*1.65
+	var forward := walker.basis.z.normalized()
+	# Centre first, then both sides. One swing hits at most one visible target.
+	for angle in [0.0,-0.26,0.26,-0.52,0.52]:
+		var ray := PhysicsRayQueryParameters3D.create(origin,origin+forward.rotated(Vector3.UP,angle)*2.65)
+		ray.exclude = [walker.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit and hit.collider==game.jobs.police:
+			game.jobs.hit_patrol(hit.collider,hit.position,1)
+			return
+		if hit and hit.collider in traffic.vehicles:
+			game.jobs.pursue(1)
+			traffic.damage(hit.collider,hit.position,1)
+			if closest==hit.collider and not closest in traffic.vehicles:
+				closest = null
+				interact.hide()
+			return
 
 func attack_target() -> void:
 	if not walking or cooldown>0 or game.jobs.menu.visible: return
 	if weapons[selected]=="Rakete":
 		fire()
 		return
-	var ranged: bool = weapons[selected]=="Gewehr"
-	cooldown = 0.32 if ranged else 0.55
+	if weapons[selected]=="Messer":
+		cooldown = knife.DURATION
+		knife.start()
+		game.fx("tap")
+		return
+	cooldown = 0.32
 	var origin := walker.position+Vector3.UP*1.8
-	var end := origin+walker.basis.z.normalized()*(55 if ranged else 3)
+	var end := origin+walker.basis.z.normalized()*55
 	var query := PhysicsRayQueryParameters3D.create(origin,end)
 	query.exclude = [walker.get_rid(),car.get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
@@ -323,18 +392,16 @@ func attack_target() -> void:
 	if hit:
 		end = hit.position
 		var obj = hit.collider
-		if obj.has_meta("asset") or obj.has_meta("profile"):
+		if obj==game.jobs.police:
+			game.jobs.hit_patrol(obj,hit.position,1)
+		elif obj in traffic.vehicles:
+			game.jobs.pursue(1)
+			traffic.damage(obj,hit.position,1)
+		elif obj.has_meta("asset") and obj.get_meta("asset").begins_with("House_"):
 			game.jobs.pursue(1)
 			var hits: int = obj.get_meta("impacts",0)+1
 			obj.set_meta("impacts",hits)
-			if obj.has_meta("profile"):
-				var model: Node3D = obj.get_meta("visual")
-				model.get_child(0).queue_free()
-				var shell := Models.body(obj.get_meta("profile"),minf(100,25*hits))
-				model.add_child(shell)
-				model.move_child(shell,0)
-			elif hits>=4 and ranged and obj.get_meta("asset").begins_with("House_"):
-				game.jobs._break_house(obj,obj.get_meta("asset"))
+			if hits>=4: game.jobs._break_house(obj,obj.get_meta("asset"))
 	var flash := Node3D.new()
 	add_child(flash)
 	flash.position = (origin+end)/2
@@ -363,7 +430,13 @@ func fire() -> void:
 	tween.tween_property(shot,"position",end,start.distance_to(end)/80)
 	tween.tween_callback(func():
 		shot.queue_free()
-		if hit and is_instance_valid(hit.collider) and hit.collider.has_meta("asset"):
+		if not hit or not is_instance_valid(hit.collider) or hit.collider.is_queued_for_deletion(): return
+		if hit.collider==game.jobs.police:
+			game.jobs.hit_patrol(hit.collider,hit.position,3)
+		elif hit.collider in traffic.vehicles:
+			game.jobs.pursue(2)
+			traffic.damage(hit.collider,hit.position,3)
+		elif hit.collider.has_meta("asset"):
 			var id: String = hit.collider.get_meta("asset")
 			if id.begins_with("House_"): game.jobs._break_house(hit.collider,id)
 			game.jobs.pursue(2))

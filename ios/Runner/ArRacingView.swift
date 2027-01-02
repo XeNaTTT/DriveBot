@@ -81,6 +81,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           simd_length(car.position)<1000 else { booth.answer.isHidden=true; story.pause(); portal.interrupt(); return false }
     let taxi=story.taxi || missionDirector.exploringTaxi
     let pos=car.position
+    if link.timestamp >= pressureUntil, !ProcessInfo.processInfo.isLowPowerModeEnabled {
+      portal.atlas.sample(frame,floorY:pos.y)
+    }
     if mode == .driving && simd_length(arView.cameraTransform.translation)<1000 {
       portal.atlas.update(district,player:pos,camera:arView.cameraTransform.translation,taxi:taxi,now:link.timestamp)
       if missionDirector.exploringTaxi { missionDirector.routeTaxi(to:portal.atlas.target) }

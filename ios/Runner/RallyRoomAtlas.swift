@@ -2,6 +2,8 @@ import Foundation
 import ARKit
 import RealityKit
 import CoreVideo
+import CoreImage
+import ImageIO
 import simd
 
 /// One coordinate epoch. Only confirmed floor edges may connect two destinations.
@@ -177,6 +179,78 @@ import simd
     }.min { simd_distance($0,p)<simd_distance($1,p) }
   }
   func connected(_ p:SIMD3<Float>) -> Bool { previous[Cell(p)] != nil }
+  // Only keep small rectified swatches. Never retain an ARFrame or a video.
+  private var patches: [UUID:String] = [:]
+  private var floorPatch: String?
+  private var sampling = false
+  private var nextSample = 0.0
+  private lazy var context = CIContext(options:[.cacheIntermediates:false])
+
+  func sample(_ frame: ARFrame, floorY: Float) {
+    guard !sampling, frame.timestamp >= nextSample, patches.count < 16 else { return }
+    nextSample = frame.timestamp + 0.8
+    let view = frame.camera.transform.inverse
+    let k = frame.camera.intrinsics
+    let resolution = frame.camera.imageResolution
+    let bounds = CGRect(origin:.zero,size:resolution).insetBy(dx:4,dy:4)
+    for plane in frame.anchors.compactMap({ $0 as? ARPlaneAnchor }) {
+      let id = plane.identifier
+      guard patches[id] == nil else { continue }
+      let pose = plane.transform
+      let center = pose * SIMD4<Float>(plane.center,1)
+      let ground = plane.alignment == .horizontal && abs(center.y-floorY)<0.10
+      if ground {
+        if floorPatch != nil { continue }
+      } else if RallySurface(plane,origin:SIMD3(center.x,floorY,center.z)) == nil { continue }
+      let span = min(plane.extent.x,plane.extent.z)
+      guard span > 0.15 else { continue }
+      let half = min(0.16,span*0.32)
+      let u = pose.columns.0 * half
+      let v = pose.columns.2 * half
+      // Raw sensor coordinates, independent of the landscape UI orientation.
+      var corners: [CGPoint] = []
+      for world in [center-u-v,center+u-v,center+u+v,center-u+v] {
+        let q = view * world
+        guard q.z < -0.12 else { break }
+        let x = k.columns.2.x-k.columns.0.x*q.x/q.z
+        let y = k.columns.2.y+k.columns.1.y*q.y/q.z
+        let p = CGPoint(x:CGFloat(x),y:resolution.height-CGFloat(y))
+        guard bounds.contains(p) else { break }
+        corners.append(p)
+      }
+      guard corners.count == 4 else { continue }
+      let edges = (0..<4).map { i -> CGFloat in
+        let a = corners[i], b = corners[(i+1)%4]
+        return hypot(a.x-b.x,a.y-b.y)
+      }
+      guard let shortest=edges.min(), let longest=edges.max(),
+            shortest>55, shortest>longest*0.35 else { continue }
+      let source = CIImage(cvPixelBuffer:frame.capturedImage)
+      let patch = source.applyingFilter("CIPerspectiveCorrection",parameters:[
+        "inputTopLeft":CIVector(cgPoint:corners[0]), "inputTopRight":CIVector(cgPoint:corners[1]),
+        "inputBottomRight":CIVector(cgPoint:corners[2]), "inputBottomLeft":CIVector(cgPoint:corners[3])])
+      let rect = patch.extent
+      guard rect.width>1, rect.height>1, !rect.isInfinite else { continue }
+      let image = patch.transformed(by:CGAffineTransform(translationX:-rect.minX,y:-rect.minY))
+        .transformed(by:CGAffineTransform(scaleX:256/rect.width,y:256/rect.height))
+        .cropped(to:CGRect(x:0,y:0,width:256,height:256))
+      sampling = true
+      let renderer = context
+      DispatchQueue.global(qos:.utility).async { [weak self] in
+        let jpeg = renderer.jpegRepresentation(of:image,colorSpace:CGColorSpaceCreateDeviceRGB(),
+          options:[CIImageRepresentationOption(rawValue:kCGImageDestinationLossyCompressionQuality as String):0.78])
+        DispatchQueue.main.async { [weak self] in
+          guard let self else { return }
+          self.sampling = false
+          guard let jpeg, jpeg.count<=49152 else { return }
+          if ground { self.floorPatch = jpeg.base64EncodedString() }
+          else { self.patches[id] = jpeg.base64EncodedString() }
+        }
+      }
+      return
+    }
+  }
+
   func export(at p:SIMD3<Float>, points:Int, anchors:[ARAnchor]) -> String? {
     let origin=Cell(p)
     var cells = [[0,0]]
@@ -186,15 +260,16 @@ import simd
     }
     let center = origin.point(p.y)
     observe(anchors,base:center.y)
-    let room = objects.values.compactMap { surface -> RallySurface? in
+    let room = objects.compactMap { id, surface -> RallySurface? in
       var s = surface
+      s.photo = patches[id]
       s.x -= center.x
       s.z -= center.z
       s.height -= center.y
       guard abs(s.x)<15, abs(s.z)<15, s.height>0.12, s.height<6 else { return nil }
       return s
     }.sorted { ($0.x,$0.z,$0.kind) < ($1.x,$1.z,$1.kind) }
-    guard let data=try? JSONEncoder().encode(RallyWorldStore.MapData(cells:cells,points:points,surfaces:room,worldID:worldID)) else { return nil }
+    guard let data=try? JSONEncoder().encode(RallyWorldStore.MapData(cells:cells,points:points,surfaces:room,worldID:worldID,floorPhoto:floorPatch)) else { return nil }
     return String(data:data,encoding:.utf8)
   }
 }
@@ -243,6 +318,7 @@ extension RallyRoomAtlas {
 
 // Metres relative to the portal cell. No camera frames or AR identifiers leave ARKit.
 struct RallySurface: Codable, Sendable {
+  var photo: String? = nil
   let kind: String
   var tint: Int? = nil
   var x, z, width, depth, height, yaw: Float

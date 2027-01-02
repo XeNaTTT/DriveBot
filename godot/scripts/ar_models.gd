@@ -60,8 +60,53 @@ static func attach(parent: Node3D, id: String) -> MeshInstance3D:
 	parent.add_child(part)
 	return part
 
+const VAN = preload("res://data/sunset_van.glb")
+static func trim(body_visual: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
+	var m := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	m.mesh = box
+	m.position = pos
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = color
+	paint.metallic = 0.26
+	paint.roughness = 0.29
+	m.material_override = paint
+	body_visual.add_child(m)
+
+static func van() -> Node3D:
+	var body_visual := Node3D.new()
+	var model := VAN.instantiate() as Node3D
+	body_visual.add_child(model)
+	model.scale = Vector3(54,54,60)
+	for paint_id in ["body_paint","camper_shell","front_cab","lower_accent","surfboard"]:
+		var part := model.find_child(paint_id,true,false) as MeshInstance3D
+		if part and part.get_active_material(0) is StandardMaterial3D:
+			var lacquer := part.get_active_material(0).duplicate() as StandardMaterial3D
+			lacquer.clearcoat_enabled = true
+			lacquer.clearcoat = 0.84
+			lacquer.clearcoat_roughness = 0.17
+			lacquer.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
+			part.material_override = lacquer
+	var board := model.find_child("surfboard",true,false) as MeshInstance3D
+	if board:
+		board.rotation.x = PI/2
+		board.position = Vector3(0,0.034,0)-board.basis*board.get_aabb().get_center()
+	trim(body_visual,Vector3(1.95,0.76,0.13),Vector3(0,0.83,-2.045),Color("153455"))
+	trim(body_visual,Vector3(0.06,0.8,0.15),Vector3(0,0.83,-2.05),Color("ffd19a"))
+	trim(body_visual,Vector3(2.31,0.14,0.09),Vector3(0,0.19,-2.055),Color("10aaac"))
+	trim(body_visual,Vector3(0.66,0.2,0.06),Vector3(0,-0.23,-3.04),Color("ffba41"))
+	return body_visual
+
 static func body(profile: String, damage := 0.0) -> Node3D:
 	if profile=="motorcycle": return motorcycle()
+	if profile=="sunset_van":
+		var frame := Node3D.new()
+		var shell := van()
+		for tire in shell.find_children("wheel_*","MeshInstance3D",true,false): tire.hide()
+		shell.position.y = -0.42
+		frame.add_child(shell)
+		return frame
 	var root := Node3D.new()
 	var prefix := "Car_"+profile+"_"
 	var state := "wreck" if damage>=70 else ("dented" if damage>=20 else "intact")
@@ -120,9 +165,9 @@ static func wheel(offroad: bool) -> Node3D:
 	root.scale = Vector3.ONE*6
 	return root
 
-static func parked(profile: String) -> Node3D:
+static func parked(profile: String, wear := 0.0) -> Node3D:
 	var root := Node3D.new()
-	root.add_child(body(profile))
+	root.add_child(body(profile,wear*100))
 	for side in [-1,1]:
 		for end in [-1,1]:
 			var tire := wheel(profile=="offroad")
@@ -141,6 +186,8 @@ static func building(city: Node3D, id: String, pos: Vector3, width: float, angle
 	body.set_meta("model",model)
 	body.set_meta("asset",id)
 	body.add_to_group("lots")
+	if id.begins_with("Shop"):
+		preload("res://scripts/storefronts.gd").dress(city,body,id.right(1).to_int(),bounds.size*factor)
 	return body
 
 # Procedural counterpart of RallyVehicleVisual.motorcycle, in AR model coordinates.

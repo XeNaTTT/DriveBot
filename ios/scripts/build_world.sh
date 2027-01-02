@@ -31,6 +31,7 @@ run --fixed-fps 60 --script tests/room_vehicles.gd
 run --fixed-fps 60 --script tests/room_boundary_test.gd
 run --fixed-fps 60 --script tests/living_room.gd
 run --fixed-fps 60 --script tests/gameplay.gd
+run --fixed-fps 60 --script tests/salvage.gd
 run --fixed-fps 60 --script tests/story.gd
 run --fixed-fps 60 --script tests/visuals.gd
 run --fixed-fps 60 --script tests/controls.gd

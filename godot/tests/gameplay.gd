@@ -41,8 +41,35 @@ func run() -> void:
 	game.driver.switch_mode()
 	game.driver.walker.position = parked.position+Vector3.RIGHT*3
 	game.driver.walk(0.016,0,false,false,false)
+	var old_pose: Vector3 = game.car.position
+	parked.rotation.y = 0.73
+	var destination: Vector3 = parked.position
 	game.driver.use()
+	for i in 12: await physics_frame
+	check(game.car.position.distance_to(destination)<0.7 and absf(game.car.rotation.y-0.73)<0.02,"In-place takeover")
+	check(parked.position.distance_to(old_pose)<0.8,"Old car remains behind")
+	game.reset_player()
+	check(game.car.position.distance_to(destination)<0.7 and absf(game.car.rotation.y-0.73)<0.02,"Reset at takeover site")
 	check(game.car.profile=="sedan" and parked.get_meta("profile")=="offroad","Vehicle takeover")
+	jobs.cancel()
+	# Check actual swept motion and collision response on an open stretch.
+	game.car.position = Vector3(0,1.0,-32)
+	game.car.linear_velocity = Vector3.ZERO
+	game.car.rotation = Vector3.ZERO
+	jobs.pursue(1)
+	var unit = jobs.police
+	unit.position = Vector3(0,1.32,-45)
+	for i in 55: await physics_frame
+	check(unit.position.distance_to(game.car.position)>6.3 and unit.position.z> -42,"Police keep stopping distance")
+	check(unit.test_move(unit.global_transform,Vector3.BACK*6),"Patrol collides with player")
+	game.driver.switch_mode()
+	game.driver.walker.position = unit.position+Vector3(3.35,-1.23,0)
+	game.driver.walker.rotation.y = -PI/2
+	for i in 3:
+		game.driver.attack_target()
+		for j in 34: await physics_frame
+	check(jobs.police==null and jobs.stars==0 and game.driver.traffic.drops.size()==1,"Patrol destruction and cash")
+	game.reset_player()
 	jobs.pursue(3)
 	jobs.tick(0.1,false)
 	check(jobs.police.helicopter!=null,"Helicopter")
@@ -79,6 +106,7 @@ func run() -> void:
 	check(jobs.challenge.rivals.size()==4,"Race participants")
 	jobs.tick(0.1,false)
 	jobs.cancel()
+	game.car.position=Vector3(0,1.32,0)
 	jobs.event_delay = 0
 	jobs.tick(0.1,false)
 	check(jobs.job>=0 and jobs.remaining>54,"World event")

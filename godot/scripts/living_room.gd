@@ -27,6 +27,10 @@ func build(city: Node3D) -> void:
 	_media_wall()
 	_lamp()
 	_plant()
+	var decor = preload("res://scripts/room_details.gd")
+	decor.new(room,SCALE,Vector3(-1.73,0,-2.49)*SCALE).kitchen()
+	decor.new(room,SCALE,Vector3.ZERO).ceiling()
+	decor.new(room,SCALE,Vector3(-0.25,0,2.4)*SCALE,Basis(Vector3.UP,PI)).garland()
 	# Miniature blocks along the walls leave the centre and the table open.
 	for i in 5:
 		Models.building(room,"Shop"+str(i),Vector3(-39+i*13,0,-49),10)
@@ -36,7 +40,10 @@ func build(city: Node3D) -> void:
 	room.finish_batches()
 
 func _box(p: Vector3, size: Vector3, color: Color, solid := false, glow := false) -> void:
-	room.box(p * SCALE, size * SCALE, color, solid, 0.0, glow)
+	if color in [WALNUT,OAK] and not glow:
+		room.material_box(p*SCALE,size*SCALE,room.finishes.finish("oak",color.lightened(0.13),24),Basis.IDENTITY,solid)
+	else:
+		room.box(p * SCALE, size * SCALE, color, solid, 0.0, glow)
 
 func _round(p: Vector3, height: float, base: float, top: float, color: Color, glow := false) -> void:
 	var mesh := CylinderMesh.new()
@@ -56,25 +63,28 @@ func _shell() -> void:
 	_box(Vector3(0,-0.05,0), Vector3(SIDE,0.1,SIDE), WALNUT, true)
 	room.paint(WALNUT).roughness = 0.88
 	var wood := [Color("c58555"), Color("d59964"), Color("bd7d4d"), Color("cd8b56")]
-	for shade in wood:
-		room.Miami.texture_finish(room.paint(shade),true)
+
 	for row in 40:
 		var x := -2.5
 		var board := 0
 		while x < 2.5:
 			var length := minf(2.5-x, 0.25*(1+row%4) if board == 0 else 1.0)
 			var pos := Vector3(x+length/2,0,-2.5+(row+0.5)*0.125)
-			_box(pos, Vector3(length-0.003,0.002,0.122), wood[(row*7+board*3+floori(row*0.25))%4])
+			var tone: Color = wood[(row*7+board*3+floori(row*0.25))%4]
+			room.material_box(pos*SCALE,Vector3(length-0.003,0.002,0.122)*SCALE,
+				room.finishes.finish("oak",tone.darkened(0.26),27.0))
 			x += length
 			board += 1
 	for signum in [-1,1]:
 		var z: float = signum * 2.55
-		_box(Vector3(0,1.35,z), Vector3(5,2.7,0.1), Color("b0c1ac") if z>0 else LINEN, true)
+		room.material_box(Vector3(0,1.35,z)*SCALE,Vector3(5,2.7,0.1)*SCALE,
+			room.finishes.finish("lagoon" if z>0 else "rose",Color.WHITE,36),Basis.IDENTITY,true)
 		_box(Vector3(0,0.06,signum*2.49), Vector3(5,0.12,0.02), LINEN)
 		_box(Vector3(signum*2.49,0.06,0), Vector3(0.02,0.12,5), LINEN)
 		_box(Vector3(0,2.63,signum*2.47), Vector3(5,0.14,0.06), LINEN)
 		_box(Vector3(signum*2.47,2.63,0), Vector3(0.06,0.14,5), LINEN)
-	_box(Vector3(-2.55,1.35,0), Vector3(0.1,2.7,5), Color("f1d8b7"), true)
+	room.material_box(Vector3(-2.55,1.35,0)*SCALE,Vector3(0.1,2.7,5)*SCALE,
+		room.finishes.finish("rose",Color.WHITE,36),Basis.IDENTITY,true)
 	_box(Vector3(0,2.75,0), Vector3(5,0.1,5), LINEN)
 	# Paneled door with a brass handle.
 	_box(Vector3(-2.48,1.06,-1.46), Vector3(0.05,2.12,1.04), LINEN)
@@ -131,10 +141,9 @@ func _cushion(p: Vector3, size: Vector3, color: Color, solid := false) -> void:
 	var model := MeshInstance3D.new()
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.regen_normal_maps()
 	model.mesh = mesh
-	var cloth := room.paint(color) as StandardMaterial3D
-	room.Miami.texture_finish(cloth)
-	cloth.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	var cloth: Material = room.finishes.finish("linen",color.lightened(0.11),6.0)
 	model.material_override = cloth
 	model.position = p*SCALE
 	room.add_child(model)
@@ -166,7 +175,8 @@ func _seating() -> void:
 func _table_and_rug() -> void:
 	var center := Vector3(-0.25,0,0.44)
 	for i in 5:
-		_box(center+Vector3.UP*(0.002+i*0.001), Vector3(2.62-i*0.095,0.001,1.84-i*0.095), [RUST,LINEN,TEAL,BRASS,RUST][i])
+		room.material_box((center+Vector3.UP*(0.002+i*0.001))*SCALE,Vector3(2.62-i*0.095,0.001,1.84-i*0.095)*SCALE,
+			room.finishes.finish("linen",[RUST,LINEN,TEAL,BRASS,RUST][i],10))
 	for side in [-1,1]:
 		for i in range(-11,12):
 			_box(center+Vector3(i*0.106,0.006,side*0.8), Vector3(0.045,0.002,0.045), LINEN)
@@ -175,8 +185,17 @@ func _table_and_rug() -> void:
 	# Clearance under the coffee table is intentional.
 	_box(center+Vector3.UP*0.42, Vector3(1.23,0.055,0.7), OAK, true)
 	_box(center+Vector3.UP*0.385, Vector3(1.18,0.025,0.66), WALNUT)
-	_box(center+Vector3(0.28,0.47,0.03), Vector3(0.26,0.045,0.28), TEAL)
-	_box(center+Vector3(0.3,0.505,0.03), Vector3(0.21,0.025,0.25), LINEN)
+	for i in 2:
+		var cover := TEAL if i==0 else RUST
+		var p := center+Vector3(0.28+0.02*i,0.47+i*0.044,0.03)
+		for edge in [-1,1]:
+			_box(p+Vector3.UP*edge*0.02,Vector3(0.25,0.004,0.29),cover)
+		_box(p,Vector3(0.24,0.036,0.28),Color("e1d3b6"))
+		_box(p+Vector3.LEFT*0.123,Vector3(0.006,0.04,0.29),cover)
+		_box(p+Vector3.UP*0.022,Vector3(0.19,0.001,0.23),BRASS)
+		_box(p+Vector3.UP*0.023,Vector3(0.18,0.001,0.22),cover)
+		for line in 3:
+			_box(p+Vector3(0,0.024,-0.05+line*0.016),Vector3(0.13-line*0.021,0.001,0.006),LINEN)
 	_round(center+Vector3(-0.26,0.51,0), 0.13, 0.09, 0.15, BRASS)
 
 func _media_wall() -> void:
@@ -193,11 +212,18 @@ func _media_wall() -> void:
 	for side in [-1,1]:
 		_box(Vector3(1.84+side*0.45,1,-2.27), Vector3(0.04,2,0.4), WALNUT)
 	for row in 6:
-		_box(Vector3(1.84,0.025+row*0.39,-2.27), Vector3(0.94,0.05,0.4), OAK)
+		_box(Vector3(1.84,0.025+row*0.39,-2.27), Vector3(0.86,0.05,0.398), OAK)
 		if row == 5: break
 		for i in 12:
 			var h := 0.21+0.03*((i+row*2)%5)
-			_box(Vector3(1.46+i*0.067,0.05+row*0.39+h/2,-2.24), Vector3(0.062,h,0.26), [RUST,TEAL,BRASS,INK,LINEN][(i*3+row)%5])
+			var p := Vector3(1.46+i*0.067,0.05+row*0.39+h/2,-2.24+0.013*sin(i*7+row))
+			var w := 0.049+0.005*((i+row)%4)
+			var volume := (i*5+row*3+i/4)%6
+			_box(p,Vector3(w-0.009,h-0.008,0.23),Color("e2d5b6"))
+			for side in [-1,1]:
+				_box(p+Vector3.RIGHT*side*(w-0.004)/2,Vector3(0.004,h,0.25),INK)
+			room.material_box((p+Vector3.BACK*0.126)*SCALE,Vector3(w,h,1.0/SCALE)*SCALE,
+				room.finishes.finish("volume"+str(volume),Color.WHITE,1.0))
 
 func _lamp() -> void:
 	var base := Vector3(1.68,0,2.03)

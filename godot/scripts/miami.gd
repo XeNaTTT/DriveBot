@@ -13,19 +13,6 @@ var frame := 0
 var slow_frames := 0
 var cooldown := 0.0
 
-static func texture_finish(mat: StandardMaterial3D, wood := false) -> void:
-	mat.normal_enabled = true
-	mat.normal_texture = NORMAL
-	mat.normal_scale = 0.13
-	mat.roughness_texture = SURFACE
-	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-	mat.ao_enabled = true
-	mat.ao_texture = SURFACE
-	mat.ao_light_affect = 0.45
-	mat.uv1_scale = Vector3(1,6,1) if wood else Vector3.ONE*2
-	mat.clearcoat_enabled = wood
-	mat.clearcoat = 0.32
-
 func setup(env: Environment, sun: DirectionalLight3D, indoor: bool) -> void:
 	sun.shadow_blur = 1.65
 	sun.directional_shadow_blend_splits = true

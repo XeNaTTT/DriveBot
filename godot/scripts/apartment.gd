@@ -9,6 +9,9 @@ var blocked := {}
 var center: Vector3
 var axes: Basis
 var story := false
+var floor_photo := ""
+var photo := ""
+var surface_kind := ""
 
 func read(data: Array) -> void:
 	for s in data.slice(0,128):
@@ -20,7 +23,8 @@ func read(data: Array) -> void:
 
 func floor_tile(city, p: Vector3, cell: Vector2i) -> void:
 	var grain := posmod(cell.x*19+floori((cell.y+posmod(cell.x,4))/6.0),4)
-	city.box(p-Vector3.UP*0.1,Vector3(11.93,0.2,11.98),WOOD[grain])
+	var material: Material = city.finishes.finish("oak",WOOD[grain] if floor_photo.is_empty() else Color.WHITE,48.0,floor_photo)
+	city.material_box(p-Vector3.UP*0.1,Vector3(11.93,0.2,11.98),material)
 
 func part(city, local: Vector3, size: Vector3, tint: Color, solid := false) -> void:
 	var pos := center+axes*local
@@ -38,7 +42,20 @@ func part(city, local: Vector3, size: Vector3, tint: Color, solid := false) -> v
 				if x==0 and z>=-1 and z<=(5 if story else 0): return
 				covered.append(Vector2i(x,z))
 		for cell in covered: blocked[cell] = true
-	city.oriented_box(pos,size,tint,axes,solid)
+	var legs_only := size.x==6 and size.z==6
+	var main := not legs_only and (surface_kind=="seat" or solid or surface_kind=="cabinet" and size.z==1.5)
+	if surface_kind in ["window","wall"] and (not main or photo.is_empty()):
+		if main and surface_kind=="wall":
+			var paper := "rose" if center.x<0 else "lagoon"
+			city.material_box(pos,size,city.finishes.finish(paper,Color.WHITE,1.2*SCALE),axes,true)
+		else:
+			city.oriented_box(pos,size,tint,axes,solid)
+		return
+	var finish := "linen" if surface_kind=="seat" and main else "oak"
+	var capture := photo if main else ""
+	var mat: Material = city.finishes.finish(finish,tint if capture.is_empty() else Color.WHITE,
+		28.0 if finish=="linen" and capture.is_empty() else 48.0,capture)
+	city.material_box(pos,size,mat,axes,solid)
 
 func measured(surface: Dictionary, base: Color) -> Color:
 	var encoded = surface.get("tint")
@@ -48,7 +65,10 @@ func measured(surface: Dictionary, base: Color) -> Color:
 
 func build(city, arrival: bool) -> void:
 	story = arrival
+	var boards := 0
 	for s in surfaces:
+		surface_kind = s.kind
+		photo = s.get("photo","") if s.get("photo") is String else ""
 		center = Vector3(s.x,0,s.z)*SCALE
 		axes = Basis(Vector3.UP,s.yaw)
 		var w := float(s.width)*SCALE
@@ -74,6 +94,10 @@ func build(city, arrival: bool) -> void:
 					part(city,Vector3(w*((i+0.5)/cushions-0.5),h*0.95,0),Vector3(w/cushions-0.6,h*0.1,d),Color("36aaaa"))
 				part(city,Vector3(0,h*1.35,-d*0.43),Vector3(w,h*0.9,d*0.14),Color("258e91"),true)
 			"cabinet":
+				if boards<2 and w>0.6*SCALE and h>0.66*SCALE:
+					var detail := preload("res://scripts/room_details.gd").new(city,SCALE,center,axes)
+					detail.notes(Vector3(0,h*0.75,d/2+2)/SCALE)
+					boards += 1
 				part(city,Vector3.UP*h/2,Vector3(w,h,d),measured(s,Color("80422f")),true)
 				for i in 3:
 					part(city,Vector3(0,h*(i+0.5)/3,d/2),Vector3(w-1,h/3-1,1.5),Color("cf8153"))

@@ -1,4 +1,7 @@
-extends Node3D
+extends CharacterBody3D
+var model := Node3D.new()
+var impacts := 0
+var hull := BoxShape3D.new()
 const Models = preload("res://scripts/ar_models.gd")
 const NAVY := Color("09101f")
 const GLASS := Color("173d52")
@@ -23,11 +26,17 @@ func block(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> MeshIns
 	return piece
 
 func build(stars: int) -> void:
+	hull.size = Vector3(3.35,2.55,6.18)
+	var collider := CollisionShape3D.new()
+	collider.shape = hull
+	collider.position.y = 0.36
+	add_child(collider)
+	add_child(model)
 	var suv := stars>=3
 	var sport := stars==2
 	var top := 0.356 if suv else (0.255 if sport else 0.315)
 	var shell := Node3D.new()
-	add_child(shell)
+	model.add_child(shell)
 	shell.scale = Vector3.ONE*6
 	block(shell,Vector3(0.447,0.183,0.97),Vector3(0,0.035,0),NAVY)
 	block(shell,Vector3(0.39,top-0.09,0.69 if suv else 0.54),Vector3(0,top/2+0.035,-0.064),GLASS)
@@ -46,7 +55,7 @@ func build(stars: int) -> void:
 		for end in [-1,1]:
 			var wheel := Models.wheel(suv)
 			wheel.position = Vector3(1.38*side,-0.78,end*1.98)
-			add_child(wheel)
+			model.add_child(wheel)
 
 func launch() -> void:
 	helicopter = Node3D.new()
@@ -85,3 +94,24 @@ func track(dt: float, point: Vector3, stars: int) -> void:
 	rotor.rotate_y(dt*35)
 	tail.rotate_x(dt*40)
 	lamp.look_at(point)
+
+func clear_pose(pose: Transform3D) -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = hull
+	query.transform = pose.translated(Vector3.UP*0.36)
+	query.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
+
+func approach(target: Vector3, distance: float, walking: bool, speed: float, dt: float) -> void:
+	var gap := distance-(4.25 if walking else 6.85)
+	var delta := target-global_position
+	delta.y = 0
+	if gap<=0 or delta.length()<0.1: return
+	var yaw := rotate_toward(rotation.y,atan2(delta.x,delta.z),dt*4.5)
+	if clear_pose(Transform3D(Basis(Vector3.UP,yaw),global_position)): rotation.y = yaw
+	var push := delta.limit_length(minf(speed*dt,gap))
+	var collision := move_and_collide(push)
+	if collision:
+		var slide := collision.get_remainder().slide(collision.get_normal())
+		slide.y = 0
+		move_and_collide(slide)

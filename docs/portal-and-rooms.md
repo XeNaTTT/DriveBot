@@ -14,7 +14,7 @@ Beim AR-Start eine Stadt wählen und den ursprünglichen Bereich langsam zeigen.
 
 ### Wohnungsnachbau und Ladebild
 
-RallyRoomAtlas wertet beim Durchfahren bis zu 128 nahe ARKit-Flächen aus. Position, Drehung und Maße werden relativ zur Portalzelle in Metern gespeichert. Kamerabilder werden weder gespeichert noch übertragen. Godot baut aus den Daten Holzböden, Wände, Fenster, Tische, Sitzmöbel und Schränke. Bei fehlender Klassifizierung schätzt die App den Möbeltyp aus der Höhe. Form, Farbe und Details sind stilisiert. Nicht gescannte oder verdeckte Möbel können fehlen. Die Höhe der Tischplatte ermöglicht das Durchfahren, die Beine sind Hindernisse. Die Routenplanung überspringt blockierte Zellen. Die Story behält ihre tropische Einfahrt. Ältere Karten ohne Flächendaten öffnen weiterhin ihre Straßenwelt.
+RallyRoomAtlas wertet beim Durchfahren bis zu 128 nahe ARKit-Flächen aus. Position, Drehung und Maße werden relativ zur Portalzelle in Metern gespeichert. Bei normalem Tracking prüft die App ungefähr alle 0,8 Sekunden, ob eine erkannte Fläche ausreichend groß und frontal im Kamerabild liegt. Sie entzerrt je einen quadratischen Bildausschnitt für den Boden und bis zu 16 weitere Flächen und speichert ihn als JPEG mit 256 × 256 Pixeln in der lokalen Weltdatei. Die App speichert weder vollständige Kamerabilder noch Video. Die Weltdateien haben iOS-Dateischutz und sind vom Backup ausgeschlossen. Bei Stromsparmodus oder Speicherdruck pausiert die Aufnahme. Für eine gute Abdeckung die Mitte der Flächen vor dem Durchfahren des Portals kurz im Bild halten. Verdeckungen oder Spiegelungen können im Ausschnitt sichtbar bleiben. Godot baut aus den Daten Holzböden, Wände, Fenster, Tische, Sitzmöbel und Schränke. Bei fehlender Klassifizierung schätzt die App den Möbeltyp aus der Höhe. Godot kachelt die Fotos auf den vereinfachten Geometrien und schätzt feine Normalen aus Helligkeitsunterschieden. Fehlende Aufnahmen ersetzt das Spiel durch vorbereitete Materialien. Ältere Karten enthalten keine Fotos. Für Fototexturen ist ein neuer Scan nötig. Nicht gescannte oder verdeckte Möbel können fehlen. Die Höhe der Tischplatte ermöglicht das Durchfahren, die Beine sind Hindernisse. Die Routenplanung überspringt blockierte Zellen. Die Story behält ihre tropische Einfahrt. Ältere Karten ohne Flächendaten öffnen weiterhin ihre Straßenwelt.
 
 Beim Laden zeigt RallyDigitalView das Sonnenuntergangsbild der Garage. Der Balken folgt den gelesenen Bytes von WebAssembly und Spielpaket bis 95 %. Erst Godots Meldung `ready` schließt ihn ab. Mit ‹ AR lässt sich der Ladevorgang abbrechen.
 
@@ -28,11 +28,15 @@ Im iOS-Profilmenü der Garage öffnet „Wohnzimmer“ ohne Anmeldung, AR-Scan o
 
 ## Gespeicherte Godot-Welten
 
-Nach der ersten Godot-Meldung `ready` speichert iOS die betretene Karte lokal in Application Support/RallyWorlds-v1. Gleiche Zellmengen teilen sich einen Eintrag. Die ursprüngliche Reihenfolge bleibt für die Gebäude erhalten. Die Welten sind wie die Rekorde gerätebezogen und auch für Gäste verfügbar. Im Profilmenü der Garage startet „Godot-Welt 1“ direkt am Portal mit aktuellem Punktestand. Rückportal und „‹ Menü“ führen zur Garage.
+Nach der ersten Godot-Meldung `ready` speichert iOS die betretene Karte lokal in Application Support/RallyWorlds-v1. Gleiche Zellmengen teilen sich einen Eintrag. Die Reihenfolge des Scans bestimmt die Wohnhäuser. Für Läden sucht das Spiel vom Portal aus erreichbare Straßenränder. Die Welten sind wie die Rekorde gerätebezogen und auch für Gäste verfügbar. Im Profilmenü der Garage startet „Godot-Welt 1“ direkt am Portal mit aktuellem Punktestand. Rückportal und „‹ Menü“ führen zur Garage.
 
 ## Fahrzeuge, Aufträge und Fortschritt
 
 Im Stand führt „Aussteigen“ in den Fußmodus. Über „Ausrüstung“ wählt man ein eingesammeltes Werkzeug. Nahe einem Fahrzeug wird „Übernehmen“ angeboten. Bei einem Laden erscheint der Artikel mit Preis. Die fünf Läden bieten NOS, Motorrad, Sirene, Flügel und Raketen an. Beim Start über die Garage gilt das Inventar für die aktuelle Fahrt. Beim Portalstart bucht die App Käufe im Inventar der laufenden AR-Sitzung. Geld, Punkte und Auftragsfortschritt bleiben lokal gespeichert.
+
+In der Küstenstadt stehen die fünf Läden an beiden Seiten des Boulevards. Das Schild über dem Eingang zeigt den Preis. Zu Fuß an die grüne Bodenmarkierung gehen und den Artikel antippen. NOS kostet 50 Dollar, das Motorrad 250, Sirene und Flügel je 150 und die Rakete 300. Auf kleinen Scans teilen sich zwei Geschäfte bei Bedarf eine Straßenkante.
+
+Für einen Messerschlag ein fremdes Fahrzeug aus kurzer Distanz ansehen und „Messer“ antippen. Drei Treffer zerstören den Wagen. Ein Geldbündel bleibt am Boden liegen und bringt beim Darüberlaufen oder Darüberfahren einmalig 50 Dollar. Nach 34 Sekunden verfällt es. Das Fahrzeug kann nach 35 Sekunden wieder erscheinen, wenn der Platz frei ist. Eigene Fahrzeuge, Missionsobjekte und Läden werfen kein Geld ab.
 
 „JOBS“ öffnet die zehn Auftragsarten. Das iOS-Spiel übergibt die 30 Vorlagen aus RallyMissionCatalog mit Titel, Stufe, Prämie und Fahndungssternen. Die nächste Auswahl zeigt Varianten und gesperrte Stufen. Rampenaufgaben und Rennen mit vier Gegnern stehen im Wohnzimmer zur Verfügung. Beim Abschluss prüft iOS die Auftrags-ID und die Stufe und zahlt über RallyMissionRewards aus. Freie Fahrt kann nach 90–180 Sekunden eines von sechs zeitlich begrenzten Ereignissen auslösen.
 
@@ -42,7 +46,7 @@ Godot nutzt eigene Fahrphysik, Wegpunkte, Verkehrs- und Verfolgungslogik. Insbes
 
 Die Binärdateien in `godot/data/ar` werden mit `python3 tools/export_ar.py` aus den USDZ-Dateien unter `ios/Runner/RallyAssets` erzeugt. Dafür werden usd-core und numpy benötigt. Die erzeugten Dateien gehören ins Repository. Der iOS-Build verwendet sie offline. Die Positionsdaten und Normalen bleiben erhalten, die Dreiecksreihenfolge und UV-Achse werden an Godot angepasst. Zusammengefallene Texturkoordinaten der Fahrzeugenden werden innerhalb derselben Lackfläche neu projiziert. Räder, Motorrad und Polizeifahrzeuge folgen den prozeduralen Vorlagen aus Swift. Godot baut sie mit eigenen Meshes auf.
 
-Der Build führt zusätzlich `tests/gameplay.gd` aus. Dieser Test prüft Modelle, die zehn Auftragsabläufe mit simulierten Positionen, Abbruch, Zeitlimit, Ausrüstung, Hubschrauber, Fahrzeugwechsel und Trümmer. Die native WebKit-Kommunikation muss separat auf iOS geprüft werden.
+Der Build führt zusätzlich `tests/gameplay.gd` aus. Dieser Test prüft Modelle, die zehn Auftragsabläufe mit simulierten Positionen, Abbruch, Zeitlimit, Ausrüstung, Hubschrauber, Fahrzeugwechsel und Trümmer. `tests/salvage.gd` prüft die Trefferphase, Fahrzeugzerstörung, Abholung zu Fuß und im Wagen sowie Ladenstandorte und Käufe. iOS verbucht pro fortlaufender Abholnummer im WebView eine feste Summe. Beim Gerätetest Geld einsammeln, die Karte wechseln, einkaufen und nach der Rückkehr in AR den Kontostand überprüfen.
 
 ## Abnahme auf dem iPhone
 
@@ -122,3 +126,18 @@ In Godot die Tests `tests/room_vehicles.gd`, `tests/room_boundary_test.gd` und `
 Im Weltenmenü der Garage startet „Neues Spiel“ nach Rückfrage einen eigenen lokalen Spielstand. Der ursprüngliche Spielstand behält seine alten Schlüssel und Verzeichnisse. „Spielstände“ wechselt zwischen den Partien. „Neue Welt erstellen“ behält Punkte und Story der aktiven Partie. „Scan kopieren“ übernimmt nach erfolgreicher AR-Ausrichtung nur den räumlichen Scan aus einer anderen Partie. Dabei entsteht eine neue Welt-ID.
 
 Zum Gerätetest mit einem bestehenden Spiel Punkte sammeln, die Garage öffnen und „Neues Spiel“ zuerst abbrechen, dann bestätigen. Mit 0 Punkten einen Scan kopieren. Beim Einstieg sind das versteckte Gewehr und die Telefonzelle verfügbar. Nach den drei Signalen werden Stadt und Verkehr aktiv. Nach der ersten Ankunft durch das Portal erscheinen in AR einzelne Nebenaufträge. Ein abgeschlossener Nebenauftrag schaltet Rennen frei. Im digitalen Modus die Ausfahrt in Fahrtrichtung und den Rückweg durch das Tor prüfen. Nach einem App-Neustart beide Spielstände auf getrennte Punkte, Missionen, Geld, Räume und Kampagnen prüfen.
+## Fahrzeugwechsel und Innenraum
+
+Beim Übernehmen hält der Fahrer das Zielauto am Standort des Verkehrsfahrzeugs und übernimmt seine Ausrichtung. Der zurückgelassene Wagen bleibt dort, wo der Spieler ausgestiegen ist. RESET verwendet während der Fahrt den Übernahmeort. Beim erneuten Laden der Küstenstadt bleibt der Stellplatz des gespeicherten Autos frei. Die gespeicherten Fahrzeugprofile betreffen Autos, das Motorrad gehört zum Sitzungsinventar.
+
+Die Tests `gameplay.gd` und `salvage.gd` prüfen den Wechsel nach mehreren Physikschritten, beim Reset und beim Laden der Küstenstadt. Die Verfolgung ist an ein befahrbares Routennetz gebunden. Auf der Küstenkarte gibt es geparkte Autos und Kampagnenfahrten, aber keine freie Polizeiverfolgung wie im Wohnzimmer. Ein dichtes Fußgängersystem und animierte Tür- und Einsteigesequenzen fehlen.
+
+Für die Innenraummaterialien erzeugt `python3 ios/scripts/room_materials.py` mit NumPy, Pillow und DejaVu Serif Bold die Farb-, Normalen- und Rauheitskarten sowie die Buchrücken. Bei einem Neuimport Mipmaps aktiviert lassen. `visuals.gd` prüft auch einen JPEG-Testausschnitt auf Tisch und Boden. Auf dem iPhone eine neue Welt speichern und aus der Garage erneut öffnen. Die Holzmaserung und den Bezug mit dem Original vergleichen und zusätzlich eine alte Welt ohne Fotos starten.
+
+## Bremsen, Verfolgung und Wohnungsdetails
+
+Beim Bremsen bleibt der Wagen stehen, solange die Taste gedrückt ist. Zum Rückwärtsfahren im Stand loslassen und erneut drücken. Die Eingabe berücksichtigt auch zwei Berührungen innerhalb eines Physikschritts. Auf dem iPhone nach längerem Stillstand und mit gleichzeitiger Lenkung prüfen.
+
+Streifenwagen bremsen vor dem Spieler ab und prüfen beim Lenken und Fahren ihre Kollisionsform. Drei Treffer mit Messer oder Gewehr, ein Raketentreffer oder ein harter Fahrzeugaufprall können den Streifenwagen zerstören. Treffer unterbrechen die Festnahme. Nach der Zerstörung endet die Verfolgung und ein Geldbündel bleibt zurück.
+
+Das Wohnzimmer enthält eine Küchenzeile, Deckenlicht und eine Lichterkette. In gescannten Räumen bleiben Fototexturen erhalten. Wände ohne Foto erhalten eine der beiden mit `python3 ios/scripts/room_wallpaper.py` erzeugten Tapeten. Die Küche ist Teil des mitgelieferten Wohnzimmers.
