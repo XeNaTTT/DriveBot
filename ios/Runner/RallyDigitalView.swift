@@ -98,6 +98,11 @@ struct RallyDigitalBills {
   private var rewards: RallyMissionRewards?
   private var job: (id: String, kind: String, start: Double)?
   private var lastAward = 0.0
+  func showStandings(_ summary: String) {
+    guard let data = try? JSONEncoder().encode(summary) else { return }
+    browser?.evaluateJavaScript("window.gpStandings="+String(decoding:data,as:UTF8.self),completionHandler:nil)
+  }
+  var grandPrixEvent: ((String)->Void)?
   var active:Bool { browser != nil }
 
   func open(in root: UIView, map: String, replay: Bool = false, vehicle: String,
@@ -197,6 +202,7 @@ struct RallyDigitalBills {
   func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
     guard let web=browser, message.webView === web, message.frameInfo.isMainFrame,
           web.url?.isFileURL==true, let event=message.body as? String else { return }
+    if event == "ready" || event.hasPrefix("gp:") { grandPrixEvent?(event) }
     if event.hasPrefix("load:"), pendingMap != nil, let percent = Int(event.dropFirst(5)), (0...95).contains(percent) {
       meter?.setProgress(Float(percent)/100,animated:true)
       return
@@ -336,6 +342,7 @@ struct RallyDigitalBills {
     garageMotion?.stopDeviceMotionUpdates()
     garageMotion=nil; sending=false; neutral=nil
     browser=nil
+    grandPrixEvent=nil
     confiscate=nil
     credit=nil
     progress=nil

@@ -40,11 +40,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private let story = RallyStoryDirector()
   private let booth = RallyPhoneBooth()
   private var reuseScanOnly = false
+  private lazy var grandPrix: GrandPrixWorld? = GrandPrixFeature.enabled ? try? GrandPrixWorld(vehicle:vehicleID) : nil
   private var racesAvailable:Bool {
-    RallyRecords.shared.chapter.canRace(completed:missionProgress.snapshot.totalCompleted)
+    if GrandPrixFeature.enabled { return false }
+    return RallyRecords.shared.chapter.canRace(completed:missionProgress.snapshot.totalCompleted)
   }
   private var boothAvailable:Bool {
-    !story.active && !RallyRecords.shared.chapter.arrived && !missionDirector.hasActiveMission &&
+    if GrandPrixFeature.enabled {
+      return (grandPrix?.phone == true || grandPrix?.state.phase == .grandPrixFinished) && !police.arrestPending
+    }
+    return !story.active && !RallyRecords.shared.chapter.arrived && !missionDirector.hasActiveMission &&
     missionDirector.previewedOffer == nil && !checkpointRace.isActivelyRacing && police.stars==0 &&
     !police.arrestPending && (mode == .driving || mode == .onFoot)
   }
@@ -52,6 +57,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   @objc private func answerPhone() {
     guard boothAvailable, phase == .ready, !trackingInterrupted, !booth.answer.isHidden,
           !booth.presenting, settingsPanel.isHidden else { return }
+    if let gp = grandPrix {
+      guard mode == .onFoot else { portal.message("Erst aussteigen"); return }
+      do {
+        if gp.state.phase == .grandPrixFinished { try gp.newCup() }
+        try gp.accept()
+        booth.clear(coordinator)
+        portal.message("Zurück zum Wagen · Strecke erkunden")
+      } catch { portal.message("Spielstand konnte nicht gespeichert werden") }
+      return
+    }
     releaseInputs()
     portal.interrupt()
     physics.setPaused(true)
@@ -79,7 +94,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard phase == .ready, settingsPanel.isHidden, !trackingInterrupted, !physicsFailed,
           let car=currentCar, let frame=arView.session.currentFrame, case .normal=frame.camera.trackingState,
           simd_length(car.position)<1000 else { booth.answer.isHidden=true; story.pause(); portal.interrupt(); return false }
-    let taxi=story.taxi || missionDirector.exploringTaxi
+    let taxi=grandPrix?.state.mission == .taxi || story.taxi || missionDirector.exploringTaxi
     let pos=car.position
     if link.timestamp >= pressureUntil, !ProcessInfo.processInfo.isLowPowerModeEnabled {
       portal.atlas.sample(frame,floorY:pos.y)
@@ -88,9 +103,22 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       portal.atlas.update(district,player:pos,camera:arView.cameraTransform.translation,taxi:taxi,now:link.timestamp)
       if missionDirector.exploringTaxi { missionDirector.routeTaxi(to:portal.atlas.target) }
     }
+    if GrandPrixFeature.enabled && grandPrix == nil {
+      message.text = "Grand Prix konnte nicht geladen werden"
+      return false
+    }
+    if let gp = grandPrix {
+      gp.tick(root:root,view:arView,portal:portal,district:district,coordinator:coordinator,
+              car:pos,driving:mode == .driving,now:link.timestamp,
+              allowed:link.timestamp>=pressureUntil && ProcessInfo.processInfo.thermalState.rawValue<2)
+    }
     if boothAvailable {
       let player=avatar?.root.position(relativeTo:nil) ?? pos
       booth.update(arView,district:district,portal:portal,coordinator:coordinator,player:player,now:link.timestamp)
+      if let gp = grandPrix {
+        booth.answer.setTitle(gp.phone ? "  ☎ ANRUF  " : "  NEUER GRAND PRIX  ",for:.normal)
+        if mode != .onFoot { booth.answer.isHidden = true }
+      }
     } else { booth.answer.isHidden=true }
     portal.atlas.phone = booth.point
     if story.active {
@@ -104,11 +132,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
       guard story.finale else { portal.interrupt(); return false }
     }
-    guard RallyRecords.shared.chapter.open else { portal.interrupt(); return false }
+    guard grandPrix?.ready ?? RallyRecords.shared.chapter.open else { portal.interrupt(); return false }
     let drive = !police.arrestPending && mode == .driving && !checkpointRace.isActivelyRacing && lastSpeed.isFinite &&
       lastSpeed>0.015 && (lastValidState?.groundedWheelCount ?? 0)>0 && world.damage.health>0
     guard portal.tick(arView,district:district,coordinator:coordinator,car:pos,now:link.timestamp,
-                      epoch:stuntGeneration,driving:drive,story:story.finale,notify:{
+                      epoch:stuntGeneration,driving:drive,story:grandPrix != nil || story.finale,notify:{
                         self.play("best",volume:0.6)
                         if self.story.finale { self.story.opening() }
                       }),
@@ -116,7 +144,20 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           let map=portal.atlas.export(at:gate,points:RallyWorldPortal.score,anchors:frame.anchors) else { return false }
     portal.interrupt()
     let chapterCrossing=story.finale
-    guard portal.digital.open(in:root,map:map,vehicle:car.profile,progress:missionProgress,
+    let source: String
+    if let gp = grandPrix {
+      do { source = try gp.payload(map) } catch { portal.message("Kurs nicht verfügbar"); return false }
+      portal.digital.grandPrixEvent = { [weak self,weak gp] event in
+        guard let self, let gp else { return }
+        do {
+          try gp.event(event) { id, amount in
+            _ = self.world.inventory.awardMission(id:id,amount:amount)
+          }
+          if gp.state.phase == .results { self.portal.digital.showStandings(gp.summary) }
+        } catch { self.portal.digital.showStandings("Speichern fehlgeschlagen · Rennen erneut starten") }
+      }
+    } else { source = map }
+    guard portal.digital.open(in:root,map:source,vehicle:car.profile,progress:missionProgress,
       inventory:world.inventory,storySpeed:chapterCrossing ? lastSpeed : nil,storyYaw:portal.exitYaw(car.yaw),
       arrival:{ [weak self] in self?.story.arrival() },buy:{ [weak self] item in
       self?.world.inventory.purchase(item) ?? false
@@ -127,6 +168,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self?.digitalArrest=true
     },onReturn:{ [weak self] in
       guard let self else { return }
+      if let gp = self.grandPrix {
+        do { try gp.returned() } catch { self.portal.message("Rückkehr nicht gespeichert") }
+        self.portal.clear(self.coordinator)
+      }
       if self.story.finale { self.story.retry() }
       else if chapterCrossing { self.portal.clear(self.coordinator) }
       self.calibrateSteering()
@@ -134,8 +179,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.returningAfter=self.arView.session.currentFrame?.timestamp ?? 0
       self.arView.isHidden=false
       self.arView.session.run(config)
-    }) else { portal.message("Godot fehlt im Build"); return false }
-    if story.finale {
+    }) else { try? grandPrix?.returned(); portal.message("Godot fehlt im Build"); return false }
+    if grandPrix != nil || story.finale {
       let flash=UIView(frame:root.bounds)
       flash.isUserInteractionEnabled=false
       flash.backgroundColor = .white
@@ -431,6 +476,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   private func startSession(_ restored:ARWorldMap? = nil) {
+    grandPrix?.clear(coordinator)
     booth.clear(coordinator)
     story.reset(coordinator)
     portal.clear(coordinator)
@@ -1195,6 +1241,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    grandPrix?.clear(coordinator)
     booth.clear(coordinator)
     story.reset(coordinator)
     portal.clear(coordinator)
@@ -1306,7 +1353,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var memoryGuard = RallyMemoryGuard()
 
   private var pressurePending = false
-  @MainActor func memoryWarning() { story.trim(); pressurePending = true }
+  @MainActor func memoryWarning() { grandPrix?.suspend(); story.trim(); pressurePending = true }
   @MainActor private func reduceQuality(at now: Double, memoryWarning: Bool = false) {
     coastalSun?.isEnabled = false
     let first = now >= pressureUntil
@@ -2243,7 +2290,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           guard rrTrackWalker(mode == .driving, true, model.root.isEnabled) else { return nil }
           return model.root.convert(position: [0,height/2,0], to: nil)
         }
-        let missionTarget = story.guide ?? (missionDirector.exploringTaxi ? portal.atlas.waypoint : nil)
+        let missionTarget = grandPrix?.guide ?? story.guide ?? (missionDirector.exploringTaxi ? portal.atlas.waypoint : nil)
           ?? missionDirector.activeTargetPoint ?? (checkpointRace.isActivelyRacing ? nil : portal.position)
           ?? (boothAvailable ? booth.point : nil)
         let missionColor = missionDirector.activeGiverColorHex.map { hex in
@@ -2409,7 +2456,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         if let raceReq = missionDirector.consumeRaceLaunchRequest() {
           checkpointRace.startMissionRace(course: raceReq.course, variant: raceReq.variant, in: arView)
         }
-        if RallyRecords.shared.chapter.arrived, !checkpointRace.isActivelyRacing, !story.active && !missionDirector.hasActiveMission {
+        if !GrandPrixFeature.enabled, RallyRecords.shared.chapter.arrived, !checkpointRace.isActivelyRacing, !story.active && !missionDirector.hasActiveMission {
           let trafficDesc = district.fleet.cars.compactMap { car -> RallyTrafficVehicleDescriptor? in
             guard let model = car.model, car.control != .player else { return nil }
             return RallyTrafficVehicleDescriptor(id: car.id, position: car.position, modelName: model.title, colorName: car.colorName)

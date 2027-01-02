@@ -25,7 +25,10 @@ var flip_time := 0.0
 var scan := preload("res://scripts/scan_world.gd").new()
 var jobs
 const MissionHUD = preload("res://scripts/mission_hud.gd")
-var missions: MissionHUD
+var missions: MissionHUD:
+	get:
+		if missions==null: missions = MissionHUD.new()
+		return missions
 static var prefer_coast:=false
 var has_scan:=false
 var driver
@@ -65,7 +68,6 @@ func _ready() -> void:
 	speed = Label.new()
 	stats = Label.new()
 	pad = preload("res://scripts/rally_controls.gd").new()
-	missions = preload("res://scripts/mission_hud.gd").new()
 	has_scan=scan.active()
 	if has_scan and prefer_coast: scan.use_coast()
 	display_points=scan.points

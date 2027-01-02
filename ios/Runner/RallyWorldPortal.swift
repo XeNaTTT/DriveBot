@@ -106,7 +106,7 @@ import UIKit
   func interrupt() { last=nil; armed=false }
   func tick(_ view:ARView, district:RallyDistrict, coordinator:RallySceneCoordinator, car:SIMD3<Float>,
             now:Double, epoch:UInt, driving:Bool, story:Bool=false, notify:()->Void) -> Bool {
-    guard permanent else { return false }
+    guard permanent || (story && GrandPrixFeature.enabled) else { return false }
     if now>=check {
       check=now+1
       var replace = position == nil

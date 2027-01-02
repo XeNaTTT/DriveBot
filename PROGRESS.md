@@ -30,3 +30,7 @@ items.gd and race_session.gd add timed zones, two slots, roulette, eleven effect
 # Phases 6–7, Godot scene
 
 game.gd and scan_world.gd route GP payloads to race_director.gd, track_view.gd and race_hud.gd. Procedural deck, rails, coloured sky, lamps, existing cars, buildings, touch controls and map added. Both stress runs finished 2400/2400, slowest 136.86 s without items and 139.01 s with items. gp_scene.gd exposed missing House_ prefixes and unused legacy nodes. After correcting both, startup, acceleration and node release passed without reported errors or leaks. No display or device review yet. Native bridge and standings pending.
+
+# Phase 7, native integration
+
+GrandPrixWorld.swift connects the selected vehicle and slot, sequential booth and driving objectives, background planner, protected descriptor, Web payload and return. ArRacingView.swift gates legacy missions and portal. RallyDigitalView.swift routes start/finish and sends the authoritative standings to race_director.gd. GrandPrixCampaign now defaults on, with explicit false for legacy. Swift sources parse on Linux and the campaign test passes. Godot 4.6.3 controls, drive, missions, GP scene and item tests passed after fixing lazy legacy HUD initialization. iOS SDK compilation, device tests, advanced presentation and race tuning pending. Objective counts within a mission currently restart after interruption.

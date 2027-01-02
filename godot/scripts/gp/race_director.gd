@@ -36,7 +36,14 @@ func setup(scan) -> bool:
 	return true
 
 func _physics_process(dt: float) -> void:
-	if done or race.cars.is_empty(): return
+	if done:
+		if OS.has_feature("web"):
+			var summary = JavaScriptBridge.get_interface("window").gpStandings
+			if summary is String and summary!=hud.result:
+				hud.result = summary
+				hud.queue_redraw()
+		return
+	if race.cars.is_empty(): return
 	var r := race.cars[0]
 	var gas := hud.held.has("GAS") or Input.is_action_pressed("ui_up")
 	if gas and not last_gas: pressed = clock
@@ -73,7 +80,7 @@ func finish() -> void:
 	var r := race.cars[0]
 	for car in race.cars: times.append(roundi(car.finish*1000) if car.finish>0 else null)
 	var result := {"track":race.road.track_id,"times":times,"bestLap":roundi(r.best*1000),
-		"passes":r.passes,"driftMS":roundi(r.longest*1000),"pickups":race.items.slots[0].pickups}
+		"toll":race.items.slots[0].toll,"passes":r.passes,"driftMS":roundi(r.longest*1000),"pickups":race.items.slots[0].pickups}
 	bridge.send("gp:finish:"+JSON.stringify(result))
 	hud.result = "ZIEL   %d / 6     %.2f s     Beste Runde %.2f s\n" % [race.order.find(0)+1,r.finish,r.best]
 	for i in 6:

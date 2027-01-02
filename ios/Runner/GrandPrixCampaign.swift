@@ -1,7 +1,7 @@
 import Foundation
 
 enum GrandPrixFeature {
-  static var enabled: Bool { UserDefaults.standard.bool(forKey: "roomRalley.grandPrix.v3") }
+  static var enabled: Bool { (UserDefaults.standard.object(forKey: "roomRalley.grandPrix.v3") as? Bool) ?? true }
 }
 
 enum GPPhase: String, Codable {
@@ -43,9 +43,10 @@ struct GPResult: Codable {
   // Indexed by driver. Missing times represent DNF.
   let times: [Int?]
   let bestLap: Int?
+  var toll: Int? = nil
   let passes, driftMS, pickups: Int
   var valid: Bool {
-    times.count == 6 && times.allSatisfy { ($0 ?? 1) > 0 && ($0 ?? 1) <= 86_400_000 } &&
+    (0...3).contains(toll ?? 0) && times.count == 6 && times.allSatisfy { ($0 ?? 1) > 0 && ($0 ?? 1) <= 86_400_000 } &&
       [passes,driftMS,pickups].allSatisfy { (0...86_400_000).contains($0) } &&
       (bestLap.map { $0 > 0 && $0 <= (times.first.flatMap { $0 } ?? 0) } ?? true)
   }

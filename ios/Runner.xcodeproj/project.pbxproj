@@ -63,6 +63,7 @@
 		DBA60000000000000000000F /* RallyWalkingSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA60000000000000000010F /* RallyWalkingSurface.swift */; };
 		DBA50000000000000000000F /* RallySteeringPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA50000000000000000010F /* RallySteeringPanel.swift */; };
 		DB710000000000000000000F /* RallyRoomAtlas.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB710000000000000000010F /* RallyRoomAtlas.swift */; };
+		DB794000000000000000000F /* GrandPrixWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB794000000000000000010F /* GrandPrixWorld.swift */; };
 		DB793000000000000000000F /* TrackGenerationPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB793000000000000000010F /* TrackGenerationPipeline.swift */; };
 		DB792000000000000000000F /* RoomCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB792000000000000000010F /* RoomCaptureService.swift */; };
 		DB790000000000000000000F /* GrandPrixCampaign.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB790000000000000000010F /* GrandPrixCampaign.swift */; };
@@ -162,6 +163,7 @@
 		DBA60000000000000000010F /* RallyWalkingSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyWalkingSurface.swift; sourceTree = "<group>"; };
 		DBA50000000000000000010F /* RallySteeringPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallySteeringPanel.swift; sourceTree = "<group>"; };
 		DB710000000000000000010F /* RallyRoomAtlas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyRoomAtlas.swift; sourceTree = "<group>"; };
+		DB794000000000000000010F /* GrandPrixWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandPrixWorld.swift; sourceTree = "<group>"; };
 		DB793000000000000000010F /* TrackGenerationPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackGenerationPipeline.swift; sourceTree = "<group>"; };
 		DB792000000000000000010F /* RoomCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomCaptureService.swift; sourceTree = "<group>"; };
 		DB790000000000000000010F /* GrandPrixCampaign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandPrixCampaign.swift; sourceTree = "<group>"; };
@@ -297,6 +299,7 @@
 				DBA60000000000000000010F /* RallyWalkingSurface.swift */,
 				DBA50000000000000000010F /* RallySteeringPanel.swift */,
 				DB710000000000000000010F /* RallyRoomAtlas.swift */,
+				DB794000000000000000010F /* GrandPrixWorld.swift */,
 				DB793000000000000000010F /* TrackGenerationPipeline.swift */,
 				DB792000000000000000010F /* RoomCaptureService.swift */,
 				DB790000000000000000010F /* GrandPrixCampaign.swift */,
@@ -517,6 +520,7 @@
 				DBA60000000000000000000F /* RallyWalkingSurface.swift in Sources */,
 				DBA50000000000000000000F /* RallySteeringPanel.swift in Sources */,
 				DB710000000000000000000F /* RallyRoomAtlas.swift in Sources */,
+				DB794000000000000000000F /* GrandPrixWorld.swift in Sources */,
 				DB793000000000000000000F /* TrackGenerationPipeline.swift in Sources */,
 				DB792000000000000000000F /* RoomCaptureService.swift in Sources */,
 				DB790000000000000000000F /* GrandPrixCampaign.swift in Sources */,
