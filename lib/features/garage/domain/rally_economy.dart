@@ -143,9 +143,8 @@ class RallyWallet {
 class RallyEconomy {
   RallyEconomy({
     RallyEconomyConfiguration configuration = const RallyEconomyConfiguration(),
-    required RallyWallet wallet,
+    required this._wallet,
   }) : config = configuration,
-       _wallet = wallet,
        _paidRewards = <String>{};
 
   final RallyEconomyConfiguration config;
