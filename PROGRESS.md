@@ -22,3 +22,7 @@ TrackGenerationPipeline.swift reconstructs a connected floor component, smooths 
 # Phase 4, race simulation
 
 godot/scripts/gp/circuit.gd decodes bounded JSON coordinates and samples arc distance. race_session.gd simulates staggered starts, laps, lane control, slipstream, jumps, drift and contacts. tools/grand_prix/stress.sh feeds Swift fixtures to godot/tests/grand_prix.gd. Initial JSON round type mismatch corrected. First 200 courses reached the finish. Scene and controls pending. This uses constrained arcade motion along the course, not full rigid-body driving.
+
+# Phase 5, effects
+
+items.gd and race_session.gd add timed zones, two slots, roulette, eleven effects, towing and gap weights. gp_items.gd passed activation, cooldown, cleanup, shield and distribution checks. NPC stress rerun started. Visual feedback, toll wallet settlement and balance tuning pending.

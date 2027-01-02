@@ -28,6 +28,7 @@ class Racer:
 	var safe := 0.0
 	var passes := 0
 
+var items := preload("res://scripts/gp/items.gd").new()
 var road: Circuit
 var cars: Array[Racer] = []
 var elapsed := 0.0
@@ -77,7 +78,14 @@ func step(dt: float, autopilot := false) -> void:
 	elapsed += dt
 	for r in cars:
 		if r.finish>0: continue
-		if autopilot or r.id!=0: ai(r,dt)
+		if autopilot or r.id!=0 or items.slots[r.id].nitro>0: ai(r,dt)
+	items.update(self,dt,autopilot)
+	for r in cars:
+		if r.finish>0: continue
+		var bag := items.slots[r.id]
+		if bag.oil>0:
+			r.lateral += sin(bag.oil*6)*dt*32
+			if r.boost>0 or r.lateral*r.steer<0: bag.oil = maxf(0,bag.oil-2*dt)
 		var draft := false
 		for other in cars:
 			if other==r or other.finish>0: continue
@@ -95,9 +103,11 @@ func step(dt: float, autopilot := false) -> void:
 			r.drift = 0
 		var cap: float = 15.6+0.26*r.id+(2 if draft else 0)+(7 if r.boost>0 else 0)
 		if absf(r.lane)>road.width*0.39 and r.boost<=0: cap *= 0.68
+		cap *= 1.0+0.015*bag.toll
+		if bag.flat>0: cap *= 0.45
 		var force: float = (9.5*r.gas-1.6)/MASS[r.id]+(10 if r.boost>0 else 0)
 		if r.brake: force -= 4 if r.slide else 15
-		r.speed = maxf(0,r.speed+dt*force)
+		r.speed = maxf(0,r.speed+dt*force) if r.speed<cap or force<0 else r.speed
 		if r.speed>cap: r.speed = move_toward(r.speed,cap,dt*19)
 		r.lateral = move_toward(r.lateral,r.steer*minf(8,r.speed*0.65),dt*(10 if r.slide else 23))
 		r.lane += r.lateral*dt
@@ -147,6 +157,17 @@ func collide(a: Racer,b: Racer) -> void:
 	var sign_x := 1.0 if dx>=0 else -1.0
 	var push := (3.6-absf(dx))*sign_x
 	var bound := road.width*0.5-2
+	var attacker := a if ds>0 else b
+	var victim := b if ds>0 else a
+	var guard_bag := items.slots[victim.id]
+	if items.slots[attacker.id].ram>0 and guard_bag.shield<=0:
+		if guard_bag.kevlar>0: guard_bag.kevlar = 0
+		else: victim.lateral += 8*sign_x*(1 if victim==b else -1)
+		guard_bag.shield = 1.2
+	if guard_bag.towing:
+		items.hit(attacker,guard_bag.main)
+		guard_bag.main = -1
+		guard_bag.towing = false
 	var share: float = MASS[b.id]/(MASS[a.id]+MASS[b.id])
 	a.lane = clampf(a.lane-push*share,-bound,bound)
 	b.lane = clampf(b.lane+push*(1-share),-bound,bound)

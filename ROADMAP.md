@@ -7,7 +7,7 @@ The default remains legacy until the race path is ready. Remove the roomRalley.g
 2. Keyframe checks implemented. Extend native room atlas with privacy, depth and motion checks and bounded mesh snapshots.
 3. Planner and geometry tests passed. Persist circuits off the main thread and integrate Godot.
 4. Six-car simulation running. Connect scene, controls and results.
-5. Add pickups, counters, cooldowns and gap-dependent selection.
+5. Effects and gap selection implemented. Connect HUD and visuals.
 6. Bake surfaces and coastal lighting within Web limits.
 7. Wire portal, results, AR return and podium.
 8. Run regression, stress and device checks, then one PR and one TestFlight build.
