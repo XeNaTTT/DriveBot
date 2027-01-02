@@ -16,6 +16,9 @@ struct TrackTests {
       for race in 0..<4 {
         let track = try TrackGenerationPipeline.generate(samples,round:race,track:id)
         let data = try JSONEncoder().encode(track)
+        if let folder = ProcessInfo.processInfo.environment["GP_FIXTURES"] {
+          try data.write(to:URL(fileURLWithPath:folder).appendingPathComponent(String(fixture*4+race)+".json"))
+        }
         let decoded = try JSONDecoder().decode(TrackDescriptor.self,from:data)
         precondition(TrackValidator.valid(decoded) && previous.insert(track.line).inserted)
         let repeated = try TrackGenerationPipeline.generate(samples.reversed(),round:race,track:id)

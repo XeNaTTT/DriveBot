@@ -18,3 +18,7 @@ RoomCaptureService.swift, RallyRoomAtlas.swift, ArRacingView.swift and Runner.xc
 # Phase 3, planning
 
 TrackGenerationPipeline.swift reconstructs a connected floor component, smooths a polar room envelope, ranks six candidates and marks unsupported segments for virtual decking. TrackValidator checks the closed seam, length, grade, turning clearance and nonlocal spacing. tools/grand_prix/tracks.swift passed 400 deterministic layouts including reversed input order, connected rooms, sparse floors and malformed input after correcting the scale bound for 2x2 cells. These are geometric tests only. Physical road, portal gating, persistence and Web loading remain.
+
+# Phase 4, race simulation
+
+godot/scripts/gp/circuit.gd decodes bounded JSON coordinates and samples arc distance. race_session.gd simulates staggered starts, laps, lane control, slipstream, jumps, drift and contacts. tools/grand_prix/stress.sh feeds Swift fixtures to godot/tests/grand_prix.gd. Initial JSON round type mismatch corrected. First 200 courses reached the finish. Scene and controls pending. This uses constrained arcade motion along the course, not full rigid-body driving.
