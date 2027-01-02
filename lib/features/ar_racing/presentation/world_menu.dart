@@ -16,10 +16,14 @@ final class WorldMenu extends StatefulWidget {
 
 class _WorldMenuState extends State<WorldMenu> {
   List<String> _worlds = const [];
+  bool _legacy = true;
 
   @override
   void initState() {
     super.initState();
+    SavedWorlds.grandPrixStatus().then((title) {
+      if (mounted && title != null) setState(() => _legacy = false);
+    });
     SavedWorlds.list().then((worlds) {
       if (mounted) setState(() => _worlds = worlds);
     });
@@ -114,7 +118,7 @@ class _WorldMenuState extends State<WorldMenu> {
       ),
       onSelected: _select,
       itemBuilder: (_) => [
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+        if (_legacy && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
           const PopupMenuItem(
             value: SavedWorlds.livingRoom,
             child: Row(
@@ -131,23 +135,24 @@ class _WorldMenuState extends State<WorldMenu> {
               ],
             ),
           ),
-        for (final (index, id) in _worlds.indexed)
-          PopupMenuItem(
-            value: id,
-            child: Row(
-              children: [
-                const Icon(Icons.public, color: Colors.cyanAccent),
-                const SizedBox(width: 12),
-                Text(
-                  'Godot-Welt ${index + 1}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
+        if (_legacy)
+          for (final (index, id) in _worlds.indexed)
+            PopupMenuItem(
+              value: id,
+              child: Row(
+                children: [
+                  const Icon(Icons.public, color: Colors.cyanAccent),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Godot-Welt ${index + 1}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
         const PopupMenuItem(
           value: 'records',
           child: Row(
@@ -172,7 +177,10 @@ class _WorldMenuState extends State<WorldMenu> {
           ),
           const PopupMenuItem(
             value: 'new',
-            child: Text('Neues Spiel', style: TextStyle(color: Colors.cyanAccent)),
+            child: Text(
+              'Neues Spiel',
+              style: TextStyle(color: Colors.cyanAccent),
+            ),
           ),
         ],
       ],

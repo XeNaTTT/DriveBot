@@ -47,6 +47,19 @@ struct CampaignTests {
     controller = try open()
     let next = controller.campaign
     precondition(next.id != id && next.history.isEmpty && next.records.count == 4 && next.rewards.contains("gold"))
+    func result(_ times: [Int?]) -> GPResult {
+      GPResult(track:UUID(),times:times,bestLap:nil,passes:0,driftMS:0,pickups:0)
+    }
+    let win = result([100,110,120,130,140,150])
+    let reverse = result([110,100,120,130,140,150])
+    let latest = GrandPrixStandings(results:[win,reverse])
+    precondition(latest.order[0] == 1)
+    let faster = GrandPrixStandings(results:[win,result([109,100,120,130,140,150])])
+    precondition(faster.order[0] == 0)
+    let wins = GrandPrixStandings(results:[win,result([130,110,100,140,150,160])])
+    precondition(wins.points(0) == wins.points(1) && wins.order.firstIndex(of:0)! < wins.order.firstIndex(of:1)!)
+    let independent = try GrandPrixController(directory:directory.appendingPathComponent("second"),vehicle:"sport")
+    precondition(independent.campaign.records.isEmpty && independent.campaign.id != next.id)
     print("Campaign passed")
   }
 }

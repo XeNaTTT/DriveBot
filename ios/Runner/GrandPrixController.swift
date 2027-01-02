@@ -7,6 +7,18 @@ final class GrandPrixController {
   private(set) var campaign: GrandPrixCampaign
 
   #if os(iOS)
+  static func garageTitle() throws -> String? {
+    guard GrandPrixFeature.enabled else { return nil }
+    let base = try FileManager.default.url(for:.applicationSupportDirectory, in:.userDomainMask,
+                                           appropriateFor:nil, create:true)
+    let file = base.appendingPathComponent(RRSlots.key("GrandPrix-v3")).appendingPathComponent("campaign.json")
+    guard FileManager.default.fileExists(atPath:file.path) else { return "GRAND PRIX STARTEN" }
+    var state = try JSONDecoder().decode(GrandPrixCampaign.self,from:Data(contentsOf:file))
+    try state.recover()
+    if state.history.count == 4 { return "NEUER GRAND PRIX" }
+    return "GRAND PRIX · \(state.round+1)/4 · \(state.standings.points(0)) GP"
+  }
+
   static func current(vehicle: String) throws -> GrandPrixController {
     let base = try FileManager.default.url(for:.applicationSupportDirectory, in:.userDomainMask,
                                            appropriateFor:nil, create:true)

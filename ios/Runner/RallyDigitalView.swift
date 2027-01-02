@@ -105,7 +105,7 @@ struct RallyDigitalBills {
   var grandPrixEvent: ((String)->Void)?
   var active:Bool { browser != nil }
 
-  func open(in root: UIView, map: String, replay: Bool = false, vehicle: String,
+  func open(in root: UIView, map: String, archiveMap: String? = nil, replay: Bool = false, vehicle: String,
             progress: RallyMissionProgressStore, inventory: RallyInventory,
             storySpeed:Float? = nil, storyYaw:Float = 0, arrival:(()->Void)? = nil,
             buy: @escaping (RallyItem) -> Bool, credit: @escaping (String,Int) -> Bool,
@@ -135,7 +135,7 @@ struct RallyDigitalBills {
     crossing.arrival = storySpeed == nil ? nil : arrival
     browser=web
     finish=onReturn
-    pendingMap = map
+    pendingMap = archiveMap ?? map
     saving = !replay
     web.navigationDelegate=self
     web.isOpaque=false
@@ -434,6 +434,14 @@ struct RallyWorldStore {
   }
 
   static func connect(_ messenger: FlutterBinaryMessenger) {
+    let cup = FlutterMethodChannel(name:"drivebot/grandprix",binaryMessenger:messenger)
+    cup.setMethodCallHandler { call,reply in
+      MainActor.assumeIsolated {
+        guard call.method == "status" else { reply(FlutterMethodNotImplemented); return }
+        do { reply(try GrandPrixController.garageTitle()) }
+        catch { reply(FlutterError(code:"campaign",message:"Spielstand nicht lesbar",details:nil)) }
+      }
+    }
     let channel = FlutterMethodChannel(name: "drivebot/worlds", binaryMessenger: messenger)
     let game = RallyDigitalView()
     channel.setMethodCallHandler { call, reply in

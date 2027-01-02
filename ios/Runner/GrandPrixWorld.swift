@@ -7,6 +7,7 @@ import UIKit
   private let directory: URL
   private var worker: Task<Void,Never>?
   private var next = 0.0
+  private var nextTargetCheck = 0.0
   private var capturedCells = 0
   private var generation = UUID()
   private var destination: SIMD3<Float>?
@@ -31,6 +32,8 @@ import UIKit
       try store.update { try $0.advance(to:.arExploration) }
     }
     if state.phase == .results { try returned() }
+    if state.phase == .grandPrixFinished { try newCup() }
+    if state.drivers[0].vehicle != vehicle { try store.update { try $0.select(vehicle:vehicle) } }
   }
 
   func accept() throws {
@@ -116,6 +119,7 @@ import UIKit
         label.topAnchor.constraint(equalTo:root.safeAreaLayoutGuide.topAnchor,constant:6),
         label.heightAnchor.constraint(equalToConstant:34)])
     }
+    district.grandPrixCityOpen = state.step >= 2 && state.phase != .grandPrixFinished
     if state.phase == .grandPrixFinished {
       label.text = "  Grand Prix beendet · Neuer GP an der Telefonzelle  "
       return
@@ -137,6 +141,8 @@ import UIKit
     guard driving, let mission, mission != .phone, mission != .portal else { return }
     if let target = destination, !portal.atlas.connected(target) || !district.permits(target) { clear(coordinator) }
     if destination == nil {
+      guard now >= nextTargetCheck else { return }
+      nextTargetCheck = now+0.6
       let atlas = portal.atlas
       let taxi = mission == .taxi && count>0
       let point = atlas.storyPoint(district,from:car,excluding:visited,passenger:count==0 && mission != .survey,gate:false,taxi:taxi)

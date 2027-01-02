@@ -8,6 +8,8 @@ enum RallyScale {
 
 @preconcurrency @MainActor
 final class RallyDistrict {
+  var grandPrixCityOpen: Bool?
+  private var cityUnlocked: Bool { grandPrixCityOpen ?? RallyRecords.shared.chapter.cityUnlocked }
   private var anchors: [AnchorEntity] = []
   private var details: [(anchor: AnchorEntity, parts: [Entity], visible: Bool)] = []
   private var lastLOD: TimeInterval = -.infinity
@@ -140,7 +142,7 @@ final class RallyDistrict {
     lastFrame = time
     let obstacles = [walkerPosition, parkedCar?.position(relativeTo:nil)].compactMap { $0 }
       + traffic.map { $0.entity.position(relativeTo:nil) } + raceCars
-    if RallyRecords.shared.chapter.cityUnlocked, RallyIsolation.enabled("traffic"), time >= pressureUntil, time >= nextTrafficSample,
+    if cityUnlocked, RallyIsolation.enabled("traffic"), time >= pressureUntil, time >= nextTrafficSample,
        case .normal = view.session.currentFrame?.camera.trackingState {
       fleet.activeCarLimit = roomDensity.streetCarCap
       if fleet.needsTraffic {
@@ -584,7 +586,7 @@ final class RallyDistrict {
       blockedCells.remove(cell)
       map.observe(cell,floor: sampleFloor(p,in: view),time: time)
     }
-    guard RallyRecords.shared.chapter.cityUnlocked, time >= pressureUntil, time-lastAttempt >= 0.42 else { return }
+    guard cityUnlocked, time >= pressureUntil, time-lastAttempt >= 0.42 else { return }
     lastAttempt = time
     let connected = map.localFloor(near: center, height: sampleY)
     roomDensity = .forCells(connected.count)

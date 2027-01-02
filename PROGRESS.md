@@ -6,7 +6,7 @@ Godot 4.7.2 headless passed contract, controls, drive, living_room, missions, pa
 
 # Phase 1
 
-GrandPrixCampaign.swift implements separate mission and build states, race identity, ranking and unlocks. GrandPrixController.swift writes per-slot JSON atomically with file protection. Both are in Runner.xcodeproj. tools/grand_prix/campaign.swift passed on Swift 6.1.2 Linux with four races, crash restart, DNF, duplicate prevention, records and championship reset. Run with swiftc ios/Runner/GrandPrix*.swift tools/grand_prix/campaign.swift -o /tmp/gptest then /tmp/gptest.
+GrandPrixCampaign.swift implements separate mission and build states, race identity, ranking and unlocks. GrandPrixController.swift writes per-slot JSON atomically with file protection. Both are in Runner.xcodeproj. tools/grand_prix/campaign.swift passed on Swift 6.1.2 Linux with four races, crash restart, DNF, duplicate prevention, records and championship reset. Run with swiftc ios/Runner/{GrandPrixCampaign,GrandPrixController,TrackGenerationPipeline}.swift tools/grand_prix/campaign.swift -o /tmp/gptest then /tmp/gptest.
 
 Not connected to the active game yet. iOS SDK, physical AR testing and Flutter checks pending. No TestFlight build requested.
 Godot visuals passed. view timed out awaiting frame_post_draw in headless mode.
@@ -54,3 +54,11 @@ Blender 4.3.2 generated the original GrandPrixPalm.glb from art_pipeline/scripts
 # Phase 7 and 8, bridge and presentation
 
 GrandPrixController.swift now owns the JSON contract, validated transitions, award callback and summary. GrandPrixWorld delegates to it. tools/grand_prix/bridge.sh drives the actual Swift store and Godot director with local files in place of WKWebView. All four races returned results, credits fired once per race and replayed finishes were rejected. The director, track view and HUD add paint rewards, position feedback, haptics and animated standings with podium. Xvfb rendered the podium. Final dynamics stress with Godot 4.6.3 finished 2400/2400 in at most 145.42 s. Flutter 3.50.1 passed all 221 tests with 28 informational Material deprecations. Ruby integration tests passed 31 cases and 410 assertions including C/C++ helpers. No signed iOS or real AR run.
+
+# Garage and local release verification
+
+SavedWorlds, ArRacingScreen, WorldMenu and RallyDigitalView query the active local championship and display its race and points. Slot changes refresh the garage. Legacy digital destinations are hidden in GP mode. GrandPrixCampaign supports garage vehicle selection. RallyDistrict unlocks city content after the first driving task. AR preserves the original room archive separately from the small racing payload. Added garage refresh and tie-break tests.
+
+Flutter 3.50.1 passed all 222 tests. Analyzer passed with the repository option --no-fatal-infos and 28 informational deprecations. Both Ruby suites passed again. Swift syntax parsing passed across Runner and the standalone Swift campaign tests passed. A clean archive of the race project passed 15 headless checks and offline release packaging with Godot 4.6.3. Tested race duration with held accelerator was 143–182 seconds on the bridge fixture. No physical device or ARKit performance claim.
+
+Remaining deviations include lane-constrained racing, simplified silhouettes and 8×8 colour swatches, schematic item and mission visuals, limited route forks and no measured iPhone thermal or frame-rate results. Recheck interruptions, scan deletion, vehicle collisions, steering and return to AR on the signed device build. No automatic merge.

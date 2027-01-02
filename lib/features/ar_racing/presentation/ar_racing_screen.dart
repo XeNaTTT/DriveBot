@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../application/motion_steering_service.dart';
+import '../application/saved_worlds.dart';
 import 'caravan_palette.dart';
 import '../../garage/presentation/rally_garage_workshop.dart';
 
@@ -103,6 +104,30 @@ class _GarageViewState extends State<_GarageView> {
     'offroad': Rect.fromLTRB(1434, 278, 1961, 634),
   };
   double drag = 0;
+  String? _grandPrix;
+
+  @override
+  void initState() {
+    super.initState();
+    SavedWorlds.slotRevision.addListener(_refreshCup);
+    _refreshCup();
+  }
+
+  Future<void> _refreshCup() async {
+    final revision = SavedWorlds.slotRevision.value;
+    final value = await SavedWorlds.grandPrixStatus();
+    if (mounted &&
+        revision == SavedWorlds.slotRevision.value &&
+        value != _grandPrix) {
+      setState(() => _grandPrix = value);
+    }
+  }
+
+  @override
+  void dispose() {
+    SavedWorlds.slotRevision.removeListener(_refreshCup);
+    super.dispose();
+  }
 
   void step(int direction) =>
       widget.onSelect((widget.selected + direction) % caravanModels.length);
@@ -157,10 +182,10 @@ class _GarageViewState extends State<_GarageView> {
                   minimumSize: const Size(0, 44),
                 ),
                 icon: const Icon(Icons.play_circle_fill),
-                label: const FittedBox(
+                label: FittedBox(
                   child: Text(
-                    'MIT DIESEM AUTO STARTEN',
-                    style: TextStyle(
+                    _grandPrix ?? 'MIT DIESEM AUTO STARTEN',
+                    style: const TextStyle(
                       fontWeight: FontWeight.w900,
                       fontStyle: FontStyle.italic,
                     ),

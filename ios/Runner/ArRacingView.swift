@@ -160,7 +160,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         } catch { self.portal.digital.showStandings("Speichern fehlgeschlagen · Rennen erneut starten") }
       }
     } else { source = map }
-    guard portal.digital.open(in:root,map:source,vehicle:car.profile,progress:missionProgress,
+    guard portal.digital.open(in:root,map:source,archiveMap:map,vehicle:car.profile,progress:missionProgress,
       inventory:world.inventory,storySpeed:chapterCrossing ? lastSpeed : nil,storyYaw:portal.exitYaw(car.yaw),
       arrival:{ [weak self] in self?.story.arrival() },buy:{ [weak self] item in
       self?.world.inventory.purchase(item) ?? false
@@ -480,6 +480,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   private func startSession(_ restored:ARWorldMap? = nil) {
     grandPrix?.clear(coordinator)
+    if GrandPrixFeature.enabled { district.grandPrixCityOpen = false }
     booth.clear(coordinator)
     story.reset(coordinator)
     portal.clear(coordinator)
@@ -1246,6 +1247,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @objc private func resetCar() {
     grandPrix?.clear(coordinator)
+    if GrandPrixFeature.enabled { district.grandPrixCityOpen = false }
     booth.clear(coordinator)
     story.reset(coordinator)
     portal.clear(coordinator)
@@ -2294,7 +2296,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           guard rrTrackWalker(mode == .driving, true, model.root.isEnabled) else { return nil }
           return model.root.convert(position: [0,height/2,0], to: nil)
         }
-        let missionTarget = grandPrix?.guide ?? story.guide ?? (missionDirector.exploringTaxi ? portal.atlas.waypoint : nil)
+        let guide: SIMD3<Float>? = grandPrix?.guide ?? story.guide
+        let missionTarget: SIMD3<Float>? = guide ?? (missionDirector.exploringTaxi ? portal.atlas.waypoint : nil)
           ?? missionDirector.activeTargetPoint ?? (checkpointRace.isActivelyRacing ? nil : portal.position)
           ?? (boothAvailable ? booth.point : nil)
         let missionColor = missionDirector.activeGiverColorHex.map { hex in

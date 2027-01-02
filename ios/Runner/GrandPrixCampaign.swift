@@ -84,7 +84,7 @@ struct GrandPrixCampaign: Codable {
   private(set) var version = 3
   private(set) var id = UUID()
   private(set) var tracks = (0..<4).map { _ in UUID() }
-  let drivers: [GPDriver]
+  private(set) var drivers: [GPDriver]
   private(set) var phase = GPPhase.garage
   private(set) var build = GPBuild.awaitingScan
   private(set) var step = 0
@@ -101,6 +101,11 @@ struct GrandPrixCampaign: Codable {
     return chain[step]
   }
   init(vehicle: String) { drivers = GPDriver.grid(vehicle) }
+
+  mutating func select(vehicle: String) throws {
+    guard [.garage,.arExploration,.arMission,.portalReady].contains(phase) else { throw GPError.invalidState }
+    drivers = GPDriver.grid(vehicle)
+  }
 
   mutating func advance(to next: GPPhase) throws {
     switch (phase,next) {

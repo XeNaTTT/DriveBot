@@ -1,6 +1,22 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 abstract final class SavedWorlds {
+  static final slotRevision = ValueNotifier<int>(0);
+
+  static Future<String?> grandPrixStatus() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return null;
+    try {
+      return await const MethodChannel(
+        'drivebot/grandprix',
+      ).invokeMethod<String>('status');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return 'SPIELSTAND NICHT LESBAR';
+    }
+  }
+
   static const livingRoom = 'living-room';
   static const _channel = MethodChannel('drivebot/worlds');
 
@@ -20,11 +36,14 @@ abstract final class SavedWorlds {
 
   static Future<bool> activate(String? id) async {
     try {
-      return await _channel.invokeMethod<bool>(
+      final changed =
+          await _channel.invokeMethod<bool>(
             id == null ? 'newGame' : 'switchGame',
             id,
           ) ??
           false;
+      if (changed) slotRevision.value++;
+      return changed;
     } on PlatformException {
       return false;
     } on MissingPluginException {
