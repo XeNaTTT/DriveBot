@@ -182,6 +182,13 @@ import simd
   // Only keep small rectified swatches. Never retain an ARFrame or a video.
   private var patches: [UUID:String] = [:]
   private var floorPatch: String?
+  private var tiles = [UUID:[Int]]()
+  func landmarks() -> [RoomLandmark] {
+    objects.map { id,s in
+      RoomLandmark(kind:s.kind,x:Double(s.x),z:Double(s.z),width:Double(s.width),
+        depth:Double(s.depth),height:Double(s.height),yaw:Double(s.yaw),tint:s.tint,tiles:tiles[id])
+    }
+  }
   private var capture = RoomCaptureService()
   private var sampling = false
   private var nextSample = 0.0
@@ -244,12 +251,14 @@ import simd
       sampling = true
       let renderer = context
       DispatchQueue.global(qos:.utility).async { [weak self] in
+        let colors = strict ? RoomCaptureService.swatch(image,context:renderer) : nil
         let jpeg = renderer.jpegRepresentation(of:image,colorSpace:CGColorSpaceCreateDeviceRGB(),
           options:[CIImageRepresentationOption(rawValue:kCGImageDestinationLossyCompressionQuality as String):0.78])
         DispatchQueue.main.async { [weak self] in
           guard let self else { return }
           self.sampling = false
           guard let jpeg, jpeg.count<=49152 else { return }
+          if let colors, !ground { self.tiles[id] = colors }
           if ground { self.floorPatch = jpeg.base64EncodedString() }
           else { self.patches[id] = jpeg.base64EncodedString() }
         }

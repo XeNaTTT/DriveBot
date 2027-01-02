@@ -40,6 +40,7 @@ import UIKit
     next = now+3
     let round = state.round, id = state.tracks[round]
     let floor = atlas.survey.heights
+    let room = atlas.worldID, scenery = atlas.landmarks()
     guard floor.count>=4 || state.build == .saved else { return }
     let file = directory.appendingPathComponent(id.uuidString+".json")
     status = "STRECKENBAU · Bodenkarte"
@@ -49,7 +50,9 @@ import UIKit
            let saved = try? JSONDecoder().decode(TrackDescriptor.self,from:bytes),
            saved.track == id, saved.round == round, TrackValidator.valid(saved) { return saved }
         let samples = floor.map { FloorSample(x:$0.key.x,z:$0.key.z,height:Double($0.value)) }
-        let track = try TrackGenerationPipeline.generate(samples,round:round,track:id,cancelled:{ Task.isCancelled })
+        var track = try TrackGenerationPipeline.generate(samples,round:round,track:id,cancelled:{ Task.isCancelled })
+        track.room = room
+        track.scenery = scenery
         try Task.checkCancellation()
         let bytes = try JSONEncoder().encode(track)
         try bytes.write(to:file,options:[.atomic,.completeFileProtection])

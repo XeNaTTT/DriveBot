@@ -5,6 +5,7 @@ func _init() -> void:
 func run() -> void:
 	var scene = load("res://DigitalWorldPrototype.tscn").instantiate()
 	var track = JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("GP_FIXTURES").path_join("0.json")))
+	track.scenery = [{"kind":"table","x":0.2,"z":0.4,"width":0.6,"depth":0.4,"height":0.5,"yaw":0.2,"tiles":range(64)}]
 	scene.scan.load_map({"grandPrix":{"track":track,"profiles":["sport","offroad","compact","sedan","pickup","convertible"]}})
 	scene.session.marker = "user://gp-test"
 	root.add_child(scene)

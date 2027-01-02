@@ -3602,6 +3602,11 @@ private struct RRRoomArchive: Codable, Sendable {
   func write(slot:String) throws {
     let data = try PropertyListEncoder().encode(self)
     guard data.count <= 64*1024*1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+    let others = try Self.list(slot:slot).filter { $0.lastPathComponent != id.uuidString+".room" }
+    let used = try others.reduce(0) { total,url in
+      total + (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0)
+    }
+    guard used + data.count <= 256*1024*1024 else { throw CocoaError(.fileWriteOutOfSpace) }
     try data.write(to: Self.folder(slot:slot).appendingPathComponent(id.uuidString+".room"),
                    options:[.atomic,.completeFileProtection])
   }
@@ -3624,12 +3629,48 @@ private extension ArRacingView {
         self?.loadRoom(file)
       })
     }
+    if !own.isEmpty {
+      panel.addAction(UIAlertAction(title:"Raumscan löschen …",style:.destructive) { [weak self] _ in
+        self?.deleteRoom(own)
+      })
+    }
     panel.addAction(UIAlertAction(title:"Neue Welt erstellen",style:.default) { [weak self] _ in
       self?.startSession()
     })
     var top = host
     while let next = top.presentedViewController { top = next }
     top.present(panel,animated:true)
+  }
+
+  func deleteRoom(_ own:[URL]) {
+    guard let host = root.window?.rootViewController else { return }
+    let list = UIAlertController(title:"Scan endgültig löschen?",
+      message:"Die Raumkarte, lokale Texturen und abgeleitete Kurse dieses Spielstands werden gelöscht. Rennpunkte bleiben erhalten.",preferredStyle:.alert)
+    for url in own {
+      guard let id = UUID(uuidString:url.deletingPathExtension().lastPathComponent) else { continue }
+      list.addAction(UIAlertAction(title:"Stadt "+String(id.uuidString.prefix(5))+" löschen",style:.destructive) { [weak self] _ in
+        do {
+          let fm = FileManager.default
+          let files = try RallyWorldStore.local().files()
+          for file in files where file.lastPathComponent.hasSuffix("-"+id.uuidString+".json") {
+            try fm.removeItem(at:file)
+          }
+          let folder = try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,
+            appropriateFor:nil,create:false).appendingPathComponent(RRSlots.key("GrandPrix-v3"))
+          if fm.fileExists(atPath:folder.path) {
+            for file in try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)
+              where UUID(uuidString:file.deletingPathExtension().lastPathComponent) != nil {
+              let track = try JSONDecoder().decode(TrackDescriptor.self,from:Data(contentsOf:file))
+              if track.room == id { try fm.removeItem(at:file) }
+            }
+          }
+          try fm.removeItem(at:url)
+          self?.chooseRoom("Scan gelöscht")
+        } catch { self?.chooseRoom("Scan konnte nicht vollständig gelöscht werden") }
+      })
+    }
+    list.addAction(UIAlertAction(title:"Abbrechen",style:.cancel) { [weak self] _ in self?.chooseRoom() })
+    host.present(list,animated:true)
   }
 
   func loadRoom(_ url:URL) {

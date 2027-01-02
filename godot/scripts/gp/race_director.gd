@@ -18,6 +18,7 @@ func setup(scan) -> bool:
 	if not course.load_track(scan.gp.track) or not race.setup(course): return false
 	add_child(view)
 	view.setup(course,scan.gp.profiles)
+	view.furnish(scan.gp.track)
 	add_child(camera)
 	camera.current = true
 	camera.near = 0.15

@@ -34,3 +34,7 @@ game.gd and scan_world.gd route GP payloads to race_director.gd, track_view.gd a
 # Phase 7, native integration
 
 GrandPrixWorld.swift connects the selected vehicle and slot, sequential booth and driving objectives, background planner, protected descriptor, Web payload and return. ArRacingView.swift gates legacy missions and portal. RallyDigitalView.swift routes start/finish and sends the authoritative standings to race_director.gd. GrandPrixCampaign now defaults on, with explicit false for legacy. Swift sources parse on Linux and the campaign test passes. Godot 4.6.3 controls, drive, missions, GP scene and item tests passed after fixing lazy legacy HUD initialization. iOS SDK compilation, device tests, advanced presentation and race tuning pending. Objective counts within a mission currently restart after interruption.
+
+# Phase 2 and 6 follow-up
+
+ArRacingView now limits room archives to 256 MiB per slot and offers deletion of the selected archive, its digital world and associated track files. RoomCaptureService and RallyRoomAtlas create optional 8×8 colour swatches for observed furniture. GrandPrixWorld and TrackGenerationPipeline preserve landmark dimensions, pose, tint and room ID. track_view.gd furnishes the course with simplified solids and the measured palette. gp_scene passed with a textured table under Godot 4.6.3. Surface placement and deletion still require device verification.

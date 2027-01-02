@@ -14,6 +14,15 @@ struct TrackDescriptor: Codable, Sendable {
   let line: [[Double]]
   let length: Double
   let bridges: [Int]
+  var room: UUID?
+  var scenery: [RoomLandmark]?
+}
+
+struct RoomLandmark: Codable, Sendable {
+  let kind: String
+  let x, z, width, depth, height, yaw: Double
+  let tint: Int?
+  let tiles: [Int]?
 }
 
 enum TrackValidator {

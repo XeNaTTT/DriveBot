@@ -163,3 +163,45 @@ func collider(pos: Vector3, size: Vector3, basis3 := Basis.IDENTITY) -> StaticBo
 	body.add_child(shape)
 	add_child(body)
 	return body
+
+func furnish(data: Dictionary) -> void:
+	if not data.get("scenery") is Array or not data.get("origin") is Array: return
+	if data.origin.size()!=2 or data.scenery.size()>128: return
+	var factor := clampf(float(data.scale)/0.08,4,150)
+	var origin := Vector2(data.origin[0]+0.5,data.origin[1]+0.5)*0.08
+	for item in data.scenery:
+		if not item is Dictionary or not item.has_all(["x","z","width","depth","height","yaw","kind"]): continue
+		var point := (Vector2(item.x,item.z)-origin)*factor
+		if not point.is_finite() or point.length()>290: continue
+		var width := clampf(item.width*factor,4,55)
+		var depth := clampf(item.depth*factor,1,30)
+		var height := clampf(item.height*factor,4,48)
+		var extent := Vector2(width,depth).length()*0.5
+		var nearest := INF
+		var center := Vector2.ZERO
+		for p in road.line:
+			var q := Vector2(p.x,p.z)
+			if q.distance_squared_to(point)<nearest:
+				center = q
+				nearest = q.distance_squared_to(point)
+		var clearance := extent+road.width/2+6
+		if nearest<clearance*clearance:
+			point = center+center.normalized()*clearance
+		var anchor := Node3D.new()
+		add_child(anchor)
+		anchor.position = Vector3(point.x,-3,point.y)
+		anchor.rotation.y = item.yaw
+		var tint := Color.hex((int(item.get("tint",0xc88872))<<8)|255)
+		var table: bool = item.kind=="table"
+		var seat: bool = item.kind=="seat"
+		var surface := box(anchor,Vector3.UP*(height-1 if table else height/2),Vector3(width,2 if table else height,depth),tint)
+		if item.get("tiles") is Array and item.tiles.size()==64:
+			var image := Image.create_empty(8,8,false,Image.FORMAT_RGB8)
+			for i in 64: image.set_pixel(i%8,floori(i/8.0),Color.hex((int(item.tiles[i])<<8)|255))
+			image.generate_mipmaps()
+			surface.material_override.albedo_color = Color.WHITE
+			surface.material_override.albedo_texture = ImageTexture.create_from_image(image)
+		if table:
+			for x in [-0.42,0.42]:
+				for z in [-0.42,0.42]: box(anchor,Vector3(width*x,height/2,depth*z),Vector3(1,height,1),tint.darkened(0.35))
+		if seat: box(anchor,Vector3(0,height,-depth*0.42),Vector3(width,height,depth*0.16),tint.darkened(0.15))

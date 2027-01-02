@@ -1,8 +1,21 @@
 import ARKit
 import CoreVideo
+import CoreImage
 
 // Sensor-space checks run synchronously. No borrowed pointers escape the closures.
 struct RoomCaptureService {
+  static func swatch(_ image: CIImage, context: CIContext) -> [Int] {
+    var bytes = [UInt8](repeating:0,count:8*8*4)
+    let tiny = image.applyingFilter("CILanczosScaleTransform",parameters:["inputScale":1.0/32.0,"inputAspectRatio":1.0])
+    bytes.withUnsafeMutableBytes { buffer in
+      context.render(tiny,toBitmap:buffer.baseAddress!,rowBytes:32,bounds:CGRect(x:0,y:0,width:8,height:8),
+                     format:.RGBA8,colorSpace:CGColorSpaceCreateDeviceRGB())
+    }
+    return stride(from:0,to:bytes.count,by:4).map { i in
+      (Int(bytes[i])<<16) | (Int(bytes[i+1])<<8) | Int(bytes[i+2])
+    }
+  }
+
   private var last: (TimeInterval,simd_float4x4)?
   mutating func steady(_ frame: ARFrame) -> Bool {
     let pose = frame.camera.transform
