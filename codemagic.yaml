@@ -33,7 +33,7 @@ workflows:
         - push
 
       branch_patterns:
-        - pattern: main
+        - pattern: build/testflight-3b124061
           include: true
           source: true
 
