@@ -10,3 +10,7 @@ GrandPrixCampaign.swift implements separate mission and build states, race ident
 
 Not connected to the active game yet. iOS SDK, physical AR testing and Flutter checks pending. No TestFlight build requested.
 Godot visuals passed. view timed out awaiting frame_post_draw in headless mode.
+
+# Phase 2, keyframe selection
+
+RoomCaptureService.swift, RallyRoomAtlas.swift, ArRacingView.swift and Runner.xcodeproj add opt-in motion, exposure, sharpness and depth checks before perspective correction. Vertical patches are skipped in GP mode to reduce screen capture. Segmentation is checked when available. Existing RallyMeshSnapshot already copies and validates vertices, indices and classifications synchronously. RallyScanGuide already toggles native scene understanding. Swift syntax parsing passed. No device claim. Remaining work includes scan deletion, mesh-derived racing surfaces and performance measurements.

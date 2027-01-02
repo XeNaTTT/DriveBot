@@ -441,6 +441,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       return
     }
     let config = ARWorldTrackingConfiguration()
+    if GrandPrixFeature.enabled {
+      for option: ARConfiguration.FrameSemantics in [.sceneDepth,.personSegmentation] {
+        let combined = config.frameSemantics.union(option)
+        if ARWorldTrackingConfiguration.supportsFrameSemantics(combined) { config.frameSemantics = combined }
+      }
+    }
     config.initialWorldMap = restored
     config.worldAlignment = .gravity
     config.planeDetection = [.horizontal, .vertical]

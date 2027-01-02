@@ -182,11 +182,14 @@ import simd
   // Only keep small rectified swatches. Never retain an ARFrame or a video.
   private var patches: [UUID:String] = [:]
   private var floorPatch: String?
+  private var capture = RoomCaptureService()
   private var sampling = false
   private var nextSample = 0.0
   private lazy var context = CIContext(options:[.cacheIntermediates:false])
 
   func sample(_ frame: ARFrame, floorY: Float) {
+    let strict = GrandPrixFeature.enabled
+    if strict && !capture.steady(frame) { return }
     guard !sampling, frame.timestamp >= nextSample, patches.count < 16 else { return }
     nextSample = frame.timestamp + 0.8
     let view = frame.camera.transform.inverse
@@ -196,6 +199,7 @@ import simd
     for plane in frame.anchors.compactMap({ $0 as? ARPlaneAnchor }) {
       let id = plane.identifier
       guard patches[id] == nil else { continue }
+      if strict && plane.alignment == .vertical { continue }
       let pose = plane.transform
       let center = pose * SIMD4<Float>(plane.center,1)
       let ground = plane.alignment == .horizontal && abs(center.y-floorY)<0.10
@@ -208,6 +212,7 @@ import simd
       let u = pose.columns.0 * half
       let v = pose.columns.2 * half
       // Raw sensor coordinates, independent of the landscape UI orientation.
+      var expected = [Float]()
       var corners: [CGPoint] = []
       for world in [center-u-v,center+u-v,center+u+v,center-u+v] {
         let q = view * world
@@ -216,6 +221,7 @@ import simd
         let y = k.columns.2.y+k.columns.1.y*q.y/q.z
         let p = CGPoint(x:CGFloat(x),y:resolution.height-CGFloat(y))
         guard bounds.contains(p) else { break }
+        expected.append(-q.z)
         corners.append(p)
       }
       guard corners.count == 4 else { continue }
@@ -225,6 +231,7 @@ import simd
       }
       guard let shortest=edges.min(), let longest=edges.max(),
             shortest>55, shortest>longest*0.35 else { continue }
+      if strict && !RoomCaptureService.usable(frame,corners:corners,expected:expected) { continue }
       let source = CIImage(cvPixelBuffer:frame.capturedImage)
       let patch = source.applyingFilter("CIPerspectiveCorrection",parameters:[
         "inputTopLeft":CIVector(cgPoint:corners[0]), "inputTopRight":CIVector(cgPoint:corners[1]),

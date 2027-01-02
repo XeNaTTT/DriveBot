@@ -4,7 +4,7 @@ Integration branch feature/grand-prix-v3 combines PR 145 (bdabb74) with main (f1
 The default remains legacy until the race path is ready. Remove the roomRalley.grandPrix.v3 preference for rollback. Never migrate legacy scores into championship points.
 
 1. Swift campaign, slots, scoring and mission chains implemented. Connect to garage and AR director.
-2. Extend native room atlas with privacy, depth and motion checks and bounded mesh snapshots.
+2. Keyframe checks implemented. Extend native room atlas with privacy, depth and motion checks and bounded mesh snapshots.
 3. Build, validate and persist room circuits off the main thread. Test 100 layouts.
 4. Implement six-car Godot sessions, AI, controls and finish.
 5. Add pickups, counters, cooldowns and gap-dependent selection.
