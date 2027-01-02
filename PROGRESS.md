@@ -46,3 +46,7 @@ GrandPrixCampaign and GrandPrixWorld persist intermediate objective counts. tool
 # Phase 3 follow-up
 
 RallyMeshSnapshot now samples classified floor triangles using their world normals during the existing bounded mesh decode. ArRacingView hands the atlas at most 48 patches of 256 cells. GrandPrixWorld merges these with plane observations, reports actual component/candidate/save progress, and replans after meaningful coverage growth. TrackGenerationPipeline still passes 400 deterministic fixtures. Swift syntax checked, no iOS runtime validation.
+
+# Phases 4–7 follow-up
+
+Blender 4.3.2 generated the original GrandPrixPalm.glb from art_pipeline/scripts/gp_palm.py. track_view, race_director, race_hud and race_session now include start camera, gantry, tunnel, service-lane split, turn-dependent lane distance, offroad drag, airborne rollover and safe recovery, damage variants, effect timers and trails. Godot 4.6.3 under Xvfb rendered the starting field and completed tests/view.gd. Scene smoke passed after the course changes. The roadway remains a constrained ribbon and the split uses lanes of that ribbon.

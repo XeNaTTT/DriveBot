@@ -69,8 +69,12 @@ func show_frame() -> void:
 	var r := race.cars[0]
 	view.update(race,clock)
 	var center: Vector3 = view.vehicles[0].position
-	camera.position = center-race.road.direction(r.s)*12+Vector3.UP*5.6
-	camera.look_at(race.road.point(r.s+6,r.lane*0.7)+Vector3.UP*1.6)
+	var intro := smoothstep(0,2.8,-clock)
+	var finish := smoothstep(0,2,finish_wait)
+	var angle := finish*2.3
+	var offset := -race.road.direction(r.s).rotated(Vector3.UP,angle)
+	camera.position = center+offset*(12+intro*32)+Vector3.UP*(5.6+intro*15+finish*2)
+	camera.look_at(race.road.point(r.s+6-6*finish,r.lane*(0.7-0.7*intro))+Vector3.UP*1.6)
 	camera.fov = lerpf(camera.fov,65+0.65*r.speed,0.12)
 	hud.clock = clock
 	hud.queue_redraw()
