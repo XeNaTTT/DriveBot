@@ -19,6 +19,7 @@ func setup(scan) -> bool:
 	add_child(view)
 	view.setup(course,scan.gp.profiles)
 	view.furnish(scan.gp.track)
+	view.paint(scan.gp.get("paints",[]))
 	add_child(camera)
 	camera.current = true
 	camera.near = 0.15
@@ -59,7 +60,16 @@ func _physics_process(dt: float) -> void:
 		r.brake = hud.held.has("BREMSE") or Input.is_action_pressed("ui_down")
 		r.slide = hud.held.has("DRIFT") or Input.is_key_pressed(KEY_SPACE)
 		r.steer = float(hud.held.has("▶"))-float(hud.held.has("◀"))+Input.get_axis("ui_left","ui_right")
+		var rank := race.order.find(0)
+		var prev := r.s
+		var impact := r.impact
 		race.step(dt)
+		if r.impact>impact:
+			bridge.send("gp:impact")
+		if r.s>=race.distance-race.road.length and prev<race.distance-race.road.length:
+			hud.announce("LETZTE RUNDE")
+		elif rank>race.order.find(0):
+			hud.announce("ÜBERHOLT   +"+str(rank-race.order.find(0)))
 		if r.finish>0:
 			finish_wait += dt
 			if finish_wait>15 or (finish_wait>2 and race.cars[race.order.back()].finish>0): finish()
@@ -75,6 +85,7 @@ func show_frame() -> void:
 	var offset := -race.road.direction(r.s).rotated(Vector3.UP,angle)
 	camera.position = center+offset*(12+intro*32)+Vector3.UP*(5.6+intro*15+finish*2)
 	camera.look_at(race.road.point(r.s+6-6*finish,r.lane*(0.7-0.7*intro))+Vector3.UP*1.6)
+	if r.impact>0: camera.position.y += sin(clock*78)*r.impact*0.22
 	camera.fov = lerpf(camera.fov,65+0.65*r.speed,0.12)
 	hud.clock = clock
 	hud.queue_redraw()

@@ -3,7 +3,24 @@ var race
 var held := {}
 var pointers := {}
 var clock := -3.0
-var result := ""
+var result_time := 0.0
+var result := "":
+	set(value):
+		result = value
+		result_time = 0.0
+var toast := ""
+var toast_time := 0.0
+
+func announce(text: String) -> void:
+	toast = text
+	toast_time = 1.15
+
+func _process(dt: float) -> void:
+	toast_time = maxf(0,toast_time-dt)
+	if not result.is_empty() and result_time<1.6:
+		result_time += dt
+		queue_redraw()
+
 var dots := PackedVector2Array()
 var controls := {}
 var scale_map := 1.0
@@ -62,13 +79,9 @@ func _draw() -> void:
 	var bag = race.items.slots[0]
 	var mint := Color("44ffdc")
 	if result!="":
-		draw_rect(Rect2(w/2-270,12,540,h-24),Color("101328f5"))
-		var y := 52
-		for line in result.split("\n"):
-			label_at(Vector2(w/2-228,y),line,19,mint if y==52 else Color.WHITE)
-			y += 29
-		label_at(Vector2(w/2-116,h-48),"ZURÜCK IN DIE AR-WELT",20,mint)
+		results(w,h,mint)
 		return
+	if toast_time>0: label_at(Vector2(w/2-100,106),toast,21,mint)
 	label_at(Vector2(90,45),"%d / 6" % (race.order.find(0)+1),34,mint)
 	label_at(Vector2(w/2-118,36),"RUNDE %d/%d    %02d:%05.2f" % [clampi(1+floori(r.s/race.road.length),1,race.laps),race.laps,int(race.elapsed/60),fmod(race.elapsed,60)],22)
 	var center := Vector2(93,143)
@@ -115,3 +128,40 @@ func _draw() -> void:
 	elif bag.nitro>0 and bag.nitro<1.2: label_at(Vector2(w/2-85,128),"ÜBERNEHMEN!",23)
 	elif r.finish>0: label_at(Vector2(w/2-56,128),"ZIEL!",38,mint)
 	elif r.boost>0: label_at(Vector2(w/2-45,h-96),"BOOST",20,mint)
+
+
+func results(w: float,h: float,mint: Color) -> void:
+	var lines := result.split("\n")
+	var podium := result.begins_with("GRAND PRIX") and lines.size()>=8
+	var left := w/2-260 if not podium else w*0.43
+	draw_rect(Rect2(0,0,w,h),Color("100e22b8"))
+	draw_rect(Rect2(left-18,12,530,h-24),Color("101328ed"))
+	var y := 52.0
+	for i in lines.size():
+		var reveal := smoothstep(i*0.065,i*0.065+0.28,result_time)
+		if reveal>0:
+			var text := lines[i]
+			var fs := 18 if text.length()<46 else 15
+			label_at(Vector2(left+36*(1-reveal),y),text,fs,mint if i==0 else Color.WHITE)
+		y += 29
+	if podium:
+		var middle := left/2
+		var colors := [Color("ffcf54"),Color("c4e6f4"),Color("ee9354")]
+		for i in 3:
+			var x: float = middle+[0.0,-105.0,105.0][i]
+			var height := (123.0-31*i)*smoothstep(0.1,1.1,result_time)
+			var top := h*0.77-height
+			draw_rect(Rect2(x-49,top,98,height),colors[i])
+			label_at(Vector2(x-8,top+34),str(i+1),26)
+			var name_text := lines[i+2].split(" ",false)[1]
+			label_at(Vector2(x-24,top-12),name_text,18,colors[i])
+		var gold: Color = colors[0]
+		var center := Vector2(middle,90)
+		for side in [-1,1]:
+			draw_arc(center+Vector2(23*side,0),17,0,TAU,32,gold,5,true)
+		draw_colored_polygon(PackedVector2Array([center+Vector2(-30,-25),center+Vector2(30,-25),
+			center+Vector2(17,15),center+Vector2(0,26),center+Vector2(-17,15)]),gold)
+		draw_line(center+Vector2(0,20),center+Vector2(0,40),gold,8)
+		draw_rect(Rect2(center+Vector2(-21,39),Vector2(42,8)),gold)
+	draw_rect(Rect2(left,h-79,465,52),Color("087d77"))
+	label_at(Vector2(left+90,h-46),"ZURÜCK IN DIE AR-WELT",20)

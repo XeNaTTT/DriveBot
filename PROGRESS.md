@@ -50,3 +50,7 @@ RallyMeshSnapshot now samples classified floor triangles using their world norma
 # Phases 4–7 follow-up
 
 Blender 4.3.2 generated the original GrandPrixPalm.glb from art_pipeline/scripts/gp_palm.py. track_view, race_director, race_hud and race_session now include start camera, gantry, tunnel, service-lane split, turn-dependent lane distance, offroad drag, airborne rollover and safe recovery, damage variants, effect timers and trails. Godot 4.6.3 under Xvfb rendered the starting field and completed tests/view.gd. Scene smoke passed after the course changes. The roadway remains a constrained ribbon and the split uses lanes of that ribbon.
+
+# Phase 7 and 8, bridge and presentation
+
+GrandPrixController.swift now owns the JSON contract, validated transitions, award callback and summary. GrandPrixWorld delegates to it. tools/grand_prix/bridge.sh drives the actual Swift store and Godot director with local files in place of WKWebView. All four races returned results, credits fired once per race and replayed finishes were rejected. The director, track view and HUD add paint rewards, position feedback, haptics and animated standings with podium. Xvfb rendered the podium. Final dynamics stress with Godot 4.6.3 finished 2400/2400 in at most 145.42 s. Flutter 3.50.1 passed all 221 tests with 28 informational Material deprecations. Ruby integration tests passed 31 cases and 410 assertions including C/C++ helpers. No signed iOS or real AR run.

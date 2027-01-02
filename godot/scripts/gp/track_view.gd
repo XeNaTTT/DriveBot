@@ -278,3 +278,17 @@ func furnish(data: Dictionary) -> void:
 			for x in [-0.42,0.42]:
 				for z in [-0.42,0.42]: box(anchor,Vector3(width*x,height/2,depth*z),Vector3(1,height,1),tint.darkened(0.35))
 		if seat: box(anchor,Vector3(0,height,-depth*0.42),Vector3(width,height,depth*0.16),tint.darkened(0.15))
+
+
+func paint(rewards: Array) -> void:
+	var colors := [Color.WHITE,Color("ff8787"),Color("3ff7ec"),Color("ffcf4a"),Color("be96ff"),Color("67ed92")]
+	if "gold" in rewards: colors[0] = Color("ffc443")
+	elif "silver" in rewards: colors[0] = Color("ccedff")
+	elif "bronze" in rewards: colors[0] = Color("d68148")
+	for i in vehicles.size():
+		var shell = vehicles[i].get_child(0)
+		for mesh in shell.get_children():
+			if mesh is MeshInstance3D and mesh.get_active_material(0) is StandardMaterial3D:
+				var coat: StandardMaterial3D = mesh.get_active_material(0).duplicate()
+				coat.albedo_color = colors[i]
+				mesh.material_override = coat

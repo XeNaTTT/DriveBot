@@ -161,52 +161,14 @@ import UIKit
   }
 
   func payload(_ source: String) throws -> String {
-    guard ready, let descriptor, var map = try JSONSerialization.jsonObject(with:Data(source.utf8)) as? [String:Any]
-      else { throw GPError.invalidState }
-    let course = try JSONSerialization.jsonObject(with:JSONEncoder().encode(descriptor))
-    map["grandPrix"] = ["track":course,"profiles":state.drivers.map(\.vehicle),
-                        "history":state.history.map { $0.times }]
-    map.removeValue(forKey:"floorPhoto")
-    if let surfaces = map["surfaces"] as? [[String:Any]] {
-      map["surfaces"] = surfaces.map { $0.filter { $0.key != "photo" } }
-    }
-    let data = try JSONSerialization.data(withJSONObject:map)
-    try store.update { try $0.advance(to:.portalTransition); try $0.advance(to:.raceLoading) }
-    return String(decoding:data,as:UTF8.self)
+    guard ready, let descriptor else { throw GPError.invalidState }
+    return try store.payload(source,descriptor:descriptor)
   }
 
-  var summary: String {
-    let board = state.standings
-    guard let last = state.history.last else { return "" }
-    let final = state.history.count == 4
-    let place = (board.order.firstIndex(of:0) ?? 5)+1
-    let cup = ["GOLD","SILBER","BRONZE","4. Platz","5. Platz","6. Platz"][place-1]
-    let title = GrandPrixCampaign.titles[state.history.count-1]
-    let record = Double(state.records[title] ?? 0)/1000
-    var rows = [final ? "GRAND PRIX   ·   "+cup : title+"   ·   Gesamtwertung"]
-    rows.append(String(format:"Rang %d   %.2f s    Rekord %.2f s",last.rank(0),Double(last.times[0] ?? 0)/1000,record))
-    for (index,id) in board.order.enumerated() {
-      rows.append("\(index+1).   \(state.drivers[id].name)      +\(last.points(id)) GP      Σ \(board.points(id)) GP")
-    }
-    let laps = state.history.compactMap(\.bestLap)
-    let drift = state.history.map(\.driftMS).max() ?? 0
-    rows.append(String(format:"Runde %.2f s    Drift %.1f s    %d Items    %d Überholungen",
-      Double(laps.min() ?? 0)/1000,Double(drift)/1000,state.history.reduce(0){$0+$1.pickups},
-      state.history.reduce(0){$0+$1.passes}))
-    rows.append("Prämie  $\(last.points(0)*100+(last.toll ?? 0)*50)")
-    return rows.joined(separator:"\n")
-  }
+  var summary: String { store.summary }
 
   func event(_ event: String, credit: (String,Int)->Void) throws {
-    if event == "ready" {
-      try store.update { try $0.advance(to:.startGrid); try $0.advance(to:.countdown) }
-    } else if event == "gp:start" {
-      try store.update { try $0.advance(to:.racing) }
-    } else if event.hasPrefix("gp:finish:"), event.utf8.count<2048 {
-      let result = try JSONDecoder().decode(GPResult.self,from:Data(event.dropFirst(10).utf8))
-      try store.update { try $0.finish(result); try $0.advance(to:.results) }
-      credit("gp-"+result.track.uuidString,100*result.points(0)+(result.toll ?? 0)*50)
-    }
+    try store.event(event,credit:credit)
   }
 
   func returned() throws {
