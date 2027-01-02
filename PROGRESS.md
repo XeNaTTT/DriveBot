@@ -14,3 +14,7 @@ Godot visuals passed. view timed out awaiting frame_post_draw in headless mode.
 # Phase 2, keyframe selection
 
 RoomCaptureService.swift, RallyRoomAtlas.swift, ArRacingView.swift and Runner.xcodeproj add opt-in motion, exposure, sharpness and depth checks before perspective correction. Vertical patches are skipped in GP mode to reduce screen capture. Segmentation is checked when available. Existing RallyMeshSnapshot already copies and validates vertices, indices and classifications synchronously. RallyScanGuide already toggles native scene understanding. Swift syntax parsing passed. No device claim. Remaining work includes scan deletion, mesh-derived racing surfaces and performance measurements.
+
+# Phase 3, planning
+
+TrackGenerationPipeline.swift reconstructs a connected floor component, smooths a polar room envelope, ranks six candidates and marks unsupported segments for virtual decking. TrackValidator checks the closed seam, length, grade, turning clearance and nonlocal spacing. tools/grand_prix/tracks.swift passed 400 deterministic layouts including reversed input order, connected rooms, sparse floors and malformed input after correcting the scale bound for 2x2 cells. These are geometric tests only. Physical road, portal gating, persistence and Web loading remain.

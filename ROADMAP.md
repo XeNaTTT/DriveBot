@@ -5,7 +5,7 @@ The default remains legacy until the race path is ready. Remove the roomRalley.g
 
 1. Swift campaign, slots, scoring and mission chains implemented. Connect to garage and AR director.
 2. Keyframe checks implemented. Extend native room atlas with privacy, depth and motion checks and bounded mesh snapshots.
-3. Build, validate and persist room circuits off the main thread. Test 100 layouts.
+3. Planner and geometry tests passed. Persist circuits off the main thread and integrate Godot.
 4. Implement six-car Godot sessions, AI, controls and finish.
 5. Add pickups, counters, cooldowns and gap-dependent selection.
 6. Bake surfaces and coastal lighting within Web limits.
