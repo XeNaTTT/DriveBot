@@ -9,3 +9,4 @@ Godot 4.7.2 headless passed contract, controls, drive, living_room, missions, pa
 GrandPrixCampaign.swift implements separate mission and build states, race identity, ranking and unlocks. GrandPrixController.swift writes per-slot JSON atomically with file protection. Both are in Runner.xcodeproj. tools/grand_prix/campaign.swift passed on Swift 6.1.2 Linux with four races, crash restart, DNF, duplicate prevention, records and championship reset. Run with swiftc ios/Runner/GrandPrix*.swift tools/grand_prix/campaign.swift -o /tmp/gptest then /tmp/gptest.
 
 Not connected to the active game yet. iOS SDK, physical AR testing and Flutter checks pending. No TestFlight build requested.
+Godot visuals passed. view timed out awaiting frame_post_draw in headless mode.
