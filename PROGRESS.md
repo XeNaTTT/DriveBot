@@ -1,0 +1,11 @@
+# Integration
+
+Flutter SavedWorlds delegates slots to Swift RRSlots. ArRacingView runs RealityKit, Jolt, story and portal. RallyRoomAtlas exports local geometry to RallyDigitalView and Godot Web. PR 145 adds slot isolation, story and shared models. Main adds takeover, surface patches and storefronts. Merged both on a separate branch. The knife uses shoulder pivots alongside the animated driver and needs visual verification.
+
+Godot 4.7.2 headless passed contract, controls, drive, living_room, missions, pause, portal, room_boundary_test, room_vehicles, salvage and story. gameplay failed in-place takeover at the PR parking bays. Switching to main bays with clearance checks passed gameplay, room_vehicles, salvage and living_room. view requires a rendering display.
+
+# Phase 1
+
+GrandPrixCampaign.swift implements separate mission and build states, race identity, ranking and unlocks. GrandPrixController.swift writes per-slot JSON atomically with file protection. Both are in Runner.xcodeproj. tools/grand_prix/campaign.swift passed on Swift 6.1.2 Linux with four races, crash restart, DNF, duplicate prevention, records and championship reset. Run with swiftc ios/Runner/GrandPrix*.swift tools/grand_prix/campaign.swift -o /tmp/gptest then /tmp/gptest.
+
+Not connected to the active game yet. iOS SDK, physical AR testing and Flutter checks pending. No TestFlight build requested.
