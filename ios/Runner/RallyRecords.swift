@@ -87,8 +87,9 @@ struct RallyRecordNotice {
 
 /// Main-thread ownership. At most one entry per metric, no run or position history.
 @MainActor final class RallyRecords {
-  static let shared = RallyRecords()
-  private static let key = "rally.personal.v1"
+  private(set) static var shared = RallyRecords()
+  static func reloadSlot() { shared = RallyRecords() }
+  private let key: String
   private let defaults: UserDefaults
   private(set) var best: [String:RallyBest]
   private var dirty = false
@@ -100,7 +101,8 @@ struct RallyRecordNotice {
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
-    best = defaults.data(forKey:Self.key).flatMap {
+    key = RRSlots.key("rally.personal.v1")
+    best = defaults.data(forKey:key).flatMap {
       try? JSONDecoder().decode([String:RallyBest].self,from:$0)
     } ?? [:]
   }
@@ -138,13 +140,13 @@ struct RallyRecordNotice {
       peak = 0
     }
     guard dirty, let bytes = try? JSONEncoder().encode(best) else { return }
-    defaults.set(bytes,forKey:Self.key)
+    defaults.set(bytes,forKey:key)
     dirty = false
   }
 
   @discardableResult func deductArrestPenalty() -> Int {
     guard let total = best["total"] else { return 0 }
-    if total.value >= 10000 { defaults.set(true,forKey:"rally.portal") }
+    if total.value >= 10000 { defaults.set(true,forKey:RRSlots.key("rally.portal")) }
     let loss = min(500,max(0,Int(total.value)))
     best["total"] = RallyBest(chapter:total.chapter,value:total.value-Double(loss),
       vehicle:total.vehicle,upgrades:total.upgrades,date:total.date)
@@ -212,5 +214,39 @@ struct RallyRecordNotice {
     guard notice != nil, time-lastNotice >= 4, !frame.events.contains(where:{$0.kind=="crash"}) else { return nil }
     lastNotice = time
     return notice
+  }
+}
+
+
+// Existing installations retain their original unprefixed keys and files.
+enum RRSlots {
+  static var ids: [String] {
+    ["original"] + (UserDefaults.standard.stringArray(forKey:"rr.games.v1") ?? [])
+      .filter { UUID(uuidString:$0) != nil }
+  }
+  static var current: String {
+    let saved = UserDefaults.standard.string(forKey:"rr.active.v1") ?? "original"
+    return ids.contains(saved) ? saved : "original"
+  }
+  static func key(_ name:String, slot:String = RRSlots.current) -> String {
+    slot == "original" ? name : "rr.slot.\(slot).\(name)"
+  }
+  static func score(_ id:String, defaults:UserDefaults = .standard) -> Int {
+    guard let bytes = defaults.data(forKey:key("rally.personal.v1",slot:id)),
+          let best = try? JSONDecoder().decode([String:RallyBest].self,from:bytes)
+    else { return 0 }
+    return Int(best["total"]?.value ?? 0)
+  }
+  @MainActor static func activate(_ requested:String?) -> Bool {
+    let id = requested ?? UUID().uuidString
+    let known = ids
+    guard requested == nil || known.contains(id) else { return false }
+    RallyRecords.shared.flush()
+    if requested == nil {
+      UserDefaults.standard.set(Array(known.dropFirst()) + [id],forKey:"rr.games.v1")
+    }
+    UserDefaults.standard.set(id,forKey:"rr.active.v1")
+    RallyRecords.reloadSlot()
+    return true
   }
 }

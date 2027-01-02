@@ -1,6 +1,8 @@
 import 'package:driveassistant_ar/features/ar_racing/presentation/ar_racing_screen.dart';
 import 'package:driveassistant_ar/shared/theme/app_theme.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:driveassistant_ar/features/ar_racing/application/saved_worlds.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +10,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('garage refreshes championship title on slot changes', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    const channel = MethodChannel('drivebot/grandprix');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var status = 'GRAND PRIX STARTEN';
+    try {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'status');
+        return status;
+      });
+      await tester.pumpWidget(
+        MaterialApp(theme: buildAppTheme(), home: const ArRacingScreen()),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(status), findsOneWidget);
+      status = 'GRAND PRIX · 3/4 · 27 GP';
+      SavedWorlds.slotRevision.value++;
+      await tester.pumpAndSettle();
+      expect(find.text(status), findsOneWidget);
+    } finally {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('iOS garage leaves story entry to the AR phone booth', (

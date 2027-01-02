@@ -33,6 +33,7 @@ func cancel_pedal():
 	engine_force=0
 
 
+var spawn_world
 var spawn_basis := Basis.IDENTITY
 var spawn := Vector3(0,1.4,-32)
 
@@ -111,6 +112,8 @@ func refresh_body() -> void:
 	add_child(body_visual)
 
 func reset_car() -> void:
+	if is_inside_tree() and is_in_group("room_vehicles"):
+		preload("res://scripts/vehicle_space.gd").release_start(self,spawn,spawn_world)
 	cancel_pedal()
 	global_transform = Transform3D(spawn_basis,spawn)
 	reset_physics_interpolation()

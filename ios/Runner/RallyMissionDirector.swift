@@ -145,12 +145,12 @@ final class RallyMissionDirector {
     trafficVehicles: [RallyTrafficVehicleDescriptor],
     currentJumpRecord: Double,
     playTime: TimeInterval,
-    force: Bool = false
+    force: Bool = false, limit: Int = Int.max, allowRace: Bool = true
   ) -> [RallyMissionOffer] {
     guard !hasActiveMission else { return [] }
     guard force || playTime - lastOfferGenerationTime >= config.maxOfferGenerationCooldown else { return [] }
     lastOfferGenerationTime = playTime
-    let maxOffers = min(config.maxWorldOffers, RallyRoomDensity.forCells(profile.confirmedCells).maxMissionOffers)
+    let maxOffers = min(max(0,limit),config.maxWorldOffers, RallyRoomDensity.forCells(profile.confirmedCells).maxMissionOffers)
     if offers.count > maxOffers {
       let previewID = previewedOffer?.id
       while offers.count > maxOffers {
@@ -165,7 +165,7 @@ final class RallyMissionDirector {
     }
     guard offers.count < maxOffers else { return [] }
 
-    let created = generator.generateOffers(
+    let candidates = generator.generateOffers(
       profile: profile,
       map: map,
       playerPosition: playerPosition,
@@ -179,6 +179,8 @@ final class RallyMissionDirector {
       currentJumpRecord: currentJumpRecord,
       playTime: playTime
     )
+    let created = Array(candidates.filter { allowRace || $0.definition.kind != .raceChallenge }
+      .prefix(maxOffers - offers.count))
     offers.append(contentsOf: created)
     return created
   }

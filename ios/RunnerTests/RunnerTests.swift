@@ -9,6 +9,58 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  @MainActor func testGameSlotAndStoryOrder() throws {
+    let name = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName:name))
+    defer { defaults.removePersistentDomain(forName:name) }
+    let record = RallyBest(chapter:nil,value:800,vehicle:"",upgrades:[],date:Date())
+    defaults.set(try JSONEncoder().encode(["total":record]),forKey:"rally.personal.v1")
+    XCTAssertEqual(RRSlots.score(name,defaults:defaults),0)
+    XCTAssertEqual(RRSlots.score("original",defaults:defaults),800)
+    var story = RallyStoryProgress()
+    XCTAssertFalse(story.cityUnlocked)
+    XCTAssertFalse(story.canRace(completed:1))
+    _ = story.apply(.start)
+    for _ in 0..<3 { _ = story.apply(.signal) }
+    XCTAssertTrue(story.cityUnlocked)
+    _ = story.apply(.pickup)
+    _ = story.apply(.delivery)
+    for _ in 0..<5 { _ = story.apply(.gate) }
+    _ = story.apply(.arrival)
+    XCTAssertFalse(story.canRace(completed:0))
+    XCTAssertTrue(story.canRace(completed:1))
+  }
+
+  @MainActor func testRoomSurveyAndStreetRoundTrip() throws {
+    let c = RallyCell(2,-3)
+    let survey = RallyRoomAtlas.Survey(heights:[c:0.25],doors:[c],surfaces:[])
+    let data = try PropertyListEncoder().encode(survey)
+    let atlas = RallyRoomAtlas()
+    atlas.restore(try PropertyListDecoder().decode(RallyRoomAtlas.Survey.self,from:data))
+    XCTAssertEqual(atlas.point(c),c.point(0.25))
+    XCTAssertFalse(atlas.connected(c.point(0.25)))
+    var layout = RallyDistrict.Layout()
+    layout.streets = [RallyNeighborhood(cell:c,floor:0.25,ordinal:0)]
+    layout.collected.insert("0/1")
+    let bytes = try PropertyListEncoder().encode(layout)
+    let restored = try PropertyListDecoder().decode(RallyDistrict.Layout.self,from:bytes)
+    XCTAssertTrue(restored.valid)
+    XCTAssertEqual(restored.streets.first?.lots,layout.streets.first?.lots)
+    XCTAssertTrue(restored.collected.contains("0/1"))
+  }
+
+  func testDifferentCitiesShareFloorWithoutOverwriting() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:dir) }
+    let store = RallyWorldStore(directory:dir)
+    let first = UUID()
+    for id in [first,UUID(),first] {
+      let map = RallyWorldStore.MapData(cells:[[0,0]],points:10,surfaces:[],worldID:id)
+      try store.save(String(decoding:try JSONEncoder().encode(map),as:UTF8.self))
+    }
+    XCTAssertEqual(try store.files().count,2)
+  }
+
   @MainActor func testFlutterSurfaceDoesNotMountUntilAttachedAndSized() {
     XCTAssertFalse(RallySurfaceHost.usable(.zero))
     XCTAssertFalse(RallySurfaceHost.usable(CGSize(width: CGFloat.nan,height: 100)))

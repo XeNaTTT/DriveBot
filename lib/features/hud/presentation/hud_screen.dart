@@ -47,7 +47,7 @@ class HudScreen extends StatefulWidget {
     this.projectionMapper = const ArProjectionMapper(),
     this.cameraLayerBuilder,
     this.arRuntimeService,
-    this.accountEntryPoint,
+    this.gameMenu,
     this.reportController,
     this.initialDriveAssistantEnabled = false,
     super.key,
@@ -60,7 +60,7 @@ class HudScreen extends StatefulWidget {
   final ArProjectionMapper projectionMapper;
   final CameraLayerBuilder? cameraLayerBuilder;
   final ArRuntimeService? arRuntimeService;
-  final Widget? accountEntryPoint;
+  final Widget? gameMenu;
   final SpeedCameraReportController? reportController;
   final bool initialDriveAssistantEnabled;
 
@@ -350,9 +350,9 @@ class _HudScreenState extends State<HudScreen> {
                             CategoryFilterButton(
                               controller: _categoryController,
                             ),
-                            if (widget.accountEntryPoint != null) ...[
+                            if (widget.gameMenu != null) ...[
                               const SizedBox(width: 8),
-                              widget.accountEntryPoint!,
+                              widget.gameMenu!,
                             ],
                           ],
                         ),

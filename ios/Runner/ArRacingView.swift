@@ -31,11 +31,25 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var world = RallyGameWorld()
   private enum PlacementPhysicsMode { case fullJolt, visualOnly }
   fileprivate static let logger = Logger(subsystem: "de.drivebot", category: "ARPlacement")
+  private static let roomFiles = DispatchQueue(label:"rally.room.files",qos:.utility)
+  private var pendingRoom: RRRoomArchive?
+  private var matchedSince: Double?
+  private var nextRoomSave = 0.0, nextArchive = 0.0, roomDeadline = 0.0
+  private var savingRoom = false, roomSaved = false
   private let root = UIView()
   private let story = RallyStoryDirector()
   private let booth = RallyPhoneBooth()
+  private var reuseScanOnly = false
+  private lazy var grandPrix: GrandPrixWorld? = GrandPrixFeature.enabled ? try? GrandPrixWorld(vehicle:vehicleID) : nil
+  private var racesAvailable:Bool {
+    if GrandPrixFeature.enabled { return false }
+    return RallyRecords.shared.chapter.canRace(completed:missionProgress.snapshot.totalCompleted)
+  }
   private var boothAvailable:Bool {
-    !story.active && !RallyRecords.shared.chapter.arrived && !missionDirector.hasActiveMission &&
+    if GrandPrixFeature.enabled {
+      return (grandPrix?.phone == true || grandPrix?.state.phase == .grandPrixFinished) && !police.arrestPending
+    }
+    return !story.active && !RallyRecords.shared.chapter.arrived && !missionDirector.hasActiveMission &&
     missionDirector.previewedOffer == nil && !checkpointRace.isActivelyRacing && police.stars==0 &&
     !police.arrestPending && (mode == .driving || mode == .onFoot)
   }
@@ -43,6 +57,16 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   @objc private func answerPhone() {
     guard boothAvailable, phase == .ready, !trackingInterrupted, !booth.answer.isHidden,
           !booth.presenting, settingsPanel.isHidden else { return }
+    if let gp = grandPrix {
+      guard mode == .onFoot else { portal.message("Erst aussteigen"); return }
+      do {
+        if gp.state.phase == .grandPrixFinished { try gp.newCup() }
+        try gp.accept()
+        booth.clear(coordinator)
+        portal.message("Zurück zum Wagen · Strecke erkunden")
+      } catch { portal.message("Spielstand konnte nicht gespeichert werden") }
+      return
+    }
     releaseInputs()
     portal.interrupt()
     physics.setPaused(true)
@@ -70,7 +94,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard phase == .ready, settingsPanel.isHidden, !trackingInterrupted, !physicsFailed,
           let car=currentCar, let frame=arView.session.currentFrame, case .normal=frame.camera.trackingState,
           simd_length(car.position)<1000 else { booth.answer.isHidden=true; story.pause(); portal.interrupt(); return false }
-    let taxi=story.taxi || missionDirector.exploringTaxi
+    let taxi=grandPrix?.state.mission == .taxi || story.taxi || missionDirector.exploringTaxi
     let pos=car.position
     if link.timestamp >= pressureUntil, !ProcessInfo.processInfo.isLowPowerModeEnabled {
       portal.atlas.sample(frame,floorY:pos.y)
@@ -79,9 +103,22 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       portal.atlas.update(district,player:pos,camera:arView.cameraTransform.translation,taxi:taxi,now:link.timestamp)
       if missionDirector.exploringTaxi { missionDirector.routeTaxi(to:portal.atlas.target) }
     }
+    if GrandPrixFeature.enabled && grandPrix == nil {
+      message.text = "Grand Prix konnte nicht geladen werden"
+      return false
+    }
+    if let gp = grandPrix {
+      gp.tick(root:root,view:arView,portal:portal,district:district,coordinator:coordinator,
+              car:pos,driving:mode == .driving,now:link.timestamp,
+              allowed:link.timestamp>=pressureUntil && ProcessInfo.processInfo.thermalState.rawValue<2)
+    }
     if boothAvailable {
       let player=avatar?.root.position(relativeTo:nil) ?? pos
       booth.update(arView,district:district,portal:portal,coordinator:coordinator,player:player,now:link.timestamp)
+      if let gp = grandPrix {
+        booth.answer.setTitle(gp.phone ? "  ☎ ANRUF  " : "  NEUER GRAND PRIX  ",for:.normal)
+        if mode != .onFoot { booth.answer.isHidden = true }
+      }
     } else { booth.answer.isHidden=true }
     portal.atlas.phone = booth.point
     if story.active {
@@ -95,10 +132,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         }
       guard story.finale else { portal.interrupt(); return false }
     }
+    guard grandPrix?.ready ?? RallyRecords.shared.chapter.open else { portal.interrupt(); return false }
     let drive = !police.arrestPending && mode == .driving && !checkpointRace.isActivelyRacing && lastSpeed.isFinite &&
       lastSpeed>0.015 && (lastValidState?.groundedWheelCount ?? 0)>0 && world.damage.health>0
     guard portal.tick(arView,district:district,coordinator:coordinator,car:pos,now:link.timestamp,
-                      epoch:stuntGeneration,driving:drive,story:story.finale,notify:{
+                      epoch:stuntGeneration,driving:drive,story:grandPrix != nil || story.finale,notify:{
                         self.play("best",volume:0.6)
                         if self.story.finale { self.story.opening() }
                       }),
@@ -106,7 +144,23 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           let map=portal.atlas.export(at:gate,points:RallyWorldPortal.score,anchors:frame.anchors) else { return false }
     portal.interrupt()
     let chapterCrossing=story.finale
-    guard portal.digital.open(in:root,map:map,vehicle:car.profile,progress:missionProgress,
+    let source: String
+    if let gp = grandPrix {
+      do { source = try gp.payload(map) } catch { portal.message("Kurs nicht verfügbar"); return false }
+      portal.digital.grandPrixEvent = { [weak self,weak gp] event in
+        guard let self, let gp else { return }
+        do {
+          if event == "gp:impact" || event == "gp:start" {
+            UIImpactFeedbackGenerator(style:.medium).impactOccurred()
+          }
+          try gp.event(event) { id, amount in
+            _ = self.world.inventory.awardMission(id:id,amount:amount)
+          }
+          if gp.state.phase == .results { self.portal.digital.showStandings(gp.summary) }
+        } catch { self.portal.digital.showStandings("Speichern fehlgeschlagen · Rennen erneut starten") }
+      }
+    } else { source = map }
+    guard portal.digital.open(in:root,map:source,archiveMap:map,vehicle:car.profile,progress:missionProgress,
       inventory:world.inventory,storySpeed:chapterCrossing ? lastSpeed : nil,storyYaw:portal.exitYaw(car.yaw),
       arrival:{ [weak self] in self?.story.arrival() },buy:{ [weak self] item in
       self?.world.inventory.purchase(item) ?? false
@@ -117,6 +171,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self?.digitalArrest=true
     },onReturn:{ [weak self] in
       guard let self else { return }
+      if let gp = self.grandPrix {
+        do { try gp.returned() } catch { self.portal.message("Rückkehr nicht gespeichert") }
+        self.portal.clear(self.coordinator)
+      }
       if self.story.finale { self.story.retry() }
       else if chapterCrossing { self.portal.clear(self.coordinator) }
       self.calibrateSteering()
@@ -124,8 +182,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       self.returningAfter=self.arView.session.currentFrame?.timestamp ?? 0
       self.arView.isHidden=false
       self.arView.session.run(config)
-    }) else { portal.message("Godot fehlt im Build"); return false }
-    if story.finale {
+    }) else { try? grandPrix?.returned(); portal.message("Godot fehlt im Build"); return false }
+    if grandPrix != nil || story.finale {
       let flash=UIView(frame:root.bounds)
       flash.isUserInteractionEnabled=false
       flash.backgroundColor = .white
@@ -146,6 +204,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       }
     }
     interrupted()
+    scanGuide.resetPlacement()
     arView.session.pause()
     arView.isHidden=true
     return true
@@ -238,7 +297,11 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var trimVisible = true
   private var phase: RallyGameWorld.Phase {
     get { world.phase }
-    set { world.phase = newValue; updateMessage() }
+    set {
+      world.phase = newValue
+      if newValue != .scanning && newValue != .aiming { scanGuide.resetPlacement() }
+      updateMessage()
+    }
   }
   private var displayLink: CADisplayLink?
   private var previousTime: CFTimeInterval = 0
@@ -401,10 +464,10 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   private func requestCameraAndStart() {
     switch AVCaptureDevice.authorizationStatus(for: .video) {
-    case .authorized: startSession()
+    case .authorized: chooseRoom()
     case .notDetermined:
       AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-        DispatchQueue.main.async { granted ? self?.startSession() : self?.showCameraDenied() }
+        DispatchQueue.main.async { granted ? self?.chooseRoom() : self?.showCameraDenied() }
       }
     default: showCameraDenied()
     }
@@ -415,7 +478,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     message.text = "Kamerazugriff in Einstellungen erlauben"
   }
 
-  private func startSession() {
+  private func startSession(_ restored:ARWorldMap? = nil) {
+    grandPrix?.clear(coordinator)
+    if GrandPrixFeature.enabled { district.grandPrixCityOpen = false }
     booth.clear(coordinator)
     story.reset(coordinator)
     portal.clear(coordinator)
@@ -426,6 +491,13 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       return
     }
     let config = ARWorldTrackingConfiguration()
+    if GrandPrixFeature.enabled {
+      for option: ARConfiguration.FrameSemantics in [.sceneDepth,.personSegmentation] {
+        let combined = config.frameSemantics.union(option)
+        if ARWorldTrackingConfiguration.supportsFrameSemantics(combined) { config.frameSemantics = combined }
+      }
+    }
+    config.initialWorldMap = restored
     config.worldAlignment = .gravity
     config.planeDetection = [.horizontal, .vertical]
     config.isLightEstimationEnabled = true
@@ -1025,6 +1097,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @MainActor @objc private func place(_ gesture: UITapGestureRecognizer) {
     Self.logger.notice("[Placement] 01 tap received")
+    guard pendingRoom == nil else { return }
     guard phase == .aiming, let candidate = placementCandidate,
       settingsPanel.isHidden, let frame = arView.session.currentFrame,
       case .normal = frame.camera.trackingState,
@@ -1173,6 +1246,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @objc private func resetCar() {
+    grandPrix?.clear(coordinator)
+    if GrandPrixFeature.enabled { district.grandPrixCityOpen = false }
     booth.clear(coordinator)
     story.reset(coordinator)
     portal.clear(coordinator)
@@ -1224,7 +1299,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     checkpointRace.reset()
     for id in checkpointRace.drainRemoved() { physics.removeStaticMesh(id) }
     destruction.reset()
+    let existingCity = district.archiveLayout()
     district.reset()
+    district.restoreLayout(existingCity)
     targetCar = nil
     currentCar = nil
     nearbyCar = nil
@@ -1282,7 +1359,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   private var memoryGuard = RallyMemoryGuard()
 
   private var pressurePending = false
-  @MainActor func memoryWarning() { story.trim(); pressurePending = true }
+  @MainActor func memoryWarning() { grandPrix?.suspend(); story.trim(); pressurePending = true }
   @MainActor private func reduceQuality(at now: Double, memoryWarning: Bool = false) {
     coastalSun?.isEnabled = false
     let first = now >= pressureUntil
@@ -1444,7 +1521,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   @objc private func interrupted() {
     portal.interrupt()
     story.pause()
-    portal.atlas.save()
+    nextArchive = 0
+    nextRoomSave = 0
+    checkpointRoom(CACurrentMediaTime())
     wantedHUD.audio.silence()
     invalidateStunts()
     destruction.reset()
@@ -2046,6 +2125,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
   @MainActor private func frame(_ link: CADisplayLink) {
     guard !portal.digital.active, !booth.presenting else { return }
+    guard alignRoom(link.timestamp) else { return }
+    checkpointRoom(link.timestamp)
     if let stamp=returningAfter, let frame=arView.session.currentFrame,
        frame.timestamp>stamp, case .normal=frame.camera.trackingState {
       returningAfter=nil
@@ -2215,7 +2296,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           guard rrTrackWalker(mode == .driving, true, model.root.isEnabled) else { return nil }
           return model.root.convert(position: [0,height/2,0], to: nil)
         }
-        let missionTarget = story.guide ?? (missionDirector.exploringTaxi ? portal.atlas.waypoint : nil)
+        let guide: SIMD3<Float>? = grandPrix?.guide ?? story.guide
+        let missionTarget: SIMD3<Float>? = guide ?? (missionDirector.exploringTaxi ? portal.atlas.waypoint : nil)
           ?? missionDirector.activeTargetPoint ?? (checkpointRace.isActivelyRacing ? nil : portal.position)
           ?? (boothAvailable ? booth.point : nil)
         let missionColor = missionDirector.activeGiverColorHex.map { hex in
@@ -2279,7 +2361,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
                            car:car,install:replaceCollider)
         }
       }
-      if RallyIsolation.enabled("race"), world.damage.health > 0, mode == .driving, settingsPanel.isHidden, !trackingInterrupted {
+      if racesAvailable, !missionDirector.hasActiveMission || checkpointRace.missionVariant != nil, RallyIsolation.enabled("race"), world.damage.health > 0, mode == .driving, settingsPanel.isHidden, !trackingInterrupted {
         let forward = pose.orientation(relativeTo: nil).act(SIMD3<Float>(0,0,1))
         RallyPerformance.measure("Race tick") {
           checkpointRace.tick(view: arView, district: district, car: pose.position(relativeTo: nil),
@@ -2381,7 +2463,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
         if let raceReq = missionDirector.consumeRaceLaunchRequest() {
           checkpointRace.startMissionRace(course: raceReq.course, variant: raceReq.variant, in: arView)
         }
-        if !story.active && !missionDirector.hasActiveMission {
+        if !GrandPrixFeature.enabled, RallyRecords.shared.chapter.arrived, !checkpointRace.isActivelyRacing, !story.active && !missionDirector.hasActiveMission {
           let trafficDesc = district.fleet.cars.compactMap { car -> RallyTrafficVehicleDescriptor? in
             guard let model = car.model, car.control != .player else { return nil }
             return RallyTrafficVehicleDescriptor(id: car.id, position: car.position, modelName: model.title, colorName: car.colorName)
@@ -2394,7 +2476,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
             vehicleWidth: (currentCar?.half.x ?? 0.013) * 2,
             trafficVehicles: trafficDesc,
             currentJumpRecord: RallyRecords.shared.best["long"]?.value ?? 0,
-            playTime: link.timestamp
+            playTime: link.timestamp, limit: 1, allowRace: racesAvailable
           )
         }
         if let pingInterval = missionDirector.treasurePingInterval, link.timestamp - lastTreasurePing >= pingInterval {
@@ -2405,7 +2487,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
           dt: dt,
           playerPosition: playerPos,
           profile: profile,
-          hasActiveMission: story.active || missionDirector.hasActiveMission,
+          hasActiveMission: !racesAvailable || story.active || missionDirector.hasActiveMission,
           raceActive: checkpointRace.isActivelyRacing,
           wantedStars: police.stars,
           visitingBuilding: mode == .visiting,
@@ -3104,11 +3186,12 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
   }
 
   @MainActor private func updatePlacementCandidate() {
-    guard phase == .aiming || phase == .scanning, settingsPanel.isHidden,
+    guard pendingRoom == nil, phase == .aiming || phase == .scanning, settingsPanel.isHidden,
           !trackingInterrupted, !physicsFailed else { return }
     let now = CACurrentMediaTime()
     guard now >= nextScanSample else { return }
     nextScanSample = now + 0.12
+    scanGuide.showMesh(in:arView,enabled:hasSceneReconstruction && now >= pressureUntil)
     let sample = scanGuide.sample(arView,free:district.permits)
     placementCandidate = sample?.0
     placementPlane = sample?.1
@@ -3183,6 +3266,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       let hadPlane = floors.forget(anchor.identifier)
       localMeshes.remove(anchor.identifier)
       dirtyMeshes.remove(anchor.identifier)
+      portal.atlas.meshFloors[anchor.identifier] = nil
       meshRevisions.removeValue(forKey: anchor.identifier)
       if hadPlane || published { physics.removeStaticMesh(anchor.identifier) }
     }
@@ -3258,6 +3342,7 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
     guard isFiniteTransform(transform), abs(simd_determinant(transform)-1)<0.01 else { return }
     meshRevisions[id] = revision
     let previous = meshSignatures[id]
+    let collectFloor = GrandPrixFeature.enabled && CACurrentMediaTime() >= pressureUntil
     let item = DispatchWorkItem { [weak self] in
       var hash = Hasher()
       hash.combine(snapshot.vertices)
@@ -3266,15 +3351,24 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       hash.combine(snapshot.indexWidth)
       for column in 0..<4 { hash.combine(transform[column]) }
       let signature = hash.finalize()
+      var samples = [RallyCell:Float]()
+      let sample: ((SIMD3<Float>) -> Void)? = collectFloor ? { p in
+        if samples.count<256 { samples[RallyCell(p)] = p.y }
+      } : nil
       let decoded = signature == previous ? nil : RallyPerformance.measure("Decode room mesh") {
-        snapshot.decode(transform:transform,includeFloor:true)
+        snapshot.decode(transform:transform,includeFloor:true,sampleFloor:sample)
       }
+      let floorPatch = samples
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
         guard self.meshRevisions[id] == revision else { self.meshWork[id] = nil; return }
         guard !self.dirtyMeshes.contains(id), let (vertices,indices) = decoded else {
           self.meshWork.removeValue(forKey:id)
           return
+        }
+        if collectFloor {
+          let atlas = self.portal.atlas
+          if atlas.meshFloors.count<48 || atlas.meshFloors[id] != nil { atlas.meshFloors[id] = floorPatch }
         }
         self.meshSignatures[id] = signature
         self.meshUpdates += 1
@@ -3482,5 +3576,207 @@ private final class RallyCaption: UILabel {
   }
   override func drawText(in rect:CGRect) {
     super.drawText(in:rect.insetBy(dx:12,dy:3))
+  }
+}
+
+// Physical room alignment and logical game worlds are deliberately separate.
+// A named marker in the archived coordinate space must appear in a normal
+// tracking frame before a saved address can influence gameplay.
+private struct RRRoomArchive: Codable, Sendable {
+  let id: UUID
+  let layout: RallyDistrict.Layout
+  let survey: RallyRoomAtlas.Survey
+  let alignment: Data
+
+  static func folder(slot:String = RRSlots.current) throws -> URL {
+    let fm = FileManager.default
+    var folder = try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,
+      appropriateFor:nil,create:true).appendingPathComponent(RRSlots.key("RoomRalley-AR-v1",slot:slot),isDirectory:true)
+    try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = true
+    try folder.setResourceValues(flags)
+    return folder
+  }
+
+  static func list(slot:String = RRSlots.current) throws -> [URL] {
+    try FileManager.default.contentsOfDirectory(at:folder(slot:slot),includingPropertiesForKeys:[.contentModificationDateKey])
+      .filter { $0.pathExtension == "room" && UUID(uuidString:$0.deletingPathExtension().lastPathComponent) != nil }
+      .sorted { $0.lastPathComponent < $1.lastPathComponent }
+  }
+
+  static func read(_ file:URL) throws -> Self {
+    let raw = try Data(contentsOf:file,options:.mappedIfSafe)
+    guard raw.count <= 64*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
+    let item = try PropertyListDecoder().decode(Self.self,from:raw)
+    guard item.id.uuidString == file.deletingPathExtension().lastPathComponent,
+      item.layout.valid, item.survey.surfaces.count <= 128, item.survey.heights.count <= 8192, item.survey.doors.count <= 256,
+      item.survey.heights.allSatisfy({ (-20000...20000).contains($0.key.x) &&
+        (-20000...20000).contains($0.key.z) && abs($0.value) < 1500 })
+      else { throw CocoaError(.fileReadCorruptFile) }
+    return item
+  }
+
+  func write(slot:String) throws {
+    let data = try PropertyListEncoder().encode(self)
+    guard data.count <= 64*1024*1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+    let others = try Self.list(slot:slot).filter { $0.lastPathComponent != id.uuidString+".room" }
+    let used = try others.reduce(0) { total,url in
+      total + (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0)
+    }
+    guard used + data.count <= 256*1024*1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+    try data.write(to: Self.folder(slot:slot).appendingPathComponent(id.uuidString+".room"),
+                   options:[.atomic,.completeFileProtection])
+  }
+}
+
+private extension ArRacingView {
+  func chooseRoom(_ notice:String? = nil) {
+    guard let host = root.window?.rootViewController else { startSession(); return }
+    let own = (try? RRRoomArchive.list()) ?? []
+    let files = own + RRSlots.ids.filter { $0 != RRSlots.current }.flatMap { (try? RRRoomArchive.list(slot:$0)) ?? [] }
+    guard !files.isEmpty || notice != nil else { startSession(); return }
+    let panel = UIAlertController(title:"Meine AR-Welten",
+      message:notice ?? "Wähle deine Stadt und scanne den bekannten Bereich. Eine neue Welt hat eine eigene Karte. Punkte und Story bleiben erhalten.",
+      preferredStyle:.alert)
+    for file in files {
+      let date = (try? file.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate
+      let stamp = date.map { DateFormatter.localizedString(from:$0,dateStyle:.short,timeStyle:.short) } ?? ""
+      let label = (own.contains(file) ? "Stadt " : "Scan kopieren · ") + String(file.lastPathComponent.prefix(5)) + " · " + stamp
+      panel.addAction(UIAlertAction(title:label,style:.default) { [weak self] _ in
+        self?.loadRoom(file)
+      })
+    }
+    if !own.isEmpty {
+      panel.addAction(UIAlertAction(title:"Raumscan löschen …",style:.destructive) { [weak self] _ in
+        self?.deleteRoom(own)
+      })
+    }
+    panel.addAction(UIAlertAction(title:"Neue Welt erstellen",style:.default) { [weak self] _ in
+      self?.startSession()
+    })
+    var top = host
+    while let next = top.presentedViewController { top = next }
+    top.present(panel,animated:true)
+  }
+
+  func deleteRoom(_ own:[URL]) {
+    guard let host = root.window?.rootViewController else { return }
+    let list = UIAlertController(title:"Scan endgültig löschen?",
+      message:"Die Raumkarte, lokale Texturen und abgeleitete Kurse dieses Spielstands werden gelöscht. Rennpunkte bleiben erhalten.",preferredStyle:.alert)
+    for url in own {
+      guard let id = UUID(uuidString:url.deletingPathExtension().lastPathComponent) else { continue }
+      list.addAction(UIAlertAction(title:"Stadt "+String(id.uuidString.prefix(5))+" löschen",style:.destructive) { [weak self] _ in
+        do {
+          let fm = FileManager.default
+          let files = try RallyWorldStore.local().files()
+          for file in files where file.lastPathComponent.hasSuffix("-"+id.uuidString+".json") {
+            try fm.removeItem(at:file)
+          }
+          let folder = try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,
+            appropriateFor:nil,create:false).appendingPathComponent(RRSlots.key("GrandPrix-v3"))
+          if fm.fileExists(atPath:folder.path) {
+            for file in try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)
+              where UUID(uuidString:file.deletingPathExtension().lastPathComponent) != nil {
+              let track = try JSONDecoder().decode(TrackDescriptor.self,from:Data(contentsOf:file))
+              if track.room == id { try fm.removeItem(at:file) }
+            }
+          }
+          try fm.removeItem(at:url)
+          self?.chooseRoom("Scan gelöscht")
+        } catch { self?.chooseRoom("Scan konnte nicht vollständig gelöscht werden") }
+      })
+    }
+    list.addAction(UIAlertAction(title:"Abbrechen",style:.cancel) { [weak self] _ in self?.chooseRoom() })
+    host.present(list,animated:true)
+  }
+
+  func loadRoom(_ url:URL) {
+    message.text = "Stadt laden …"
+    Self.roomFiles.async { [weak self] in
+      let item = try? RRRoomArchive.read(url)
+      DispatchQueue.main.async {
+        guard let self, self.root.window != nil else { return }
+        guard let item, let map = try? NSKeyedUnarchiver.unarchivedObject(ofClass:ARWorldMap.self,from:item.alignment),
+              map.anchors.contains(where:{ $0.name == item.id.uuidString }) else {
+          self.chooseRoom("Karte konnte nicht geladen werden. Die gespeicherte Welt bleibt erhalten.")
+          return
+        }
+        self.reuseScanOnly = url.deletingLastPathComponent().lastPathComponent != RRSlots.key("RoomRalley-AR-v1")
+        self.pendingRoom = item
+        self.roomDeadline = CACurrentMediaTime()+25
+        self.startSession(map)
+      }
+    }
+  }
+
+  func alignRoom(_ time:Double) -> Bool {
+    guard let room = pendingRoom else { return true }
+    if let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState,
+       frame.anchors.contains(where:{ $0.name == room.id.uuidString }) {
+      if matchedSince == nil { matchedSince = time }
+      if time - (matchedSince ?? time) >= 0.6 {
+        if !reuseScanOnly {
+          district.restoreLayout(room.layout)
+          portal.atlas.worldID = room.id
+        }
+        portal.atlas.restore(room.survey)
+        pendingRoom = nil
+        matchedSince = nil
+        message.text = "Stadt erkannt · Boden scannen"
+        return true
+      }
+    } else { matchedSince = nil }
+    message.text = "Bekannte Ecke langsam scannen"
+    if time >= roomDeadline {
+      pendingRoom = nil
+      matchedSince = nil
+      displayLink?.invalidate()
+      displayLink = nil
+      arView.session.pause()
+      chooseRoom("Raum nicht erkannt. Versuche es am ursprünglichen Startpunkt oder wähle eine andere Welt.")
+    }
+    return false
+  }
+
+  func checkpointRoom(_ now:Double) {
+    guard !savingRoom, now >= nextRoomSave, now >= pressureUntil, phase == .ready,
+          !trackingInterrupted, !recovering, let frame = arView.session.currentFrame,
+          case .normal = frame.camera.trackingState else { return }
+    nextRoomSave = now+2
+    portal.atlas.sampleAppearance(frame,view:arView)
+    if let car = currentCar { portal.atlas.observe(frame.anchors,base:car.position.y) }
+    guard now >= nextArchive, frame.worldMappingStatus == .mapped ||
+          frame.worldMappingStatus == .extending else { return }
+    let survey = portal.atlas.survey
+    guard !survey.heights.isEmpty else { return }
+    nextArchive = now+25
+    savingRoom = true
+    let slot = RRSlots.current
+    let id = portal.atlas.worldID
+    let layout = district.archiveLayout()
+    arView.session.getCurrentWorldMap { [weak self] map,_ in
+      var saved = false
+      if let map {
+        // Never archive temporary game entities or reconstructed mesh anchors.
+        map.anchors = [ARAnchor(name:id.uuidString,transform:matrix_identity_float4x4)]
+        if let bytes = try? NSKeyedArchiver.archivedData(withRootObject:map,requiringSecureCoding:true) {
+          do {
+            try RRRoomArchive(id:id,layout:layout,survey:survey,alignment:bytes).write(slot:slot)
+            saved = true
+          } catch { saved = false }
+        }
+      }
+      let success = saved
+      DispatchQueue.main.async {
+        guard let self, self.portal.atlas.worldID == id else { return }
+        self.savingRoom = false
+        if !success { self.nextArchive = CACurrentMediaTime()+5 }
+        if !success || !self.roomSaved {
+          self.portal.message(success ? "Stadt lokal gespeichert" : "Speichern fehlgeschlagen")
+        }
+        self.roomSaved = success
+      }
+    }
   }
 }

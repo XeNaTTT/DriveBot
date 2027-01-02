@@ -8,6 +8,8 @@ enum RallyScale {
 
 @preconcurrency @MainActor
 final class RallyDistrict {
+  var grandPrixCityOpen: Bool?
+  private var cityUnlocked: Bool { grandPrixCityOpen ?? RallyRecords.shared.chapter.cityUnlocked }
   private var anchors: [AnchorEntity] = []
   private var details: [(anchor: AnchorEntity, parts: [Entity], visible: Bool)] = []
   private var lastLOD: TimeInterval = -.infinity
@@ -103,6 +105,7 @@ final class RallyDistrict {
     roomDensity = .forCells(0)
     RallyLog.record("Viertel entfernt: \(neighborhoods.count)")
     neighborhoods.removeAll()
+    savedLayout = Layout()
     visited.removeAll()
     rewards.removeAll()
     scenery.removeAll()
@@ -131,11 +134,15 @@ final class RallyDistrict {
                     decisionDelta: Float? = nil, raceCars: [SIMD3<Float>] = [],
                     install: (UUID,[SIMD3<Float>],[UInt32])->Void, unload: (UUID)->Void,
                     updateActor: (UUID, SIMD3<Float>, SIMD3<Float>, Float) -> Void) {
+    guard case .normal = view.session.currentFrame?.camera.trackingState else {
+      lastFrame = time
+      return
+    }
     let dt = Float(min(0.08, max(0, time - (lastFrame ?? time))))
     lastFrame = time
     let obstacles = [walkerPosition, parkedCar?.position(relativeTo:nil)].compactMap { $0 }
       + traffic.map { $0.entity.position(relativeTo:nil) } + raceCars
-    if RallyIsolation.enabled("traffic"), time >= pressureUntil, time >= nextTrafficSample,
+    if cityUnlocked, RallyIsolation.enabled("traffic"), time >= pressureUntil, time >= nextTrafficSample,
        case .normal = view.session.currentFrame?.camera.trackingState {
       fleet.activeCarLimit = roomDensity.streetCarCap
       if fleet.needsTraffic {
@@ -195,7 +202,7 @@ final class RallyDistrict {
       let center = actor.entity.convert(position: [0,actor.half.y,0], to: nil)
       let forward = actor.entity.orientation(relativeTo:nil).act(SIMD3<Float>(0, 0, 1))
       updateActor(actor.id, center, actor.half, atan2(forward.x, forward.z))
-      let near = simd_distance(center,camera) < 2.6
+      let near = simd_distance(center,camera) < (actor.entity.isEnabled ? 2.85 : 2.45)
       actor.entity.isEnabled = near
       if near { actor.walker?.animate(dt: dt, velocity: blocked ? .zero : forward * speed) }
     }
@@ -405,6 +412,39 @@ final class RallyDistrict {
 
   private(set) var map = RallyFloorMap()
   private var neighborhoods: [RallyNeighborhood] = []
+  struct Layout: Codable, Sendable {
+    var streets: [RallyNeighborhood] = []
+    var shops: [String:Int] = [:]
+    var collected = Set<String>()
+    var ruins = Set<String>()
+    var valid: Bool {
+      streets.count <= 4096 && streets.allSatisfy { street in
+        (2...7).contains(street.lots.count) && street.angles.count == street.lots.count &&
+        street.angles.allSatisfy { $0.isFinite } && street.lots.allSatisfy { simd_length($0) < 1500 } &&
+        simd_length(street.center) < 1500 && (0..<6).contains(street.kind)
+      }
+    }
+  }
+  private var savedLayout = Layout()
+  func archiveLayout() -> Layout {
+    var result = savedLayout
+    result.streets = neighborhoods
+    for (i,lot) in scenery.enumerated() {
+      let key = "\(lot.district)/\(lot.slot)"
+      if let reward = rewards[i] { result.shops[key] = reward.rawValue }
+      if visited.contains(i) { result.collected.insert(key) }
+      if destroyed.contains(i) { result.ruins.insert(key) }
+    }
+    return result
+  }
+
+  func restoreLayout(_ layout: Layout) {
+    guard layout.valid, scenery.isEmpty else { return }
+    savedLayout = layout
+    neighborhoods = layout.streets
+    // Rebuild only on newly confirmed support. Old colliders are never trusted.
+    for i in neighborhoods.indices { neighborhoods[i].built.removeAll() }
+  }
   private var planCursor = 0
   private static let shops: [RallyItem] = [.nos,.siren,.motorcycle,.wings,.rocket]
   private var nextSample: Double = 0
@@ -546,7 +586,7 @@ final class RallyDistrict {
       blockedCells.remove(cell)
       map.observe(cell,floor: sampleFloor(p,in: view),time: time)
     }
-    guard time >= pressureUntil, time-lastAttempt >= 0.42 else { return }
+    guard cityUnlocked, time >= pressureUntil, time-lastAttempt >= 0.42 else { return }
     lastAttempt = time
     let connected = map.localFloor(near: center, height: sampleY)
     roomDensity = .forCells(connected.count)
@@ -559,14 +599,20 @@ final class RallyDistrict {
     for ordinal in neighborhoods.indices {
       let street = neighborhoods[ordinal]
       for i in street.lots.indices where !street.built.contains(i) {
+        let address = "\(ordinal)/\(i)"
+        if savedLayout.ruins.contains(address) {
+          neighborhoods[ordinal].built.insert(i)
+          continue
+        }
         let p = street.lots[i]
         guard hypot(p.x-camera.x,p.z-camera.z) < 1.3, street.supported(i,on:map), available(p) else { continue }
         let shop = street.isShop(i)
-        let item: RallyItem? = shop ? Self.shops[rewards.count % Self.shops.count] : nil
+        let item: RallyItem? = shop ? (savedLayout.shops[address].flatMap { RallyItem(rawValue:$0) } ?? Self.shops[rewards.count % Self.shops.count]) : nil
         let style = street.style(i)
         if addLot(center:p,angle:street.angles[i],district:ordinal,kind:style.kind,item:item,
                   slot:i,floors:style.floors,in:view,install:install) {
           neighborhoods[ordinal].built.insert(i)
+          if savedLayout.collected.contains(address) { finish(scenery.count-1) }
           if i == 0, let lot = scenery.last {
             populateStreet(lot.parent,center:p,district:ordinal,avoiding:occupied + [player,car])
           }

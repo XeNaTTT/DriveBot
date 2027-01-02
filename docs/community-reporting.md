@@ -1,3 +1,5 @@
+> Historische Backend-Dokumentation. Room Ralley startet ohne Konto und enthält keinen Supabase-Client mehr. Die SQL-Migrationen bleiben für bestehende Daten erhalten.
+
 # Community-Blitzer-Meldungen
 
 DriveBot speichert Community-Meldungen in Supabase in der Tabelle

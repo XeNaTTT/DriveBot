@@ -82,7 +82,7 @@ struct RallyDigitalBills {
   }
   private weak var browser:WKWebView?
   private var finish:(()->Void)?
-  private static let campaignKey = "room_rallye.digital.campaign.v1"
+  private static var campaignKey:String { RRSlots.key("room_rallye.digital.campaign.v1") }
   private static let campaignRewards = [500, 800, 1200, 1500, 2000, 5000]
   private var crossing=RallyStoryCrossing()
   private var timeout:DispatchWorkItem?
@@ -98,9 +98,14 @@ struct RallyDigitalBills {
   private var rewards: RallyMissionRewards?
   private var job: (id: String, kind: String, start: Double)?
   private var lastAward = 0.0
+  func showStandings(_ summary: String) {
+    guard let data = try? JSONEncoder().encode(summary) else { return }
+    browser?.evaluateJavaScript("window.gpStandings="+String(decoding:data,as:UTF8.self),completionHandler:nil)
+  }
+  var grandPrixEvent: ((String)->Void)?
   var active:Bool { browser != nil }
 
-  func open(in root: UIView, map: String, replay: Bool = false, vehicle: String,
+  func open(in root: UIView, map: String, archiveMap: String? = nil, replay: Bool = false, vehicle: String,
             progress: RallyMissionProgressStore, inventory: RallyInventory,
             storySpeed:Float? = nil, storyYaw:Float = 0, arrival:(()->Void)? = nil,
             buy: @escaping (RallyItem) -> Bool, credit: @escaping (String,Int) -> Bool,
@@ -130,7 +135,7 @@ struct RallyDigitalBills {
     crossing.arrival = storySpeed == nil ? nil : arrival
     browser=web
     finish=onReturn
-    pendingMap = map
+    pendingMap = archiveMap ?? map
     saving = !replay
     web.navigationDelegate=self
     web.isOpaque=false
@@ -175,6 +180,7 @@ struct RallyDigitalBills {
         "yaw":storyYaw,"wings":inventory.wings,"siren":inventory.sirenActive,
         "nos":min(1,max(0,inventory.remaining/10))] as [String:Any]
     }
+    result["entryYaw"] = storyYaw
     result["cash"] = inventory.cash
     result["gear"] = shops.indices.filter { inventory.collected.contains(shops[$0]) }
     result["levels"] = levels(progress)
@@ -196,6 +202,7 @@ struct RallyDigitalBills {
   func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
     guard let web=browser, message.webView === web, message.frameInfo.isMainFrame,
           web.url?.isFileURL==true, let event=message.body as? String else { return }
+    if event == "ready" || event.hasPrefix("gp:") { grandPrixEvent?(event) }
     if event.hasPrefix("load:"), pendingMap != nil, let percent = Int(event.dropFirst(5)), (0...95).contains(percent) {
       meter?.setProgress(Float(percent)/100,animated:true)
       return
@@ -335,6 +342,7 @@ struct RallyDigitalBills {
     garageMotion?.stopDeviceMotionUpdates()
     garageMotion=nil; sending=false; neutral=nil
     browser=nil
+    grandPrixEvent=nil
     confiscate=nil
     credit=nil
     progress=nil
@@ -357,11 +365,15 @@ struct RallyWorldStore {
   static func local() throws -> Self {
     let base = try FileManager.default.url(for: .applicationSupportDirectory,
       in: .userDomainMask, appropriateFor: nil, create: true)
-    return Self(directory: base.appendingPathComponent("RallyWorlds-v1"))
+    return Self(directory: base.appendingPathComponent(RRSlots.key("RallyWorlds-v1")))
   }
 
   func files() throws -> [URL] {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var folder = directory
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = true
+    try folder.setResourceValues(flags)
     return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
       .filter { $0.pathExtension == "json" }
       .sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -371,6 +383,7 @@ struct RallyWorldStore {
     let cells: [[Int]]
     let points: Int
     var surfaces: [RallySurface]? = nil
+    var worldID: UUID? = nil
     var floorPhoto: String? = nil
   }
 
@@ -388,13 +401,13 @@ struct RallyWorldStore {
     // Keep the original order on disk because it determines landmark placement.
     let cells = Array(map.cells.prefix(8192))
     let canonical = try JSONEncoder().encode(cells.sorted { $0.lexicographicallyPrecedes($1) })
-    let key = SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
+    let key = map.worldID?.uuidString ?? SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
     let existing = try files()
     let saved = existing.first { $0.lastPathComponent.hasSuffix("-"+key+".json") }
     if saved != nil && map.surfaces == nil { return }
     let name = String(format: "%08d-", existing.count+1) + key + ".json"
     var file = saved ?? directory.appendingPathComponent(name)
-    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces, floorPhoto: map.floorPhoto))
+    try JSONEncoder().encode(MapData(cells: cells, points: map.points, surfaces: map.surfaces, worldID: map.worldID, floorPhoto: map.floorPhoto))
       .write(to: file, options: [.atomic,.completeFileProtection])
     var flags = URLResourceValues()
     flags.isExcludedFromBackup = true
@@ -421,12 +434,31 @@ struct RallyWorldStore {
   }
 
   static func connect(_ messenger: FlutterBinaryMessenger) {
+    let cup = FlutterMethodChannel(name:"drivebot/grandprix",binaryMessenger:messenger)
+    cup.setMethodCallHandler { call,reply in
+      MainActor.assumeIsolated {
+        guard call.method == "status" else { reply(FlutterMethodNotImplemented); return }
+        do { reply(try GrandPrixController.garageTitle()) }
+        catch { reply(FlutterError(code:"campaign",message:"Spielstand nicht lesbar",details:nil)) }
+      }
+    }
     let channel = FlutterMethodChannel(name: "drivebot/worlds", binaryMessenger: messenger)
     let game = RallyDigitalView()
     channel.setMethodCallHandler { call, reply in
       MainActor.assumeIsolated {
         do {
           switch call.method {
+          case "slots":
+            RallyRecords.shared.flush()
+            reply(RRSlots.ids.enumerated().map { index, id in
+              ["id":id, "title":"Spiel \(index+1) · \(RRSlots.score(id)) Punkte",
+               "active":id == RRSlots.current ? "yes" : "no"]
+            })
+          case "newGame":
+            reply(!game.active && RRSlots.activate(nil))
+          case "switchGame":
+            guard !game.active, let id = call.arguments as? String else { reply(false); return }
+            reply(RRSlots.activate(id))
           case "list": reply(try RallyWorldStore.local().files().map(\.lastPathComponent))
           case "open":
             let options = call.arguments as? [String:String]

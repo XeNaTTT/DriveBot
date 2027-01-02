@@ -27,6 +27,8 @@ run --import
 run --fixed-fps 60 --script tests/contract.gd
 run --fixed-fps 60 --script tests/drive.gd
 run --fixed-fps 60 --script tests/portal.gd
+run --fixed-fps 60 --script tests/room_vehicles.gd
+run --fixed-fps 60 --script tests/room_boundary_test.gd
 run --fixed-fps 60 --script tests/living_room.gd
 run --fixed-fps 60 --script tests/gameplay.gd
 run --fixed-fps 60 --script tests/salvage.gd

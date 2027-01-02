@@ -6,7 +6,7 @@ import UIKit
   lazy var atlas=RallyRoomAtlas()
   static var score:Int { Int(RallyRecords.shared.best["total"]?.value ?? 0) }
   static var unlocked:Bool {
-    score>=10000 || RallyRecords.shared.chapter.open || UserDefaults.standard.bool(forKey:"rally.portal")
+    RallyRecords.shared.chapter.open || UserDefaults.standard.bool(forKey:RRSlots.key("rally.portal"))
   }
 
   // Match the twin energy arcs and floor light of the world-space portal.
@@ -93,7 +93,7 @@ import UIKit
     displayed=min(value,displayed+max(1,(value-displayed)/3))
     if !permanent && Self.unlocked {
       permanent=true
-      UserDefaults.standard.set(true,forKey:"rally.portal")
+      UserDefaults.standard.set(true,forKey:RRSlots.key("rally.portal"))
     }
     Self.formatScore(label,value:displayed,open:permanent)
     progress.setProgress(permanent ? 1 : min(1,Float(value)/10000),animated:true)
@@ -106,7 +106,7 @@ import UIKit
   func interrupt() { last=nil; armed=false }
   func tick(_ view:ARView, district:RallyDistrict, coordinator:RallySceneCoordinator, car:SIMD3<Float>,
             now:Double, epoch:UInt, driving:Bool, story:Bool=false, notify:()->Void) -> Bool {
-    guard permanent else { return false }
+    guard permanent || (story && GrandPrixFeature.enabled) else { return false }
     if now>=check {
       check=now+1
       var replace = position == nil
@@ -120,14 +120,13 @@ import UIKit
         let a=AnchorEntity(world:p)
         a.orientation=simd_quatf(angle:atan2(p.x-car.x,p.z-car.z),axis:[0,1,0])
         a.addChild(ring)
-        for layer in 0...1 {
-          let mesh=MeshResource.generateBox(size:[0.018,0.005,0.005])
-          let mat=SimpleMaterial(color:layer==0 ? ComicControls.mint : RallyStoryArt.enamel,isMetallic:false)
-          for i in 0..<18 {
-            let t=Float.pi*(Float(i)+0.5)/18
-            let part=ModelEntity(mesh:mesh,materials:[mat])
-            part.position=[cos(t)*0.084,sin(t)*0.084,Float(layer)*0.025]
-            part.orientation=simd_quatf(angle:t + .pi/2,axis:[0,0,1])
+        if !RallyProp.mount("Portal", on:ring, width:0.196) {
+          for i in 0..<24 {
+            let t = Float.pi * (Float(i)+0.5)/24
+            let part = ModelEntity(mesh:.generateBox(size:[0.012,0.006,0.006]),
+              materials:[UnlitMaterial(color:ComicControls.mint)])
+            part.position = [cos(t)*0.084,sin(t)*0.084,0]
+            part.orientation = simd_quatf(angle:t + .pi/2,axis:[0,0,1])
             ring.addChild(part)
           }
         }
@@ -174,5 +173,28 @@ import UIKit
     defer { last=(p,now,epoch) }
     guard armed,let (old,time,id)=last,id==epoch else { return false }
     return rrPass(old.x,old.z,p.x,p.z,p.y,now-time)
+  }
+}
+
+
+@MainActor enum RallyProp {
+  // Share RealityKit mesh resources between visits. Each instance owns its pose.
+  private static var templates = [String:Entity]()
+  static func mount(_ name:String, on parent:Entity, width:Float) -> Bool {
+    if templates[name] == nil,
+       let url = Bundle.main.url(forResource:name,withExtension:"usdz",subdirectory:"RallyAssets"),
+       let loaded = try? Entity.load(contentsOf:url) {
+      templates[name] = loaded
+    }
+    guard let source = templates[name] else { return false }
+    let instance = source.clone(recursive:true)
+    let container = Entity()
+    container.addChild(instance)
+    let box = instance.visualBounds(relativeTo:container)
+    guard box.extents.x > 0.0001, box.extents.x.isFinite else { return false }
+    instance.position -= [box.center.x,box.min.y,box.center.z]
+    container.scale = SIMD3(repeating:width/box.extents.x)
+    parent.addChild(container)
+    return true
   }
 }

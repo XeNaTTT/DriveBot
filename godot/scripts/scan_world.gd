@@ -3,7 +3,9 @@ const State = preload("res://scripts/state.gd")
 
 const LivingRoom = preload("res://scripts/living_room.gd")
 const Models = preload("res://scripts/ar_models.gd")
+var gp := {}
 var profile := "sport"
+var entry_yaw := 0.0
 var arrival := {}
 var arrival_speed := 0.0
 var living_room := false
@@ -56,9 +58,15 @@ func active() -> bool:
 	return living_room or not cells.is_empty()
 
 func spawn() -> Vector3:
-	return LivingRoom.SPAWN if living_room else Vector3(0,1.4,-3)
+	if living_room: return LivingRoom.SPAWN
+	return Vector3(4.5*sin(entry_yaw),1.4,portal_z()+4.5*cos(entry_yaw))
+
+func portal_z() -> float:
+	# Leave room for the front wheels when the scanned patch ends here.
+	return 0.0 if routable(Vector2i.DOWN) else -4.5
 
 func load_map(data:Dictionary) -> void:
+	gp = data.get("grandPrix",{}) if data.get("grandPrix") is Dictionary else {}
 	cells.clear()
 	apartment = null
 	if data.get("surfaces") is Array:
@@ -67,6 +75,8 @@ func load_map(data:Dictionary) -> void:
 		if data.get("floorPhoto") is String: apartment.floor_photo = data.floorPhoto
 	arrival_speed = State.arrival_speed(data.get("story",{}))
 	arrival = data.story if arrival_speed>0 else {}
+	var heading = arrival.get("yaw",data.get("entryYaw",0))
+	entry_yaw = float(heading) if State.number(heading,-0.25,0.25) else 0.0
 	if data.get("vehicle","") in Models.PROFILES or data.get("vehicle","")=="motorcycle": profile = data.vehicle
 	living_room = data.get("preset", "") == "living-room"
 	gear = data.get("gear",[]).map(func(item): return int(item))
@@ -86,6 +96,7 @@ func build(city) -> void:
 	if arrival_speed>0: preload("res://scripts/story_arrival.gd").boulevard(city,cells)
 	if apartment:
 		apartment.build(city,arrival_speed>0)
+	preload("res://scripts/room_boundary.gd").build(city,cells,WIDTH)
 	var decorated := _stores(city)
 	var low := Vector2i.ZERO
 	var high := Vector2i.ZERO
@@ -115,10 +126,10 @@ func build(city) -> void:
 	if apartment:
 		city.box(Vector3(mid.x,-0.28,mid.y),Vector3(high.x-low.x+5,0,high.y-low.y+5)*WIDTH+Vector3.UP*0.3,Color("925539"))
 	city.collider(Vector3(mid.x,-0.25,mid.y),Vector3(high.x-low.x+1,0,high.y-low.y+1)*WIDTH+Vector3.UP*0.5)
-	for i in 56:
-		var t := PI*(i+0.5)/56
-		# Arch in the XY plane, visible from both directions.
-		city.box(Vector3(cos(t)*4.6,sin(t)*4.6,0),Vector3(0.32,0.32,0.32),Color("72c5ca"),false,0,true)
+	var arch := preload("res://data/props/Portal.glb").instantiate() as Node3D
+	arch.position.z = portal_z()
+	arch.scale = Vector3.ONE*4.6
+	city.add_child(arch)
 	city.finish_batches()
 
 # Choose edges from the reachable component in walking order. Small scans
@@ -164,6 +175,7 @@ func routable(cell:Vector2i) -> bool:
 	return cells.has(cell) and (not apartment or not apartment.blocked.has(cell))
 
 func supported(p:Vector3) -> bool:
+	if not p.is_finite() or p.y < -2.0: return false
 	if living_room: return LivingRoom.contains(p)
 	return cells.has(Vector2i(roundi(p.x/WIDTH),roundi(p.z/WIDTH)))
 
@@ -171,9 +183,10 @@ func crossed(p:Vector3) -> bool:
 	if living_room: return false
 	var old := previous
 	previous=p
-	if absf(p.z)>6: armed=true
+	var gate := portal_z()
+	if absf(p.z-gate)>6: armed=true
 	if returning or not armed or old.distance_to(p)>2 or absf(p.x)>3.5 or p.y>3: return false
-	if (old.z<0 and p.z>=0) or (old.z>0 and p.z<=0):
+	if (old.z<gate and p.z>=gate) or (old.z>gate and p.z<=gate):
 		returning=true
 		return true
 	return false

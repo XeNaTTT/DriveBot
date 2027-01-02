@@ -5,13 +5,14 @@ const Coast = preload("res://scripts/coast.gd")
 const Camper = preload("res://scripts/camper.gd")
 var session := Life.new()
 var car: Camper
-var camera := Camera3D.new()
-var arm := SpringArm3D.new()
+var camera: Camera3D
+var arm: SpringArm3D
 var hud := CanvasLayer.new()
-var speed := Label.new()
-var stats := Label.new()
+var speed: Label
+var stats: Label
 var held := {}
-var pad := preload("res://scripts/rally_controls.gd").new()
+const Pad = preload("res://scripts/rally_controls.gd")
+var pad: Pad
 var buttons := {}
 var inverted := true
 var sensitivity := 1.0
@@ -23,7 +24,11 @@ var flip_time := 0.0
 
 var scan := preload("res://scripts/scan_world.gd").new()
 var jobs
-var missions:=preload("res://scripts/mission_hud.gd").new()
+const MissionHUD = preload("res://scripts/mission_hud.gd")
+var missions: MissionHUD:
+	get:
+		if missions==null: missions = MissionHUD.new()
+		return missions
 static var prefer_coast:=false
 var has_scan:=false
 var driver
@@ -49,6 +54,20 @@ func _ready() -> void:
 			get_tree().reload_current_scene())
 		return
 	scan.read_bridge()
+	if not scan.gp.is_empty():
+		var director := preload("res://scripts/gp/race_director.gd").new()
+		add_child(director)
+		session.start()
+		session.running = false
+		if not director.setup(scan):
+			director.queue_free()
+			scan.send("back")
+		return
+	camera = Camera3D.new()
+	arm = SpringArm3D.new()
+	speed = Label.new()
+	stats = Label.new()
+	pad = preload("res://scripts/rally_controls.gd").new()
 	has_scan=scan.active()
 	if has_scan and prefer_coast: scan.use_coast()
 	display_points=scan.points
@@ -59,6 +78,7 @@ func _ready() -> void:
 		push_error(session.error)
 		return
 	car = Camper.new()
+	car.spawn_world = scan
 	if scan.active(): car.profile = scan.profile
 	add_child(car)
 	if car.wheels.size()!=4:
@@ -67,6 +87,7 @@ func _ready() -> void:
 	if scan.active():
 		car.spawn=scan.spawn()
 		car.reset_car()
+		car.rotation.y=scan.entry_yaw
 	elif not car.import_vehicle_state(State.read(session.save_path)): car.reset_car()
 	arm.spring_length = 9
 	var sphere := SphereShape3D.new()

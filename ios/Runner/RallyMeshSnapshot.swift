@@ -62,7 +62,7 @@ struct RallyMeshSnapshot {
     return area.isFinite && area > 1e-16
   }
 
-  func decode(transform: simd_float4x4, includeFloor: Bool = false) -> ([SIMD3<Float>], [UInt32])? {
+  func decode(transform: simd_float4x4, includeFloor: Bool = false, sampleFloor: ((SIMD3<Float>) -> Void)? = nil) -> ([SIMD3<Float>], [UInt32])? {
     let faceCount = faces.count / (3*indexWidth)
     // Obstacle-only callers may omit floor faces. Gameplay keeps all valid slopes and levels.
     if !includeFloor, let classes, classCount >= faceCount,
@@ -94,6 +94,15 @@ struct RallyMeshSnapshot {
         }
         let a = index(0), b = index(1), c = index(2)
         guard Self.validFace(a,b,c,points:points) else { continue }
+        if let sampleFloor, let classes, face < classCount,
+           Int(classes[face*classStride]) == ARMeshClassification.floor.rawValue {
+          let u = points[Int(a)], v = points[Int(b)], w = points[Int(c)]
+          let normal = simd_normalize(simd_cross(v-u,w-u))
+          if abs(normal.y)>0.94 {
+            let center = (u+v+w)/3
+            if simd_length_squared(center)<10000 { sampleFloor(center) }
+          }
+        }
         indices.append(a)
         indices.append(b)
         indices.append(c)

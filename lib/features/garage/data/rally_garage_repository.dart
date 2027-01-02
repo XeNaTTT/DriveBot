@@ -37,8 +37,7 @@ class RallyGarageSnapshot {
 }
 
 class SharedPreferencesRallyGarageRepository implements RallyGarageRepository {
-  SharedPreferencesRallyGarageRepository({SharedPreferences? preferences})
-    : _preferences = preferences;
+  SharedPreferencesRallyGarageRepository({this._preferences});
 
   static const storageKey = 'room_rallye.garage.economy.v4';
   final SharedPreferences? _preferences;

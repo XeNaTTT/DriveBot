@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../application/motion_steering_service.dart';
+import '../application/saved_worlds.dart';
 import 'caravan_palette.dart';
 import '../../garage/presentation/rally_garage_workshop.dart';
 
@@ -13,16 +14,16 @@ typedef ArMissionRewardCallback = void Function(Map<String, Object?> payload);
 class ArRacingScreen extends StatefulWidget {
   const ArRacingScreen({
     this.motionService = const MockMotionSteeringService(),
-    this.accountEntryPoint,
-    this.accountBuilder,
+    this.gameMenu,
+    this.menuBuilder,
     this.backgroundBuilder,
     this.onMissionReward,
     super.key,
   });
 
   final MotionSteeringService motionService;
-  final Widget? accountEntryPoint;
-  final Widget Function(String vehicle)? accountBuilder;
+  final Widget? gameMenu;
+  final Widget Function(String vehicle)? menuBuilder;
   final ArRaceBackgroundBuilder? backgroundBuilder;
   final ArMissionRewardCallback? onMissionReward;
 
@@ -72,9 +73,9 @@ class _ArRacingScreenState extends State<ArRacingScreen> {
               selected: _selected,
               onSelect: (value) => setState(() => _selected = value),
               onStart: _startRace,
-              accountEntryPoint:
-                  widget.accountBuilder?.call(caravanModels[_selected].id) ??
-                  widget.accountEntryPoint,
+              gameMenu:
+                  widget.menuBuilder?.call(caravanModels[_selected].id) ??
+                  widget.gameMenu,
             ),
     ),
   );
@@ -85,12 +86,12 @@ class _GarageView extends StatefulWidget {
     required this.selected,
     required this.onSelect,
     required this.onStart,
-    this.accountEntryPoint,
+    this.gameMenu,
   });
   final int selected;
   final ValueChanged<int> onSelect;
   final VoidCallback onStart;
-  final Widget? accountEntryPoint;
+  final Widget? gameMenu;
   @override
   State<_GarageView> createState() => _GarageViewState();
 }
@@ -103,6 +104,30 @@ class _GarageViewState extends State<_GarageView> {
     'offroad': Rect.fromLTRB(1434, 278, 1961, 634),
   };
   double drag = 0;
+  String? _grandPrix;
+
+  @override
+  void initState() {
+    super.initState();
+    SavedWorlds.slotRevision.addListener(_refreshCup);
+    _refreshCup();
+  }
+
+  Future<void> _refreshCup() async {
+    final revision = SavedWorlds.slotRevision.value;
+    final value = await SavedWorlds.grandPrixStatus();
+    if (mounted &&
+        revision == SavedWorlds.slotRevision.value &&
+        value != _grandPrix) {
+      setState(() => _grandPrix = value);
+    }
+  }
+
+  @override
+  void dispose() {
+    SavedWorlds.slotRevision.removeListener(_refreshCup);
+    super.dispose();
+  }
 
   void step(int direction) =>
       widget.onSelect((widget.selected + direction) % caravanModels.length);
@@ -157,10 +182,10 @@ class _GarageViewState extends State<_GarageView> {
                   minimumSize: const Size(0, 44),
                 ),
                 icon: const Icon(Icons.play_circle_fill),
-                label: const FittedBox(
+                label: FittedBox(
                   child: Text(
-                    'MIT DIESEM AUTO STARTEN',
-                    style: TextStyle(
+                    _grandPrix ?? 'MIT DIESEM AUTO STARTEN',
+                    style: const TextStyle(
                       fontWeight: FontWeight.w900,
                       fontStyle: FontStyle.italic,
                     ),
@@ -173,7 +198,7 @@ class _GarageViewState extends State<_GarageView> {
                     alignment: Alignment.topRight,
                     child: Padding(
                       padding: EdgeInsets.only(
-                        right: widget.accountEntryPoint == null ? 0 : 58,
+                        right: widget.gameMenu == null ? 0 : 58,
                       ),
                       child: Semantics(
                         button: true,
@@ -222,10 +247,10 @@ class _GarageViewState extends State<_GarageView> {
                       ),
                     ),
                   ),
-                  if (widget.accountEntryPoint != null)
+                  if (widget.gameMenu != null)
                     Align(
                       alignment: Alignment.topRight,
-                      child: widget.accountEntryPoint!,
+                      child: widget.gameMenu!,
                     ),
                   for (final dir in [-1, 1])
                     Align(

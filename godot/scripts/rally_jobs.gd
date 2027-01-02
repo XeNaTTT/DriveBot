@@ -1,4 +1,5 @@
 extends Node3D
+const Space = preload("res://scripts/vehicle_space.gd")
 const Models = preload("res://scripts/ar_models.gd")
 const IDS := ["expressDelivery","taxiRide","vehicleAcquisition","cashTransport","getawayDriver",
 	"raceChallenge","stuntChallenge","treasureHunt","roadsideAssistance","precisionDriving"]
@@ -230,7 +231,7 @@ func start(kind: int, spec := {}) -> void:
 	wanted = int(spec.get("stars",2 if kind==4 else 0))
 	challenge = preload("res://scripts/rally_challenge.gd").new()
 	add_child(challenge)
-	challenge.setup(car,template,game.scan.living_room)
+	challenge.setup(car,template,game.scan.living_room,game.scan,route)
 	challenge.record = best_jump
 	if challenge.variant in ["medium","hard","timetrial"]: remaining *= 0.8
 	game.scan.send("job:"+template)
@@ -280,9 +281,15 @@ func _next() -> void:
 	marker.position = target
 	marker.visible = job!=7
 	if job in [2,8] and stage==0:
+		var slots := [target+Vector3.UP*1.32]
+		for p in route: slots.append(p+Vector3.UP*1.32)
+		var spot := Space.choose(slots,Space.occupied(self),game.scan)
+		if not spot.is_finite(): return
+		target = spot-Vector3.UP*1.32
+		marker.position = target
 		prop = Models.parked("pickup" if job==2 else "sedan")
 		add_child(prop)
-		prop.position = target+Vector3.UP*1.32
+		Space.register(prop,spot)
 
 func finish(text: String) -> void:
 	result = text
@@ -295,22 +302,18 @@ func pursue(level: int) -> void:
 	stars = mini(5,stars+level)
 	escape = 0
 	if police: return
+	var slots := []
+	for p in route:
+		if p.distance_to(car.position)>24: slots.append(p+Vector3.UP*1.32)
+	for p in route: slots.append(p+Vector3.UP*1.32)
+	var spot := Space.choose(slots,Space.occupied(self),game.scan)
+	if not spot.is_finite():
+		stars = 0
+		return
 	police = preload("res://scripts/rally_patrol.gd").new()
 	add_child(police)
 	police.build(stars)
-	var player: Vector3 = game.driver.walker.position if game.driver.walking else car.position
-	var best := 7.0
-	for p in route:
-		var at := p+Vector3.UP*1.32
-		var distance := player.distance_to(at)
-		if distance>best and police.clear_pose(Transform3D(Basis.IDENTITY,at)):
-			police.position = at
-			best = distance
-			if best>24: break
-	if best==7.0:
-		police.queue_free()
-		police = null
-		stars = 0
+	Space.register(police,spot)
 	chase_delay = 0
 
 func _chase(dt: float) -> void:
@@ -325,7 +328,7 @@ func _chase(dt: float) -> void:
 		chase_target = player if path.size()<2 or distance<16 else path[1]
 		chase_target.y = 1.32
 	police.approach(chase_target,distance,game.driver.walking,10+stars*2,dt)
-	var near := distance<(5.5 if game.driver.walking else 7.5)
+	var near: bool = distance<(5.5 if game.driver.walking else 7.5)
 	var stopped: bool = game.driver.walking or car.linear_velocity.length()<2
 	caught = caught+dt if near and stopped else 0
 	escape = escape+dt if distance>22 else 0

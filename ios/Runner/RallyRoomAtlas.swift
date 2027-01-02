@@ -1,5 +1,7 @@
 import Foundation
 import ARKit
+import RealityKit
+import CoreVideo
 import CoreImage
 import ImageIO
 import simd
@@ -9,6 +11,16 @@ import simd
   typealias Cell = RallyCell
   private var previous = [Cell:Cell]()
   private var floor = [Cell:Float]()
+  var meshFloors = [UUID:[RallyCell:Float]]()
+  func planningFloor() -> [Cell:Float] {
+    var map = floor
+    for patch in meshFloors.values {
+      for (cell,y) in patch where map.count<16384 && floor[cell] == nil {
+        map[cell] = min(map[cell] ?? y,y)
+      }
+    }
+    return map
+  }
   private var doors = Set<Cell>()
   private var walked = Set<Cell>()
   private var pickup: Cell?
@@ -16,8 +28,80 @@ import simd
   var pickupPosition:SIMD3<Float>? { pickup.flatMap(point) }
   var phone: SIMD3<Float>?
   private var goal: Cell?
-  private var nextScan = 0.0, nextSave = 0.0
-  private let epoch = UUID().uuidString
+  private var nextScan = 0.0
+  // A sparse colour palette, never camera pixels, leaves this sampling method.
+  private var palette = [UUID:Int]()
+  func sampleAppearance(_ frame: ARFrame, view: ARView) {
+    guard !view.bounds.isEmpty, let plane = view.raycast(
+      from:CGPoint(x:view.bounds.midX,y:view.bounds.midY),
+      allowing:.existingPlaneGeometry,alignment:.any).first?.anchor as? ARPlaneAnchor,
+      palette[plane.identifier] == nil, palette.count < 256 else { return }
+    let image = frame.capturedImage
+    let format = CVPixelBufferGetPixelFormatType(image)
+    guard format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+          CVPixelBufferGetPlaneCount(image) == 2,
+          CVPixelBufferLockBaseAddress(image,.readOnly) == kCVReturnSuccess else { return }
+    defer { CVPixelBufferUnlockBaseAddress(image,.readOnly) }
+    guard let yPlane = CVPixelBufferGetBaseAddressOfPlane(image,0),
+          let uvPlane = CVPixelBufferGetBaseAddressOfPlane(image,1) else { return }
+    let w = CVPixelBufferGetWidthOfPlane(image,1), h = CVPixelBufferGetHeightOfPlane(image,1)
+    guard w>16, h>16, CVPixelBufferGetWidthOfPlane(image,0)>=2*w,
+          CVPixelBufferGetHeightOfPlane(image,0)>=2*h else { return }
+    let yStride = CVPixelBufferGetBytesPerRowOfPlane(image,0)
+    let uvStride = CVPixelBufferGetBytesPerRowOfPlane(image,1)
+    var y = 0, u = 0, v = 0
+    for j in -2...2 {
+      for i in -2...2 {
+        let x = w/2+i*3, row = h/2+j*3
+        y += Int(yPlane.load(fromByteOffset:row*2*yStride+x*2,as:UInt8.self))
+        u += Int(uvPlane.load(fromByteOffset:row*uvStride+x*2,as:UInt8.self))
+        v += Int(uvPlane.load(fromByteOffset:row*uvStride+x*2+1,as:UInt8.self))
+      }
+    }
+    y /= 25
+    u = u/25-128
+    v = v/25-128
+    func channel(_ c:Int) -> Int { min(240,max(32,c))/16*16 }
+    let red = channel(y + 140*v/100)
+    let green = channel(y - (34*u+71*v)/100)
+    let blue = channel(y + 177*u/100)
+    palette[plane.identifier] = (red<<16) | (green<<8) | blue
+  }
+  var worldID = UUID()
+  struct Survey: Codable, Sendable {
+    var heights: [RallyCell:Float]
+    var doors: Set<RallyCell>
+    var surfaces: [RallySurface]
+  }
+  private var objects = [UUID:RallySurface]()
+  var survey: Survey { Survey(heights:floor,doors:doors,surfaces:Array(objects.values)) }
+  func observe(_ anchors:[ARAnchor], base:Float) {
+    guard base.isFinite else { return }
+    for case let plane as ARPlaneAnchor in anchors {
+      let id = plane.identifier
+      guard var surface = RallySurface(plane,origin:[0,base,0],tint:palette[id]) else {
+        objects.removeValue(forKey:id)
+        continue
+      }
+      surface.height += base
+      if objects[id] == nil, let old = objects.first(where:{ entry in
+        let v = entry.value
+        return v.kind == surface.kind && abs(v.x-surface.x)<0.12 && abs(v.z-surface.z)<0.12 &&
+          abs(v.height-surface.height)<0.24 && abs(cos(v.yaw-surface.yaw))>0.94
+      }) {
+        surface.tint = surface.tint ?? old.value.tint
+        objects.removeValue(forKey:old.key)
+      }
+      if objects.count < 128 || objects[id] != nil { objects[id] = surface }
+    }
+  }
+  func restore(_ stored:Survey) {
+    floor = stored.heights
+    doors = stored.doors
+    objects.removeAll()
+    for item in stored.surfaces.prefix(128) { objects[UUID()] = item }
+  }
+
   private(set) var waypoint: SIMD3<Float>?
   var target: SIMD3<Float>? { goal.flatMap(point) }
   func point(_ c:Cell) -> SIMD3<Float>? { floor[c].map { c.point($0) } }
@@ -92,7 +176,6 @@ import simd
       }
       waypoint=point(cursor)
     }
-    if now>=nextSave { save(); nextSave=now+5 }
   }
 
   func gate(_ district:RallyDistrict, near p:SIMD3<Float>, story:Bool=false) -> SIMD3<Float>? {
@@ -106,21 +189,24 @@ import simd
     }.min { simd_distance($0,p)<simd_distance($1,p) }
   }
   func connected(_ p:SIMD3<Float>) -> Bool { previous[Cell(p)] != nil }
-  private func coords(_ c:Cell)->[Int] { [c.x,c.z] }
-  func save() {
-    guard !floor.isEmpty else { return }
-    let snapshot:[String:Any]=["epoch":epoch,"floors":floor.map { coords($0.key)+[Int($0.value*1000)] },
-      "doors":doors.map(coords),"target":goal.map(coords) ?? [],"pickup":pickup.map(coords) ?? []]
-    UserDefaults.standard.set(snapshot,forKey:"rally.rooms.v1")
-  }
   // Only keep small rectified swatches. Never retain an ARFrame or a video.
   private var patches: [UUID:String] = [:]
   private var floorPatch: String?
+  private var tiles = [UUID:[Int]]()
+  func landmarks() -> [RoomLandmark] {
+    objects.map { id,s in
+      RoomLandmark(kind:s.kind,x:Double(s.x),z:Double(s.z),width:Double(s.width),
+        depth:Double(s.depth),height:Double(s.height),yaw:Double(s.yaw),tint:s.tint,tiles:tiles[id])
+    }
+  }
+  private var capture = RoomCaptureService()
   private var sampling = false
   private var nextSample = 0.0
   private lazy var context = CIContext(options:[.cacheIntermediates:false])
 
   func sample(_ frame: ARFrame, floorY: Float) {
+    let strict = GrandPrixFeature.enabled
+    if strict && !capture.steady(frame) { return }
     guard !sampling, frame.timestamp >= nextSample, patches.count < 16 else { return }
     nextSample = frame.timestamp + 0.8
     let view = frame.camera.transform.inverse
@@ -130,6 +216,7 @@ import simd
     for plane in frame.anchors.compactMap({ $0 as? ARPlaneAnchor }) {
       let id = plane.identifier
       guard patches[id] == nil else { continue }
+      if strict && plane.alignment == .vertical { continue }
       let pose = plane.transform
       let center = pose * SIMD4<Float>(plane.center,1)
       let ground = plane.alignment == .horizontal && abs(center.y-floorY)<0.10
@@ -142,6 +229,7 @@ import simd
       let u = pose.columns.0 * half
       let v = pose.columns.2 * half
       // Raw sensor coordinates, independent of the landscape UI orientation.
+      var expected = [Float]()
       var corners: [CGPoint] = []
       for world in [center-u-v,center+u-v,center+u+v,center-u+v] {
         let q = view * world
@@ -150,6 +238,7 @@ import simd
         let y = k.columns.2.y+k.columns.1.y*q.y/q.z
         let p = CGPoint(x:CGFloat(x),y:resolution.height-CGFloat(y))
         guard bounds.contains(p) else { break }
+        expected.append(-q.z)
         corners.append(p)
       }
       guard corners.count == 4 else { continue }
@@ -159,6 +248,7 @@ import simd
       }
       guard let shortest=edges.min(), let longest=edges.max(),
             shortest>55, shortest>longest*0.35 else { continue }
+      if strict && !RoomCaptureService.usable(frame,corners:corners,expected:expected) { continue }
       let source = CIImage(cvPixelBuffer:frame.capturedImage)
       let patch = source.applyingFilter("CIPerspectiveCorrection",parameters:[
         "inputTopLeft":CIVector(cgPoint:corners[0]), "inputTopRight":CIVector(cgPoint:corners[1]),
@@ -171,12 +261,14 @@ import simd
       sampling = true
       let renderer = context
       DispatchQueue.global(qos:.utility).async { [weak self] in
+        let colors = strict ? RoomCaptureService.swatch(image,context:renderer) : nil
         let jpeg = renderer.jpegRepresentation(of:image,colorSpace:CGColorSpaceCreateDeviceRGB(),
           options:[CIImageRepresentationOption(rawValue:kCGImageDestinationLossyCompressionQuality as String):0.78])
         DispatchQueue.main.async { [weak self] in
           guard let self else { return }
           self.sampling = false
           guard let jpeg, jpeg.count<=49152 else { return }
+          if let colors, !ground { self.tiles[id] = colors }
           if ground { self.floorPatch = jpeg.base64EncodedString() }
           else { self.patches[id] = jpeg.base64EncodedString() }
         }
@@ -186,23 +278,24 @@ import simd
   }
 
   func export(at p:SIMD3<Float>, points:Int, anchors:[ARAnchor]) -> String? {
-    save()
     let origin=Cell(p)
     var cells = [[0,0]]
-    // A previous session has no known transform in this apartment.
+    // The survey only contains observations in the matched coordinate space.
     for cell in floor.keys where cell != origin && cells.count < 8192 {
       cells.append([cell.x-origin.x,cell.z-origin.z])
     }
     let center = origin.point(p.y)
-    let room = anchors.compactMap { $0 as? ARPlaneAnchor }
-      .sorted { simd_distance_squared($0.transform.columns.3,SIMD4<Float>(center,1)) <
-                simd_distance_squared($1.transform.columns.3,SIMD4<Float>(center,1)) }
-      .prefix(128).compactMap { plane -> RallySurface? in
-        guard var surface = RallySurface(plane,origin:center) else { return nil }
-        surface.photo = patches[plane.identifier]
-        return surface
-      }
-    guard let data=try? JSONEncoder().encode(RallyWorldStore.MapData(cells:cells,points:points,surfaces:room,floorPhoto:floorPatch)) else { return nil }
+    observe(anchors,base:center.y)
+    let room = objects.compactMap { id, surface -> RallySurface? in
+      var s = surface
+      s.photo = patches[id]
+      s.x -= center.x
+      s.z -= center.z
+      s.height -= center.y
+      guard abs(s.x)<15, abs(s.z)<15, s.height>0.12, s.height<6 else { return nil }
+      return s
+    }.sorted { ($0.x,$0.z,$0.kind) < ($1.x,$1.z,$1.kind) }
+    guard let data=try? JSONEncoder().encode(RallyWorldStore.MapData(cells:cells,points:points,surfaces:room,worldID:worldID,floorPhoto:floorPatch)) else { return nil }
     return String(data:data,encoding:.utf8)
   }
 }
@@ -249,13 +342,15 @@ extension RallyRoomAtlas {
   }
 }
 
-// Metres relative to the portal cell. Optional JPEG patch without AR identifiers.
-struct RallySurface: Codable {
+// Metres relative to the portal cell. No camera frames or AR identifiers leave ARKit.
+struct RallySurface: Codable, Sendable {
   var photo: String? = nil
   let kind: String
-  let x, z, width, depth, height, yaw: Float
+  var tint: Int? = nil
+  var x, z, width, depth, height, yaw: Float
 
-  init?(_ plane: ARPlaneAnchor, origin: SIMD3<Float>) {
+  init?(_ plane: ARPlaneAnchor, origin: SIMD3<Float>, tint:Int? = nil) {
+    self.tint = tint
     let pose = plane.transform
     let world = pose * SIMD4<Float>(plane.center,1)
     let y = world.y-origin.y

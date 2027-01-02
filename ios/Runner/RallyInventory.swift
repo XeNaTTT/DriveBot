@@ -66,7 +66,7 @@ struct RallyInventory {
   var boosting = false
   private var previous: SIMD2<Float>?
 
-  private static let cashDefaultsKey = "room_rallye.native.cash.v1"
+  private static var cashDefaultsKey:String { RRSlots.key("room_rallye.native.cash.v1") }
   private mutating func persistCash() {
     UserDefaults.standard.set(cash, forKey: Self.cashDefaultsKey)
   }

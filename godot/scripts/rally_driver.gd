@@ -7,8 +7,7 @@ var knife := preload("res://scripts/knife_swing.gd").new()
 var game
 var car
 var walker := CharacterBody3D.new()
-var limbs: Array[Node3D] = []
-var phase := 0.0
+var animator: AnimationPlayer
 var walking := false
 var weapons := ["Messer"]
 var selected := 0
@@ -38,28 +37,24 @@ func setup(scene) -> void:
 	hull.shape = shape
 	hull.position.y = 1.6
 	walker.add_child(hull)
-	# USD order: boots, gloves, sleeves, torso, thighs. Rotate around hips/shoulders.
-	var parts := Models.parts("SunsetDriver")
+	var skin := preload("res://data/props/Driver.glb").instantiate() as Node3D
+	walker.add_child(skin)
+	var cloth := Models.material("704daabc19db24d8")
+	for part in skin.find_children("*","MeshInstance3D",true,false):
+		part.material_override = cloth
+	animator = skin.find_child("AnimationPlayer",true,false) as AnimationPlayer
+	for clip in ["Idle","Walk","Run"]:
+		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	animator.play("Idle")
 	var upper := Node3D.new()
-	upper.position.y = 0.9
 	walker.add_child(upper)
-	for i in 4:
-		var pivot := Node3D.new()
-		if i<2:
-			pivot.position.y = 0.89
-			walker.add_child(pivot)
-		else:
-			pivot.position = Vector3(-0.22 if i==2 else 0.22,0.42,0)
-			upper.add_child(pivot)
-		limbs.append(pivot)
-	for i in parts.size():
-		var visual := MeshInstance3D.new()
-		visual.mesh = parts[i]
-		var parent: Node3D = upper if i==6 else limbs[[0,1,2,3,2,3,0,0,1][i]]
-		parent.add_child(visual)
-		visual.position = -parent.position
-		if parent.get_parent()==upper: visual.position -= upper.position
-	knife.attach_to(upper,limbs[2],limbs[3])
+	var right := Node3D.new()
+	var left := Node3D.new()
+	upper.add_child(right)
+	upper.add_child(left)
+	right.position = Vector3(-0.22,1.31,0)
+	left.position = Vector3(0.22,1.31,0)
+	knife.attach_to(upper,right,left)
 	walker.scale = Vector3.ONE*1.65
 	walker.hide()
 	walker.process_mode = Node.PROCESS_MODE_DISABLED
@@ -96,14 +91,14 @@ func setup(scene) -> void:
 	weapon_wheel.z_index = 25
 	weapon_wheel.color = Color("110924dd")
 	weapon_wheel.hide()
-	if not game.jobs.route.is_empty():
+	if not game.jobs.route.is_empty() or not game.scan.active():
 		pickup = Node3D.new()
 		add_child(pickup)
-		pickup.position = game.jobs.route[-1]+Vector3.UP
-		var token := TorusMesh.new()
-		token.inner_radius = 0.8
-		token.outer_radius = 1.15
-		game.jobs._shape(pickup,token,Color("3fffe9"),Vector3.ZERO)
+		pickup.position = (game.jobs.route[-1] if not game.jobs.route.is_empty() else Vector3(6,0,9))+Vector3.UP*0.035
+		var rifle := preload("res://data/props/Rifle.glb").instantiate() as Node3D
+		rifle.scale = Vector3.ONE*2.35
+		rifle.rotation.y = 0.42
+		pickup.add_child(rifle)
 		var label := Label3D.new()
 		label.text = "GEWEHR"
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -138,6 +133,8 @@ func switch_mode() -> void:
 		walker.position = p
 		walker.rotation.y = car.rotation.y
 		walker.process_mode = Node.PROCESS_MODE_INHERIT
+		animator.speed_scale = 0.42
+		animator.play("Idle")
 		walker.show()
 		game.arm.add_excluded_object(walker.get_rid())
 		car.engine_force = 0
@@ -205,9 +202,11 @@ func walk(dt: float, turn: float, forward: bool, back: bool, run: bool) -> void:
 		game.fx("pickup")
 		pickup.queue_free()
 		pickup = null
-	phase += speed*dt*1.6
-	for i in limbs.size():
-		limbs[i].rotation.x = sin(phase)*0.54*([1,-1,-1,1][i]) if speed!=0 else 0
+	var travel := Vector2(walker.position.x-last.x,walker.position.z-last.z).length()
+	var pace := travel/maxf(dt,0.001)
+	var clip := "Idle" if pace<0.15 else ("Run" if pace>7.5 else "Walk")
+	if animator.current_animation != clip: animator.play(clip,0.15)
+	animator.speed_scale = 0.42 if clip=="Idle" else clampf(pace/(3.95 if clip=="Run" else 2.65),0.38,2.65)
 	if knife.advance(dt): _slash()
 	game.arm.rotation = Vector3(-0.2,game.yaw,0)
 	# Keep the blade visible to the right of the character's silhouette.
@@ -216,6 +215,7 @@ func walk(dt: float, turn: float, forward: bool, back: bool, run: bool) -> void:
 	closest = null
 	var distance := 9.0
 	for lot in get_tree().get_nodes_in_group("lots")+traffic.vehicles:
+		if not lot.is_visible_in_tree(): continue
 		if lot.is_queued_for_deletion(): continue
 		var point: Vector3 = lot.get_meta("entrance",lot.position)
 		var offset := walker.position-point
