@@ -26,3 +26,7 @@ godot/scripts/gp/circuit.gd decodes bounded JSON coordinates and samples arc dis
 # Phase 5, effects
 
 items.gd and race_session.gd add timed zones, two slots, roulette, eleven effects, towing and gap weights. gp_items.gd passed activation, cooldown, cleanup, shield and distribution checks. NPC stress rerun started. Visual feedback, toll wallet settlement and balance tuning pending.
+
+# Phases 6–7, Godot scene
+
+game.gd and scan_world.gd route GP payloads to race_director.gd, track_view.gd and race_hud.gd. Procedural deck, rails, coloured sky, lamps, existing cars, buildings, touch controls and map added. Both stress runs finished 2400/2400, slowest 136.86 s without items and 139.01 s with items. gp_scene.gd exposed missing House_ prefixes and unused legacy nodes. After correcting both, startup, acceleration and node release passed without reported errors or leaks. No display or device review yet. Native bridge and standings pending.

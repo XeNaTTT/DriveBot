@@ -3,6 +3,7 @@ const State = preload("res://scripts/state.gd")
 
 const LivingRoom = preload("res://scripts/living_room.gd")
 const Models = preload("res://scripts/ar_models.gd")
+var gp := {}
 var profile := "sport"
 var entry_yaw := 0.0
 var arrival := {}
@@ -65,6 +66,7 @@ func portal_z() -> float:
 	return 0.0 if routable(Vector2i.DOWN) else -4.5
 
 func load_map(data:Dictionary) -> void:
+	gp = data.get("grandPrix",{}) if data.get("grandPrix") is Dictionary else {}
 	cells.clear()
 	apartment = null
 	if data.get("surfaces") is Array:
