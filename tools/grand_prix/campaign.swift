@@ -13,7 +13,13 @@ struct CampaignTests {
       let track = controller.campaign.tracks[race]
       try controller.update { state in
         try state.advance(to:.arExploration)
-        while let objective = state.mission { try state.complete(objective) }
+        try state.complete(.phone)
+        try state.reach(state.mission!)
+      }
+      controller = try open()
+      precondition(controller.campaign.checkpoint == 1)
+      try controller.update { state in
+        while let objective = state.mission { try state.reach(objective) }
         precondition(state.phase == .arMission)
         for stage in GPBuild.allCases.dropFirst() { try state.processed(stage,track:track) }
         precondition(state.mission == .portal)

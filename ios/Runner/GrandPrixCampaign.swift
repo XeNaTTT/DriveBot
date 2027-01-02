@@ -88,6 +88,7 @@ struct GrandPrixCampaign: Codable {
   private(set) var phase = GPPhase.garage
   private(set) var build = GPBuild.awaitingScan
   private(set) var step = 0
+  private(set) var checkpoint: Int? = nil
   private(set) var history = [GPResult]()
   private(set) var records = [String:Int]()
   private(set) var rewards = Set<String>()
@@ -114,8 +115,16 @@ struct GrandPrixCampaign: Codable {
     phase = next
   }
 
+  mutating func reach(_ objective: MissionSequenceDirector.Step) throws {
+    guard objective == mission, objective != .phone, objective != .portal else { throw GPError.invalidState }
+    let next = (checkpoint ?? 0)+1
+    if next == (objective == .survey ? 3 : 2) { try complete(objective) }
+    else { checkpoint = next }
+  }
+
   mutating func complete(_ objective: MissionSequenceDirector.Step) throws {
     guard mission == objective, objective != .portal else { throw GPError.invalidState }
+    checkpoint = nil
     step += 1
     phase = .arMission
     unlock()
@@ -162,7 +171,7 @@ struct GrandPrixCampaign: Codable {
     guard version == 3, tracks.count == 4, Set(tracks).count == 4, drivers.count == 6,
           drivers == GPDriver.grid(drivers[0].vehicle), history.count <= 4,
           history.enumerated().allSatisfy({ $0.element.valid && $0.element.track == tracks[$0.offset] }),
-          chain.indices.contains(step), history.count < 4 || [.raceFinished,.results,.grandPrixFinished].contains(phase)
+          chain.indices.contains(step), (0...(chain[step] == .survey ? 2 : 1)).contains(checkpoint ?? 0), history.count < 4 || [.raceFinished,.results,.grandPrixFinished].contains(phase)
     else { throw GPError.invalidSave }
     if [.portalTransition,.raceLoading,.startGrid,.countdown,.racing].contains(phase) { phase = .portalReady }
     if phase == .portalReady && (build != .saved || step != chain.count-1) { throw GPError.invalidSave }

@@ -10,4 +10,4 @@ Grand Prix is enabled by default. Set the roomRalley.grandPrix.v3 preference to 
 5. Effects and gap selection implemented. Connect HUD and visuals.
 6. Basic coastal scene implemented. Furniture and small swatches connected. Tune lighting and verify placement on device.
 7. Racing HUD implemented. Portal, results and AR return wired. Podium pending.
-8. Run regression, stress and device checks, then one PR and one TestFlight build.
+8. Flutter, Swift domain, headless race stress and offline Web checks passed. Device checks, PR and TestFlight remain.

@@ -38,3 +38,7 @@ GrandPrixWorld.swift connects the selected vehicle and slot, sequential booth an
 # Phase 2 and 6 follow-up
 
 ArRacingView now limits room archives to 256 MiB per slot and offers deletion of the selected archive, its digital world and associated track files. RoomCaptureService and RallyRoomAtlas create optional 8×8 colour swatches for observed furniture. GrandPrixWorld and TrackGenerationPipeline preserve landmark dimensions, pose, tint and room ID. track_view.gd furnishes the course with simplified solids and the measured palette. gp_scene passed with a textured table under Godot 4.6.3. Surface placement and deletion still require device verification.
+
+# Phase 8, regression checkpoint
+
+GrandPrixCampaign and GrandPrixWorld persist intermediate objective counts. tools/grand_prix/campaign.swift passed restart during each objective. Flutter 3.44.0 analyze clean, 221 tests passed after platform cleanup in world_menu_test.dart. Godot 4.6.3 passed contract, controls, drive, gameplay, living_room, missions, pause, portal, room_boundary_test, room_vehicles, salvage, story, visuals, gp_scene and gp_items with fixed FPS. Local Web release exported and tools/package_world.py succeeded (37,700,666 bytes WASM, 26,278,908 bytes PCK). Display capture, iOS type checking and physical device validation remain open.

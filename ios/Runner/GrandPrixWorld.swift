@@ -10,7 +10,7 @@ import UIKit
   private var destination: SIMD3<Float>?
   private var visited = [SIMD3<Float>]()
   private var marker: AnchorEntity?
-  private var count = 0
+  private var count: Int { state.checkpoint ?? 0 }
   private var descriptor: TrackDescriptor?
   private(set) var guide: SIMD3<Float>?
   var state: GrandPrixCampaign { store.campaign }
@@ -139,11 +139,8 @@ import UIKit
     guard let target = destination else { return }
     guide = portal.atlas.guide(to:target,from:car)
     guard simd_distance(car,target)<0.108 else { return }
-    if count+1 >= (mission == .survey ? 3 : 2) {
-      do { try store.update { try $0.complete(mission) } }
-      catch { status = "Speichern fehlgeschlagen"; return }
-      count = 0
-    } else { count += 1 }
+    do { try store.update { try $0.reach(mission) } }
+    catch { status = "Speichern fehlgeschlagen"; return }
     visited.append(target)
     clear(coordinator)
   }
