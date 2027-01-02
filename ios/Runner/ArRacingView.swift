@@ -150,6 +150,9 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
       portal.digital.grandPrixEvent = { [weak self,weak gp] event in
         guard let self, let gp else { return }
         do {
+          if event == "gp:impact" || event == "gp:start" {
+            UIImpactFeedbackGenerator(style:.medium).impactOccurred()
+          }
           try gp.event(event) { id, amount in
             _ = self.world.inventory.awardMission(id:id,amount:amount)
           }
@@ -1093,7 +1096,8 @@ final class ArRacingView: NSObject, FlutterPlatformView, ARSessionDelegate {
 
   @MainActor @objc private func place(_ gesture: UITapGestureRecognizer) {
     Self.logger.notice("[Placement] 01 tap received")
-    guard pendingRoom == nil, phase == .aiming, let candidate = placementCandidate,
+    guard pendingRoom == nil else { return }
+    guard phase == .aiming, let candidate = placementCandidate,
       settingsPanel.isHidden, let frame = arView.session.currentFrame,
       case .normal = frame.camera.trackingState,
       let (fresh, surface) = scanGuide.sample(arView,free:district.permits),

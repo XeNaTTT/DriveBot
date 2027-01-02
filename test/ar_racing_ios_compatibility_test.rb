@@ -56,7 +56,7 @@ class ArRacingIosCompatibilityTest < Minitest::Test
     Dir.mktmpdir do |directory|
       binary = File.join(directory, 'indicator_test' + RbConfig::CONFIG.fetch('EXEEXT', ''))
       source = File.join(__dir__, 'rally_indicator_math_test.c')
-      assert system(ENV.fetch('CC', 'clang'), '-std=c11', '-Wall', '-Werror', source, '-o', binary)
+      assert system(ENV.fetch('CC', 'clang'), '-std=c11', '-Wall', '-Werror', source, '-o', binary, '-lm')
       assert system(binary)
     end
   end
