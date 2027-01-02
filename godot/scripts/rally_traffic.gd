@@ -22,8 +22,8 @@ func setup(scene) -> void:
 			_spawn(bay,Models.PROFILES[index])
 		return
 	if game.scan.living_room:
-		for x in [-47,-37,34]:
-			var p := Vector3(x,1.32,-65)
+		for x in [41,51,61]:
+			var p := Vector3(x,1.32,-55)
 			if Space.clear(p,Space.occupied(self)): _spawn(p,Models.PROFILES[3+vehicles.size()])
 		# Stay outside the course used by the living room time trials.
 		road.assign([Vector3(46,1.32,-33),Vector3(46,1.32,32),Vector3(35,1.32,39),
